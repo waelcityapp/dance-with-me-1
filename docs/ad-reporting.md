@@ -15,7 +15,7 @@ CityEve records views and click attempts in its existing `POST /api/ad-report` e
 - Existing fields and governorate counts in `ad_reports/{eventId}/days/{CairoDate}` stay readable. New `campaignCounts` and `shareCounts` fields are incremented atomically alongside the original dimensions. Older records have no new attribution assigned to them.
 - Campaign definitions live in the event's parent `ad_reports/{eventId}` document. Creation requires existing report admin access. A transaction deduplicates normalized platform, source, medium and campaign name, then saves the creation language for consistent copies. Each ad can hold 60 campaigns. The source and campaign names are limited to 80 characters and custom platforms to 40.
 - The public endpoint checks the event, validates campaign membership on the server, accepts a fixed set of actions and sharing sources, and skips known crawler and prefetch requests. Firestore rules deny direct browser access. This limits abuse and duplicate views within ordinary browser use. It cannot guarantee every public count against automation.
-- Preview can read reports after admin authorization. Hosted preview blocks campaign creation and counter writes because it shares the production Firebase project. Use the demo emulators to test the full write flow.
+- Preview can read reports after admin authorization. Hosted preview blocks campaign creation and counter writes because it shares the production Firebase project. The legacy Firestore view and analytics writers run only on CityEve's public hostnames. Use the demo emulators to test the full write flow.
 
 ## Firebase operations
 

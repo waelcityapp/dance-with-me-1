@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { isCityEvePublicHost } from '../src/utils/seoUrl.ts';
 import { createAdReportSession } from '../shared/adReportSession.js';
 import {
   campaignIdentity, campaignLimits, classifyAdSource, linkAttribution, marketingLink,
@@ -117,4 +118,11 @@ test('reload while a view request is in flight does not start another write', as
   assert.equal(sends, 1);
   finish(204);
   await first;
+});
+
+test('the legacy production counter guard excludes hosted previews and local development', () => {
+  for (const host of ['cityeve.online', 'www.cityeve.online']) assert.equal(isCityEvePublicHost(host), true);
+  for (const host of [
+    'localhost', '127.0.0.1', 'dance-with-me-1-git-ai-studio-cityeve-waelcityapps-projects.vercel.app', 'cityeve.online.example.test',
+  ]) assert.equal(isCityEvePublicHost(host), false);
 });
