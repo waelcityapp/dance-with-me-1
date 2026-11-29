@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { request as sendRawRequest } from 'node:http';
 import test, { after, before } from 'node:test';
 import express from 'express';
 import { assertFails, initializeTestEnvironment } from '@firebase/rules-unit-testing';
@@ -173,9 +175,48 @@ test('rejects forged and cross-ad campaign IDs and excludes crawlers and preview
   assert.equal((await db.doc(`ad_reports/${secondEvent}/days/${day}`).get()).exists, false);
 });
 
-test('rejects a new campaign once the limit is reached', async () => {
+test('rejects replayed requests and incompatible request metadata before writing', async () => {
+  const reportPath = db.doc(`ad_reports/${eventId}/days/${day}`);
+  const before = (await reportPath.get()).data().google_visit;
+  const browser = {
+    ...publicHeaders, origin: `http://127.0.0.1:${server.address().port}`,
+    'sec-fetch-mode': 'cors', 'sec-fetch-dest': 'empty',
+  };
+  const body = { action: 'visit', source: 'google', requestId: randomUUID() };
+  const duplicate = await Promise.all([request(body, { headers: browser }), request(body, { headers: browser })]);
+  assert.deepEqual(duplicate.map(response => response.status).sort(), [204, 409]);
+  assert.equal((await request(body, { headers: browser })).status, 409);
+  assert.equal((await request({ ...body, requestId: 'invalid' }, { headers: browser })).status, 400);
+  assert.equal((await request({ ...body, requestId: randomUUID() }, { headers: { ...browser, origin: 'https://example.test' } })).status, 403);
+  const navigationStatus = await new Promise((resolve, reject) => {
+    const navigation = sendRawRequest(`${browser.origin}/api/ad-report`, {
+      method: 'POST',
+      headers: { ...browser, 'sec-fetch-mode': 'navigate', 'Content-Type': 'application/json' },
+    }, response => {
+      response.resume();
+      resolve(response.statusCode);
+    });
+    navigation.on('error', reject);
+    navigation.end(JSON.stringify({ eventId, ...body }));
+  });
+  assert.equal(navigationStatus, 403);
+  assert.equal((await request(body, { headers: { ...browser, 'sec-fetch-dest': 'image' } })).status, 403);
+  assert.equal((await request({ ...body, requestId: randomUUID() }, { headers: { ...browser, 'user-agent': 'HeadlessChrome/148.0' } })).status, 204);
+  assert.equal((await reportPath.get()).data().google_visit, before + 1);
+});
+
+test('sixty campaign records cap new manual campaigns and leave visit counting independent', async () => {
+  assert.equal(campaignLimits.count, 60);
   const catalogs = Object.fromEntries(Array.from({ length: campaignLimits.count }, (_, i) => [i.toString(16).padStart(32, '0'), sample]));
   await db.doc(`ad_reports/${secondEvent}`).set({ campaigns: catalogs });
   const response = await request({ eventId: secondEvent, action: 'create_campaign', campaign: sample }, { token: adminToken });
   assert.equal(response.status, 409);
+  for (let i = 0; i < 61; i++) {
+    const view = { eventId: secondEvent, action: 'visit', source: 'google', requestId: randomUUID() };
+    assert.equal((await request(view)).status, 204);
+    assert.equal((await request({ ...view, requestId: randomUUID(), share: 'whatsapp' })).status, 204);
+  }
+  const counts = (await db.doc(`ad_reports/${secondEvent}/days/${day}`).get()).data();
+  assert.equal(counts.google_visit, 61);
+  assert.equal(counts.shareCounts.whatsapp.visit, 61);
 });

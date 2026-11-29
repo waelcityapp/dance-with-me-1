@@ -33,7 +33,7 @@ export function recordAdReportAction(eventId: string, action: Action) {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       keepalive: true,
-      body: JSON.stringify(payload),
+      body: JSON.stringify({ ...payload, requestId: globalThis.crypto?.randomUUID?.() }),
     });
     return response.status;
   });

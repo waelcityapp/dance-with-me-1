@@ -826,6 +826,7 @@ export const CreateEventPage: React.FC<CreateEventPageProps> = ({ onComplete, on
       // Admins publish directly; guests and regular users create a pending submission for admin review.
       if (user?.isAdmin || isAdminUnlocked) {
         const createdEvent = addNewEvent({
+          seoIndexable: true,
           titleAr: adTitleAr,
           titleEn: adTitleEn,
           descriptionAr: adDescriptionAr,

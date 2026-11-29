@@ -6,6 +6,7 @@ import {
   Play, Pause, Maximize2, ShieldAlert, CheckCircle, UserCheck
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
+import { recordAdReportAction } from '../../lib/adReporting';
 import { DanceEvent, getStyleLabel } from '../../types';
 import { formatDate } from '../../utils/dateUtils';
 import { getSafePlayableVideoUrl } from '../../lib/mediaUtils';
@@ -62,19 +63,27 @@ export const EventQuickDetailsModal: React.FC<EventQuickDetailsModalProps> = ({
   const isVideo = event.mediaType === 'video' || /\.(mp4|webm|ogg|mov)$/i.test(mediaUrl);
   const playableVideoUrl = isVideo ? getSafePlayableVideoUrl(mediaUrl) : '';
 
-  const handleBookClick = () => {
+  const recordInteraction = (click: React.MouseEvent<HTMLButtonElement>, action: 'booking' | 'phone' | 'whatsapp') => {
+    click.stopPropagation();
+    if (!user?.isAdmin) recordAdReportAction(event.id, action);
+  };
+
+  const handleBookClick = (click: React.MouseEvent<HTMLButtonElement>) => {
+    recordInteraction(click, 'booking');
     onClose();
     setSelectedBookingEvent(event);
   };
 
-  const handlePhoneClick = () => {
+  const handlePhoneClick = (click: React.MouseEvent<HTMLButtonElement>) => {
     if (event.contact?.phone) {
+      recordInteraction(click, 'phone');
       window.location.href = `tel:${event.contact.phone}`;
     }
   };
 
-  const handleWhatsAppClick = () => {
+  const handleWhatsAppClick = (click: React.MouseEvent<HTMLButtonElement>) => {
     if (event.contact?.whatsapp) {
+      recordInteraction(click, 'whatsapp');
       const cleanPhone = event.contact.whatsapp.replace(/\D/g, '');
       const defaultText = encodeURIComponent(
         lang === 'ar' 

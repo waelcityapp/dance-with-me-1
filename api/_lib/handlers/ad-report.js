@@ -13,6 +13,9 @@ const cairoDate = new Intl.DateTimeFormat('en', {
   timeZone: 'Africa/Cairo', year: 'numeric', month: '2-digit', day: '2-digit',
 });
 const genericSources = adReportSources.filter(source => source !== 'campaign_other' && source !== 'user_share');
+const reportRequestId = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i;
+const replayWindowMs = 60_000;
+const replayCacheSize = 4096;
 const authErrors = new Set([
   'auth/argument-error', 'auth/id-token-expired', 'auth/id-token-revoked', 'auth/invalid-id-token',
 ]);
@@ -31,8 +34,36 @@ function isActive(event, now) {
 }
 
 function isPreviewRequest(headers) {
-  return /bot\b|crawler|preview|facebookexternalhit|facebot|^WhatsApp[\/ ]|skypeuripreview/i.test(headers['user-agent'] ?? '') ||
+  return /bot\b|crawler|preview|facebookexternalhit|facebot|^WhatsApp[\/ ]|headlesschrome|phantomjs|^(curl|wget|python-requests)\//i.test(headers['user-agent'] ?? '') ||
     /prefetch|prerender/i.test(`${headers.purpose ?? ''} ${headers['sec-purpose'] ?? ''}`);
+}
+
+function isSameOriginReport(headers) {
+  if (headers['sec-fetch-site'] !== 'same-origin') return false;
+  const mode = headers['sec-fetch-mode'];
+  if (mode && mode !== 'cors' && mode !== 'same-origin') return false;
+  if (headers['sec-fetch-dest'] && headers['sec-fetch-dest'] !== 'empty') return false;
+  if (!headers.origin) return true;
+  try {
+    const origin = new URL(headers.origin);
+    return origin.origin === headers.origin && ['https:', 'http:'].includes(origin.protocol) &&
+      origin.host === headers.host;
+  } catch {
+    return false;
+  }
+}
+
+function isReplayedReport(cache, requestId, now) {
+  for (const [id, expires] of cache) {
+    if (expires > now) break;
+    cache.delete(id);
+  }
+  const key = requestId.toLowerCase();
+  if (cache.has(key)) return true;
+  // Bounding the cache evicts old IDs, never rejects new ones.
+  if (cache.size >= replayCacheSize) cache.delete(cache.keys().next().value);
+  cache.set(key, now + replayWindowMs);
+  return false;
 }
 
 function addCount(target, key, count) {
@@ -105,10 +136,11 @@ export function createAdReportHandler({
   canWrite = () => process.env.VERCEL_ENV === 'production',
   clock = () => new Date(),
 } = {}) {
+  const reportRequests = new Map();
   return async function adReport(req, res) {
     res.setHeader('Cache-Control', 'no-store');
     if (req.method !== 'POST') return res.status(405).end();
-    const { eventId, action, source, campaignId, share, days, campaign } = req.body ?? {};
+    const { eventId, action, source, campaignId, share, days, campaign, requestId } = req.body ?? {};
     if (!validEventId(eventId)) return res.status(400).end();
 
     try {
@@ -135,8 +167,13 @@ export function createAdReportHandler({
         return res.status(400).end();
       }
       if (campaignId !== undefined && !isCampaignId(campaignId)) return res.status(422).end();
-      if (req.headers['sec-fetch-site'] !== 'same-origin') return res.status(403).end();
+      if (!isSameOriginReport(req.headers)) return res.status(403).end();
       if (isPreviewRequest(req.headers) || !canWrite()) return res.status(204).end();
+      // Older open tabs can still submit without the new single-request ID.
+      if (requestId !== undefined) {
+        if (typeof requestId !== 'string' || requestId.length !== 36 || !reportRequestId.test(requestId)) return res.status(400).end();
+        if (isReplayedReport(reportRequests, requestId, now.getTime())) return res.status(409).end();
+      }
       const db = getDb();
       const report = db.collection('ad_reports').doc(eventId);
       const event = (await db.collection('events').doc(eventId).get()).data();
