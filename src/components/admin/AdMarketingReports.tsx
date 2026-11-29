@@ -60,7 +60,7 @@ export function AdMarketingReports({ eventId, eventTitle, language, report, onCa
   const [name, setName] = useState('');
   const [filters, setFilters] = useState(emptyFilters);
   const [saving, setSaving] = useState(false);
-  const [feedback, setFeedback] = useState<{ text: string; error?: boolean }>();
+  const [feedback, setFeedback] = useState<{ text: string; error?: boolean; copiedId?: string }>();
   const [fallbackLink, setFallbackLink] = useState('');
   useEffect(() => {
     if (!feedback || feedback.error) return;
@@ -94,10 +94,11 @@ export function AdMarketingReports({ eventId, eventTitle, language, report, onCa
 
   async function copyCampaign(campaign: MarketingCampaign) {
     const url = marketingLink(publicationOrigin, eventId, campaign);
+    setFeedback(undefined);
     setFallbackLink('');
     try {
       await navigator.clipboard.writeText(url);
-      setFeedback({ text: isAr ? 'تم نسخ الرابط.' : 'Link copied.' });
+      setFeedback({ text: isAr ? 'تم نسخ الرابط.' : 'Link copied.', copiedId: campaign.id });
     } catch {
       setFallbackLink(url);
       setFeedback({ text: isAr ? 'تعذّر النسخ التلقائي. انسخ الرابط من الحقل أدناه.' : 'Automatic copying failed. Copy the link from the field below.', error: true });
@@ -187,7 +188,7 @@ export function AdMarketingReports({ eventId, eventTitle, language, report, onCa
             </div>
           </form>
         )}
-        {feedback && <p role={feedback.error ? 'alert' : 'status'} className={feedback.error ? 'text-sm text-red-700 dark:text-red-300' : 'text-sm'}>{feedback.text}</p>}
+        {feedback && <p role={feedback.error ? 'alert' : 'status'} className={feedback.copiedId ? 'sr-only' : feedback.error ? 'text-sm text-red-700 dark:text-red-300' : 'text-sm'}>{feedback.text}</p>}
         {fallbackLink && (
           <input aria-label={isAr ? 'الرابط التسويقي' : 'Marketing link'} className={control} readOnly dir="ltr" value={fallbackLink} onFocus={event => event.target.select()} />
         )}
@@ -202,7 +203,19 @@ export function AdMarketingReports({ eventId, eventTitle, language, report, onCa
                   <tr className={compactRow} key={item.id}>
                     {campaignFields(item).map((value, index) => <ReportCell label={campaignColumns[index]} key={index}>{value}</ReportCell>)}
                     <ReportCell label={isAr ? 'تاريخ الإنشاء' : 'Created'}>{date.format(item.createdAt)}</ReportCell>
-                    <td className={cell}><button type="button" className={button} onClick={() => void copyCampaign(item)}>{isAr ? 'نسخ الرابط' : 'Copy link'}</button></td>
+                    <td className={cell}>
+                      <button
+                        type="button"
+                        className={feedback?.copiedId === item.id
+                          ? 'min-h-10 rounded-lg border border-green-700 bg-green-700 px-3 text-sm font-bold text-white hover:bg-green-800 dark:border-green-600 dark:bg-green-700 dark:hover:bg-green-800'
+                          : button}
+                        onClick={() => void copyCampaign(item)}
+                      >
+                        {feedback?.copiedId === item.id
+                          ? (isAr ? '✓ تم النسخ' : '✓ Copied')
+                          : (isAr ? 'نسخ الرابط' : 'Copy link')}
+                      </button>
+                    </td>
                   </tr>
                 ))}
               </tbody>
