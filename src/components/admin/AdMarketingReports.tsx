@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import {
-  adReportActions, campaignLimits, marketingLink, marketingPlatforms, shareSources,
+  adReportActions, campaignLimits, shortMarketingLink, marketingPlatforms, shareSources,
 } from '../../../shared/adReporting.js';
 import { AdReport, AdReportLoadError, createMarketingCampaign, MarketingCampaign } from '../../lib/adReporting';
 
@@ -93,7 +93,7 @@ export function AdMarketingReports({ eventId, eventTitle, language, report, onCa
   );
 
   async function copyCampaign(campaign: MarketingCampaign) {
-    const url = marketingLink(publicationOrigin, eventId, campaign);
+    const url = shortMarketingLink(publicationOrigin, campaign.id);
     setFeedback(undefined);
     setFallbackLink('');
     try {

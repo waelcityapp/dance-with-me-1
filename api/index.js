@@ -9,6 +9,7 @@ import cleanupBookingReceipts from './_lib/handlers/cleanup-booking-receipts.js'
 import deleteMedia from './_lib/handlers/delete-media.js';
 import marketerRules from './_lib/handlers/marketer-rules.js';
 import marketerTest from './_lib/handlers/marketer-test.js';
+import marketingRedirect from './_lib/handlers/marketing-redirect.js';
 import marketingQuote from './_lib/handlers/marketing-quote.js';
 import ogEvent from './_lib/handlers/og-event.js';
 import sitemap from './_lib/handlers/sitemap.js';
@@ -27,6 +28,7 @@ const handlers = new Map([
   ['/delete-media', deleteMedia],
   ['/marketer-rules', marketerRules],
   ['/marketer-test', marketerTest],
+  ['/marketing-redirect', marketingRedirect],
   ['/marketing-quote', marketingQuote],
   ['/og-event', ogEvent],
   ['/sitemap', sitemap],

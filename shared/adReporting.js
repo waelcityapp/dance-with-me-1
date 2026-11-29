@@ -85,6 +85,13 @@ export function marketingLink(origin, eventId, campaign) {
   return url.toString();
 }
 
+export function shortMarketingLink(origin, campaignId) {
+  if (!isCampaignId(campaignId)) throw new TypeError('Invalid campaign ID');
+  const bytes = campaignId.match(/../g).map(byte => String.fromCharCode(parseInt(byte, 16))).join('');
+  const code = btoa(bytes).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  return new URL(`/r/${code}`, origin).toString();
+}
+
 export function sharingLink(origin, eventId, language, source) {
   const url = eventLink(origin, eventId, language);
   url.searchParams.set('utm_source', source);

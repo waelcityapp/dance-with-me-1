@@ -4,7 +4,7 @@ import { isCityEvePublicHost } from '../src/utils/seoUrl.ts';
 import { createAdReportSession } from '../shared/adReportSession.js';
 import {
   campaignIdentity, campaignLimits, classifyAdSource, linkAttribution, marketingLink,
-  normalizeCampaign, sharingLink,
+  normalizeCampaign, sharingLink, shortMarketingLink,
 } from '../shared/adReporting.js';
 
 const site = 'https://cityeve.online';
@@ -32,6 +32,19 @@ test('marketing links use the current public route, preserve language and distin
   assert.equal(url.searchParams.has('utm_campaign'), false);
   assert.equal(url.searchParams.has('lang'), false);
   assert.equal(normalizeCampaign({ ...base, platform: 'x' }), null);
+});
+
+test('marketing short links encode the full campaign ID without a second ID or query', () => {
+  const ids = ['0'.repeat(32), 'f'.repeat(32), alpha, beta, alpha.slice(0, -1) + 'b'];
+  const urls = ids.map(id => new URL(shortMarketingLink(site, id)));
+  assert.equal(new Set(urls.map(url => url.pathname)).size, ids.length);
+  urls.forEach((url, index) => {
+    assert.equal(url.origin, site);
+    assert.equal(url.search, '');
+    assert.match(url.pathname, /^\/r\/[A-Za-z0-9_-]{22}$/);
+    assert.equal(Buffer.from(url.pathname.slice(3), 'base64url').toString('hex'), ids[index]);
+  });
+  assert.throws(() => shortMarketingLink(site, 'abc'), TypeError);
 });
 
 test('campaign normalization deduplicates case and whitespace, limits lengths and rejects malformed input', () => {
