@@ -1,4 +1,5 @@
 import adReport from './api/_lib/handlers/ad-report.js';
+import marketingRedirect from './api/_lib/handlers/marketing-redirect.js';
 import express from "express";
 import path from "path";
 import fs from "fs";
@@ -107,6 +108,7 @@ async function startServer() {
   app.use(express.json({ limit: "10mb" }));
 
   app.all('/api/ad-report', adReport);
+  app.all('/r/:code', marketingRedirect);
 
   // Health check endpoint
   app.get("/api/health", (req, res) => {

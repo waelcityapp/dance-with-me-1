@@ -3,14 +3,15 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import handler, {renderDocument} from '../api/_lib/handlers/og-event.js';
 import sitemap from '../api/_lib/handlers/sitemap.js';
+import { createMarketingRedirectHandler } from '../api/_lib/handlers/marketing-redirect.js';
 import {isEndedEvent,isPublicEvent,schemaDate,eventDetails} from '../api/_lib/publicSeo.js';
-import { marketingLink, sharingLink } from '../shared/adReporting.js';
+import { marketingLink, sharingLink, shortMarketingLink } from '../shared/adReporting.js';
 
 const approved = {id:'published',thumbnailUrl:'https://res.cloudinary.com/example/image/upload/poster.jpg',seoIndexable:true,category:'party',titleAr:'حفلة سالسا',titleEn:'Salsa night',descriptionAr:'تفاصيل الحفلة',descriptionEn:'A salsa night',eventDate:'2026-09-15T00:00:00.000Z',location:{nameAr:'مكان الحفلة',nameEn:'The venue',addressAr:'عنوان المكان',addressEn:'Venue address',governorateAr:'الإسكندرية',governorateEn:'Alexandria'},contact:{organizerName:'Actual organizer'}};
 const value = v => typeof v==='boolean'?{booleanValue:v}:typeof v==='string'?{stringValue:v}:{mapValue:{fields:fields(v)}};
 const fields = object => Object.fromEntries(Object.entries(object).map(([k,v])=>[k,value(v)]));
 const document = e => ({name:`projects/demo/databases/(default)/documents/events/${e.id}`,fields:fields(e)});
-const response = () => ({headers:{},statusCode:200,setHeader(k,v){this.headers[k]=v;},status(n){this.statusCode=n;return this;},send(html){this.html=html;return this;}});
+const response = () => ({headers:{},statusCode:200,setHeader(k,v){this.headers[k]=v;},status(n){this.statusCode=n;return this;},send(html){this.html=html;return this;},end(){return this;}});
 
 test('Only explicitly approved, active public events can be indexed',()=>{
   assert.equal(isPublicEvent(approved),true);
@@ -75,9 +76,31 @@ test('Published pages, missing/private events, bot parity, bilingual sitemap and
     assert.match(tagged.html, /<html lang="en" dir="ltr">/);
     assert.deepEqual(previewMetadata(tagged.html), previewMetadata(plainEnglish.html));
     assert.match(tagged.html, /property="og:image" content="https:\/\/res\.cloudinary\.com\/example\/image\/upload\/[^"]*poster\.jpg"/);
-    const manualLink = new URL(marketingLink('https://cityeve.online', 'published', {
+    const campaign = {
       id: 'a'.repeat(32), language: 'en', platform: 'facebook', medium: 'paid', name: 'event-campaign',
-    }));
+    };
+    const manualLink = new URL(marketingLink('https://cityeve.online', 'published', campaign));
+    const code = new URL(shortMarketingLink(manualLink.origin, campaign.id)).pathname.slice(3);
+    const campaignQuery = {
+      where: () => campaignQuery, select: () => campaignQuery, limit: () => campaignQuery,
+      get: async () => ({ size: 1, docs: [{ id: 'published', get: () => campaign }] }),
+    };
+    const redirect = createMarketingRedirectHandler(() => ({ collection: () => campaignQuery }));
+    for (const userAgent of ['facebookexternalhit/1.1', 'WhatsApp/2.0']) {
+      const shortened = response();
+      await redirect({ method: 'GET', query: { code }, headers: { 'user-agent': userAgent } }, shortened);
+      assert.equal(shortened.statusCode, 301);
+      assert.equal(shortened.headers['X-Robots-Tag'], 'noindex');
+      const landing = new URL(shortened.headers.Location, manualLink.origin);
+      assert.equal(landing.href, manualLink.href);
+      const preview = response();
+      await handler({
+        query: { event: 'published', ...Object.fromEntries(landing.searchParams) },
+        headers: { 'user-agent': userAgent },
+      }, preview);
+      assert.equal(preview.statusCode, 200);
+      assert.deepEqual(previewMetadata(preview.html), previewMetadata(plainEnglish.html));
+    }
     assert.equal(manualLink.searchParams.get('utm_source'), 'facebook');
     assert.equal(manualLink.searchParams.get('utm_medium'), 'paid');
     assert.equal(manualLink.searchParams.get('utm_campaign'), 'event-campaign');
@@ -97,7 +120,7 @@ test('Published pages, missing/private events, bot parity, bilingual sitemap and
     const category=response();await handler({query:{page:'parties',lang:'en'},headers:{}},category);
     assert.match(category.html,/Salsa night/);assert.match(category.html,/\/e\/published\?lang=en/);assert.doesNotMatch(category.html,/unapproved|\/e\/past|type="module"/);
     const map=response();await sitemap({},map);
-    assert.doesNotMatch(map.html, /(?:utm_source|utm_medium|utm_campaign|ce_campaign)=/);
+    assert.doesNotMatch(map.html, /(?:utm_source|utm_medium|utm_campaign|ce_campaign)=|cityeve\.online\/r\//);
     const robots = await readFile(new URL('../public/robots.txt', import.meta.url), 'utf8');
     assert.match(robots, /^Sitemap: https:\/\/cityeve\.online\/sitemap\.xml$/m);
     assert.doesNotMatch(robots, /^Disallow:\s*\/e(?:\/|$)/m);

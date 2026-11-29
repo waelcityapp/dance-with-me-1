@@ -7,7 +7,9 @@ import { assertFails, initializeTestEnvironment } from '@firebase/rules-unit-tes
 import { doc, getDoc, setDoc } from 'firebase/firestore';
 import { admin } from '../api/_lib/firebaseAdmin.js';
 import previewHandler, { createAdReportHandler } from '../api/_lib/handlers/ad-report.js';
-import { campaignLimits } from '../shared/adReporting.js';
+import { createMarketingRedirectHandler } from '../api/_lib/handlers/marketing-redirect.js';
+import { createAdReportSession } from '../shared/adReportSession.js';
+import { campaignLimits, linkAttribution, marketingLink, shortMarketingLink } from '../shared/adReporting.js';
 
 const projectId = 'demo-cityeve-ad-reports';
 const eventId = 'test-event';
@@ -76,6 +78,7 @@ before(async () => {
     clock: () => new Date('2026-11-28T22:15:00Z'),
   }));
   http.post('/preview/ad-report', previewHandler);
+  http.all('/r/:code', createMarketingRedirectHandler());
   server = http.listen(0, '127.0.0.1');
   await new Promise(resolve => server.once('listening', resolve));
 });
@@ -219,4 +222,69 @@ test('sixty campaign records cap new manual campaigns and leave visit counting i
   const counts = (await db.doc(`ad_reports/${secondEvent}/days/${day}`).get()).data();
   assert.equal(counts.google_visit, 61);
   assert.equal(counts.shareCounts.whatsapp.visit, 61);
+});
+
+async function openShortLink(id, query = '', method = 'GET') {
+  const path = new URL(shortMarketingLink('https://cityeve.online', id)).pathname;
+  return fetch(`http://127.0.0.1:${server.address().port}${path}${query}`, { method, redirect: 'manual' });
+}
+
+test('an existing campaign resolves to its original tracked URL and counts results through the current tracker', async () => {
+  const reportRef = db.doc(`ad_reports/${eventId}`);
+  const beforeCatalog = (await reportRef.get()).data();
+  const [id, campaign] = Object.entries(beforeCatalog.campaigns).find(([, entry]) => entry.medium === 'paid');
+  const counters = reportRef.collection('days').doc(day);
+  const beforeCounts = (await counters.get()).data().campaignCounts[id];
+  const longLink = new URL(marketingLink('https://cityeve.online', eventId, { ...campaign, id }));
+  const response = await openShortLink(id, '?fbclid=test-click&utm_content=creative&lang=ar&utm_source=other&ce_campaign=spoof&url=https://example.com');
+  assert.equal(response.status, 301);
+  assert.equal(response.headers.get('x-robots-tag'), 'noindex');
+  assert.equal(response.headers.get('cache-control'), 'no-store');
+  const location = response.headers.get('location');
+  assert.ok(location.startsWith('/e/'));
+  const destination = new URL(location, longLink.origin);
+  const expected = new URL(longLink);
+  expected.searchParams.set('fbclid', 'test-click');
+  expected.searchParams.set('utm_content', 'creative');
+  assert.equal(destination.href, expected.href);
+  const lookup = await openShortLink(id, '', 'HEAD');
+  assert.equal(lookup.status, 301);
+  assert.equal(lookup.headers.get('location'), longLink.pathname + longLink.search);
+  assert.deepEqual((await reportRef.get()).data(), beforeCatalog);
+  assert.deepEqual((await counters.get()).data().campaignCounts[id], beforeCounts);
+
+  const attribution = linkAttribution(destination.search);
+  assert.deepEqual(attribution, linkAttribution(longLink.search));
+  const send = createAdReportSession(undefined, async payload => (await request(payload)).status);
+  await send(eventId, 'visit', 'unknown', attribution);
+  await send(eventId, 'visit', 'unknown', linkAttribution(longLink.search));
+  await send(eventId, 'whatsapp', 'unknown', attribution);
+  const afterCounts = (await counters.get()).data().campaignCounts[id];
+  assert.equal(afterCounts.visit, beforeCounts.visit + 1);
+  assert.equal(afterCounts.whatsapp, beforeCounts.whatsapp + 1);
+});
+
+test('malformed and ambiguous short links do not redirect, and valid links retain the event route', async () => {
+  const nonexistentId = 'c'.repeat(32);
+  assert.equal((await openShortLink(nonexistentId)).status, 404);
+  const malformed = await fetch(`http://127.0.0.1:${server.address().port}/r/invalid`, { redirect: 'manual' });
+  assert.equal(malformed.status, 404);
+  assert.equal(malformed.headers.get('location'), null);
+  assert.equal((await openShortLink(nonexistentId, '', 'POST')).status, 405);
+  const endedId = 'd'.repeat(32);
+  const deletedId = 'e'.repeat(32);
+  const campaign = { ...sample, createdAt: 1, language: 'ar' };
+  await db.doc('events/ended-short-link').set({ seoIndexable: true, eventDate: '2026-11-02' });
+  await db.doc('ad_reports/ended-short-link').set({ campaigns: { [endedId]: campaign } });
+  await db.doc('ad_reports/deleted-short-link').set({ campaigns: { [deletedId]: campaign } });
+  const ended = await openShortLink(endedId);
+  const deleted = await openShortLink(deletedId);
+  assert.match(ended.headers.get('location'), /^\/e\/ended-short-link\?/);
+  assert.match(deleted.headers.get('location'), /^\/e\/deleted-short-link\?/);
+  assert.equal(new URL(ended.headers.get('location'), 'https://cityeve.online').searchParams.has('lang'), false);
+
+  await db.doc('ad_reports/overlapping-short-link').set({ campaigns: { [endedId]: campaign } });
+  const ambiguous = await openShortLink(endedId);
+  assert.equal(ambiguous.status, 404);
+  assert.equal(ambiguous.headers.get('location'), null);
 });
