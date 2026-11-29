@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   adReportActions, campaignLimits, marketingLink, marketingPlatforms, shareSources,
 } from '../../../shared/adReporting.js';
@@ -61,7 +61,12 @@ export function AdMarketingReports({ eventId, eventTitle, language, report, onCa
   const [filters, setFilters] = useState(emptyFilters);
   const [saving, setSaving] = useState(false);
   const [feedback, setFeedback] = useState<{ text: string; error?: boolean }>();
-  const [generatedLink, setGeneratedLink] = useState('');
+  const [fallbackLink, setFallbackLink] = useState('');
+  useEffect(() => {
+    if (!feedback || feedback.error) return;
+    const timeout = window.setTimeout(() => setFeedback(undefined), 3000);
+    return () => window.clearTimeout(timeout);
+  }, [feedback]);
   const number = new Intl.NumberFormat(isAr ? 'ar-EG' : 'en');
   const rate = new Intl.NumberFormat(isAr ? 'ar-EG' : 'en', { style: 'percent', maximumFractionDigits: 1 });
   const date = new Intl.DateTimeFormat(isAr ? 'ar-EG' : 'en-GB', { dateStyle: 'medium', timeZone: 'Africa/Cairo' });
@@ -87,16 +92,15 @@ export function AdMarketingReports({ eventId, eventTitle, language, report, onCa
     (!filters.name || (item.name || '—') === filters.name),
   );
 
-  async function copyCampaign(campaign: MarketingCampaign, created = false) {
+  async function copyCampaign(campaign: MarketingCampaign) {
     const url = marketingLink(publicationOrigin, eventId, campaign);
-    setGeneratedLink(url);
+    setFallbackLink('');
     try {
       await navigator.clipboard.writeText(url);
-      setFeedback({ text: isAr ? 'تم نسخ الرابط التسويقي.' : 'Marketing link copied.' });
+      setFeedback({ text: isAr ? 'تم نسخ الرابط.' : 'Link copied.' });
     } catch {
-      setFeedback({ text: created
-        ? (isAr ? 'تم حفظ الرابط. تقدر تنسخه من الحقل أدناه.' : 'Link saved. You can copy it from the field below.')
-        : (isAr ? 'انسخ الرابط من الحقل أدناه.' : 'Copy the link from the field below.') });
+      setFallbackLink(url);
+      setFeedback({ text: isAr ? 'تعذّر النسخ التلقائي. انسخ الرابط من الحقل أدناه.' : 'Automatic copying failed. Copy the link from the field below.', error: true });
     }
   }
 
@@ -104,12 +108,16 @@ export function AdMarketingReports({ eventId, eventTitle, language, report, onCa
     event.preventDefault();
     if (saving) return;
     setFeedback(undefined);
+    setFallbackLink('');
     setSaving(true);
     try {
-      const campaign = await createMarketingCampaign(eventId, { platform, platformName, sourceName, medium, name, language });
+      let created = false;
+      const campaign = await createMarketingCampaign(eventId, { platform, platformName, sourceName, medium, name, language }, undefined, status => { created = status === 201; });
       onCampaign(campaign);
       setFormOpen(false);
-      await copyCampaign(campaign, true);
+      setFeedback({ text: created
+        ? (isAr ? 'تم إنشاء الرابط التسويقي بنجاح.' : 'Marketing link created successfully.')
+        : (isAr ? 'الرابط التسويقي موجود بالفعل.' : 'Marketing link already exists.') });
     } catch (error) {
       let text = isAr ? 'تعذّر إنشاء الرابط. جرّب مرة أخرى.' : 'Could not create the link. Try again.';
       if (error instanceof AdReportLoadError) {
@@ -174,14 +182,14 @@ export function AdMarketingReports({ eventId, eventTitle, language, report, onCa
             </label>
             <div className="sm:col-span-2">
               <button type="submit" className={button} disabled={saving}>
-                {saving ? (isAr ? 'جارٍ إنشاء الرابط…' : 'Creating link…') : (isAr ? 'إنشاء ونسخ الرابط' : 'Create and copy link')}
+                {saving ? (isAr ? 'جارٍ إنشاء الرابط…' : 'Creating link…') : (isAr ? 'إنشاء الرابط' : 'Create link')}
               </button>
             </div>
           </form>
         )}
         {feedback && <p role={feedback.error ? 'alert' : 'status'} className={feedback.error ? 'text-sm text-red-700 dark:text-red-300' : 'text-sm'}>{feedback.text}</p>}
-        {generatedLink && (
-          <input aria-label={isAr ? 'الرابط التسويقي' : 'Marketing link'} className={control} readOnly dir="ltr" value={generatedLink} onFocus={event => event.target.select()} />
+        {fallbackLink && (
+          <input aria-label={isAr ? 'الرابط التسويقي' : 'Marketing link'} className={control} readOnly dir="ltr" value={fallbackLink} onFocus={event => event.target.select()} />
         )}
         {report.campaigns.length === 0 ? (
           <p className="text-sm">{isAr ? 'مفيش روابط تسويقية محفوظة.' : 'No marketing links saved.'}</p>

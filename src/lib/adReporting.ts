@@ -93,7 +93,7 @@ export interface AdReport {
   shareCounts: Record<string, ActionCounts>;
 }
 
-async function adminReportRequest<T>(body: object, signal?: AbortSignal): Promise<T> {
+async function adminReportRequest<T>(body: object, signal?: AbortSignal, onSuccess?: (status: number) => void): Promise<T> {
   await auth.authStateReady();
   signal?.throwIfAborted();
   const user = auth.currentUser;
@@ -115,13 +115,15 @@ async function adminReportRequest<T>(body: object, signal?: AbortSignal): Promis
     const error = await response.json().catch(() => null);
     throw new AdReportLoadError(response.status, error?.error);
   }
-  return response.json();
+  const data: T = await response.json();
+  onSuccess?.(response.status);
+  return data;
 }
 
 export function loadAdReport(eventId: string, days: number, signal: AbortSignal) {
   return adminReportRequest<AdReport>({ eventId, action: 'summary', days }, signal);
 }
 
-export function createMarketingCampaign(eventId: string, campaign: MarketingCampaignInput, signal?: AbortSignal) {
-  return adminReportRequest<MarketingCampaign>({ eventId, action: 'create_campaign', campaign }, signal);
+export function createMarketingCampaign(eventId: string, campaign: MarketingCampaignInput, signal?: AbortSignal, onSuccess?: (status: number) => void) {
+  return adminReportRequest<MarketingCampaign>({ eventId, action: 'create_campaign', campaign }, signal, onSuccess);
 }
