@@ -1,10 +1,12 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 import handler, {renderDocument} from '../api/_lib/handlers/og-event.js';
 import sitemap from '../api/_lib/handlers/sitemap.js';
 import {isEndedEvent,isPublicEvent,schemaDate,eventDetails} from '../api/_lib/publicSeo.js';
+import { marketingLink, sharingLink } from '../shared/adReporting.js';
 
-const approved = {id:'published',seoIndexable:true,category:'party',titleAr:'حفلة سالسا',titleEn:'Salsa night',descriptionAr:'تفاصيل الحفلة',descriptionEn:'A salsa night',eventDate:'2026-09-15T00:00:00.000Z',location:{nameAr:'مكان الحفلة',nameEn:'The venue',addressAr:'عنوان المكان',addressEn:'Venue address',governorateAr:'الإسكندرية',governorateEn:'Alexandria'},contact:{organizerName:'Actual organizer'}};
+const approved = {id:'published',thumbnailUrl:'https://res.cloudinary.com/example/image/upload/poster.jpg',seoIndexable:true,category:'party',titleAr:'حفلة سالسا',titleEn:'Salsa night',descriptionAr:'تفاصيل الحفلة',descriptionEn:'A salsa night',eventDate:'2026-09-15T00:00:00.000Z',location:{nameAr:'مكان الحفلة',nameEn:'The venue',addressAr:'عنوان المكان',addressEn:'Venue address',governorateAr:'الإسكندرية',governorateEn:'Alexandria'},contact:{organizerName:'Actual organizer'}};
 const value = v => typeof v==='boolean'?{booleanValue:v}:typeof v==='string'?{stringValue:v}:{mapValue:{fields:fields(v)}};
 const fields = object => Object.fromEntries(Object.entries(object).map(([k,v])=>[k,value(v)]));
 const document = e => ({name:`projects/demo/databases/(default)/documents/events/${e.id}`,fields:fields(e)});
@@ -60,6 +62,29 @@ test('Published pages, missing/private events, bot parity, bilingual sitemap and
     assert.match(regular.html,/<h1>حفلة سالسا<\/h1>/);
     assert.doesNotMatch(regular.html,/http-equiv="refresh"|window.location.href/);
     assert.match(regular.html,/type="module"/);
+    const plainEnglish = response();
+    await handler({ query: { event: 'published', lang: 'en' }, headers: {} }, plainEnglish);
+    const share = new URL(sharingLink('https://cityeve.online', 'published', 'en', 'whatsapp'));
+    const tagged = response();
+    await handler({
+      query: { event: 'published', ...Object.fromEntries(share.searchParams) },
+      headers: { 'user-agent': 'WhatsApp/2.0' },
+    }, tagged);
+    const previewMetadata = html => html.match(/<link rel="canonical"[^>]*>|<meta property="og:[^>]*>/g);
+    assert.equal(tagged.statusCode, 200);
+    assert.match(tagged.html, /<html lang="en" dir="ltr">/);
+    assert.deepEqual(previewMetadata(tagged.html), previewMetadata(plainEnglish.html));
+    assert.match(tagged.html, /property="og:image" content="https:\/\/res\.cloudinary\.com\/example\/image\/upload\/[^"]*poster\.jpg"/);
+    const manualLink = new URL(marketingLink('https://cityeve.online', 'published', {
+      id: 'a'.repeat(32), language: 'en', platform: 'facebook', medium: 'paid', name: 'event-campaign',
+    }));
+    assert.equal(manualLink.searchParams.get('utm_source'), 'facebook');
+    assert.equal(manualLink.searchParams.get('utm_medium'), 'paid');
+    assert.equal(manualLink.searchParams.get('utm_campaign'), 'event-campaign');
+    const campaignPage = response();
+    await handler({ query: { event: 'published', ...Object.fromEntries(manualLink.searchParams) }, headers: {} }, campaignPage);
+    assert.equal(campaignPage.statusCode, 200);
+    assert.deepEqual(previewMetadata(campaignPage.html), previewMetadata(plainEnglish.html));
     for(const id of ['missing','unapproved']) {const r=response();await handler({query:{event:id},headers:{}},r);assert.equal(r.statusCode,404);assert.match(r.html,/noindex/);assert.doesNotMatch(r.html,/حفلة سالسا|"@type":"Event"|type="module"/);}
     const ended=response();await handler({query:{event:'past'},headers:{}},ended);
     assert.equal(ended.statusCode,200);
@@ -71,6 +96,11 @@ test('Published pages, missing/private events, bot parity, bilingual sitemap and
     assert.doesNotMatch(home.html,/\/e\/past/);
     const category=response();await handler({query:{page:'parties',lang:'en'},headers:{}},category);
     assert.match(category.html,/Salsa night/);assert.match(category.html,/\/e\/published\?lang=en/);assert.doesNotMatch(category.html,/unapproved|\/e\/past|type="module"/);
-    const map=response();await sitemap({},map);assert.equal(map.statusCode,200);assert.match(map.html,/hreflang="en"/);assert.match(map.html,/\/\?lang=en<\/loc>/);assert.doesNotMatch(map.html,/unapproved|\/e\/past|arabic-only\?lang=en/);assert.match(map.html,/\/e\/arabic-only<\/loc>/);
+    const map=response();await sitemap({},map);
+    assert.doesNotMatch(map.html, /(?:utm_source|utm_medium|utm_campaign|ce_campaign)=/);
+    const robots = await readFile(new URL('../public/robots.txt', import.meta.url), 'utf8');
+    assert.match(robots, /^Sitemap: https:\/\/cityeve\.online\/sitemap\.xml$/m);
+    assert.doesNotMatch(robots, /^Disallow:\s*\/e(?:\/|$)/m);
+    assert.equal(map.statusCode,200);assert.match(map.html,/hreflang="en"/);assert.match(map.html,/\/\?lang=en<\/loc>/);assert.doesNotMatch(map.html,/unapproved|\/e\/past|arabic-only\?lang=en/);assert.match(map.html,/\/e\/arabic-only<\/loc>/);
   } finally {globalThis.fetch=original;Date.now=originalNow;}
 });

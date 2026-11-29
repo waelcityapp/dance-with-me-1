@@ -23,7 +23,7 @@ export default async function handler(req, res) {
     const forAdReports = req.body?.purpose === 'ad_reports';
     const profile = await db.collection('users').doc(actor.uid).get();
     const isOwner = String(actor.email || '').trim().toLowerCase() === ownerEmail && actor.email_verified === true;
-    const isReportOwner = forAdReports && matchesConfiguredAdReportOwner(actor);
+    const isReportOwner = forAdReports && actor.email_verified === true && matchesConfiguredAdReportOwner(actor);
     if (!isOwner && !isReportOwner && profile.data()?.isAdmin !== true) return reply(res, 403, { error: 'ADMIN_ACCOUNT_REQUIRED' });
     const secret = process.env.ADMIN_UNLOCK_CODE;
     if (!secret) return reply(res, 503, { error: 'ADMIN_UNLOCK_NOT_CONFIGURED' });

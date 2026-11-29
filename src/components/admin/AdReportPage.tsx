@@ -5,6 +5,7 @@ import { adReportActions, adReportSources } from '../../../shared/adReporting.js
 import { useApp } from '../../context/AppContext';
 import { AdReport, AdReportLoadError, loadAdReport } from '../../lib/adReporting';
 import { verifyAdminSecretCode } from '../../lib/firebase';
+import { AdMarketingReports } from './AdMarketingReports';
 import { DanceEvent } from '../../types';
 
 const sourceLabels: Record<string, [string, string]> = {
@@ -15,11 +16,13 @@ const sourceLabels: Record<string, [string, string]> = {
   instagram_organic: ['إنستجرام مجاني', 'Instagram organic'],
   instagram_unknown: ['إنستجرام — النوع غير معروف', 'Instagram — type unknown'],
   meta_paid: ['Meta ممول — المنصة غير معروفة', 'Meta paid — platform unknown'],
-  google: ['بحث جوجل', 'Google Search'],
+  google: ['جوجل', 'Google'],
   chatgpt: ['ChatGPT', 'ChatGPT'],
   tiktok: ['تيك توك', 'TikTok'],
   internal: ['من داخل CityEve', 'Within CityEve'],
   unknown: ['مباشر أو غير معروف', 'Direct or unknown'],
+  campaign_other: ['حملات من منصات أخرى', 'Campaigns from other platforms'],
+  user_share: ['مشاركات من داخل CityEve', 'Shared from CityEve'],
 };
 
 export const AdReportPage: React.FC<{ event: DanceEvent; onBack: () => void }> = ({ event, onBack }) => {
@@ -37,7 +40,6 @@ export const AdReportPage: React.FC<{ event: DanceEvent; onBack: () => void }> =
 
   useEffect(() => {
     const controller = new AbortController();
-    setReport(null);
     setError(null);
     loadAdReport(event.id, days, controller.signal)
       .then(data => { if (!controller.signal.aborted) setReport(data); })
@@ -204,6 +206,16 @@ export const AdReportPage: React.FC<{ event: DanceEvent; onBack: () => void }> =
               </p>
             )}
           </section>
+          <AdMarketingReports
+            eventId={event.id}
+            eventTitle={isAr ? event.titleAr || event.titleEn : event.titleEn || event.titleAr}
+            language={lang}
+            report={report}
+            onCampaign={campaign => setReport(current => current && ({
+              ...current, campaigns: [campaign, ...current.campaigns.filter(item => item.id !== campaign.id)]
+                .sort((left, right) => right.createdAt - left.createdAt),
+            }))}
+          />
         </>
       )}
     </section>

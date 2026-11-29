@@ -726,6 +726,8 @@ export const CreateEventPage: React.FC<CreateEventPageProps> = ({ onComplete, on
       // Only Admins (or unlocked Admins) can publish an event directly.
       if (user?.isAdmin || isAdminUnlocked) {
         const createdEvent = addNewEvent({
+          seoIndexable: true,
+          createdSource: 'admin',
           titleAr: adTitleAr || (isSingleLanguageFreeAd ? '' : 'سهرة سالسا وباتشاتا ملكية جديدة'),
           titleEn: adTitleEn || (isSingleLanguageFreeAd ? '' : 'Royal Salsa & Bachata Night'),
           descriptionAr: adDescriptionAr || (isSingleLanguageFreeAd ? '' : 'انضموا إلينا في سهرة لاتينية فاخرة بمشاركة نخبة المدربين والمحترفين في الوطن العربي.'),

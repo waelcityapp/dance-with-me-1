@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { sharingLink } from '../../../shared/adReporting.js';
 import { DanceEvent } from '../../types';
 import { useApp } from '../../context/AppContext';
 import { X, Share2, Copy, Check, MessageCircle, Send, MapPin, Calendar, ExternalLink } from 'lucide-react';
@@ -21,8 +22,9 @@ export const ShareModal: React.FC<ShareModalProps> = ({ event, onClose }) => {
 
   const isArabic = lang === 'ar';
   const shareTitle = stripLegacyRepoLinks(isArabic ? event.titleAr : event.titleEn);
-  // Versioned share URL prevents WhatsApp/Facebook from reusing an old preview cache.
-  const shareUrl = `https://cityeve.online/e/${event.id}${isArabic ? '' : '?lang=en'}`;
+  const copyUrl = sharingLink('https://cityeve.online', event.id, lang, 'copy');
+  const whatsappUrl = sharingLink('https://cityeve.online', event.id, lang, 'whatsapp');
+  const otherShareUrl = sharingLink('https://cityeve.online', event.id, lang, 'native');
 
   const descSnippet = stripLegacyRepoLinks(isArabic ? event.descriptionAr : event.descriptionEn || '')
     .replace(/[\r\n]+/g, ' ')
@@ -38,11 +40,11 @@ export const ShareModal: React.FC<ShareModalProps> = ({ event, onClose }) => {
   const shareCallToAction = isArabic
     ? 'تفاصيل الفعالية والحجز عبر CityEve 🎟️'
     : 'Event details and booking via CityEve 🎟️';
-  const whatsappMessage = [shareCallToAction, shareUrl].join('\n');
+  const whatsappMessage = [shareCallToAction, whatsappUrl].join('\n');
 
-  const handleCopy = () => {
+  const handleCopy = async () => {
     try {
-      navigator.clipboard.writeText(shareUrl);
+      await navigator.clipboard.writeText(copyUrl);
       setCopied(true);
       setTimeout(() => setCopied(false), 2500);
     } catch (e) {}
@@ -54,12 +56,14 @@ export const ShareModal: React.FC<ShareModalProps> = ({ event, onClose }) => {
         await navigator.share({
           title: shareTitle,
           text: shareCallToAction,
-          url: shareUrl
+          url: otherShareUrl
         });
         onClose();
-      } catch (e) {}
+      } catch (error) {
+        if (!(error instanceof DOMException && error.name === 'AbortError')) await handleCopy();
+      }
     } else {
-      handleCopy();
+      await handleCopy();
     }
   };
 
@@ -149,7 +153,7 @@ export const ShareModal: React.FC<ShareModalProps> = ({ event, onClose }) => {
 
               {/* Twitter Button */}
               <a
-                href={`https://twitter.com/intent/tweet?text=${encodeURIComponent(`${shareTitle} عبر منصة سيتي إيف`)}&url=${encodeURIComponent(shareUrl)}`}
+                href={`https://twitter.com/intent/tweet?text=${encodeURIComponent(`${shareTitle} عبر منصة سيتي إيف`)}&url=${encodeURIComponent(otherShareUrl)}`}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="flex items-center justify-center gap-2 rounded-xl bg-sky-600/20 hover:bg-sky-600 hover:text-white py-3 text-xs font-bold text-sky-300 border border-sky-500/30 transition-all"
@@ -190,7 +194,7 @@ export const ShareModal: React.FC<ShareModalProps> = ({ event, onClose }) => {
                 <input
                   type="text"
                   readOnly
-                  value={shareUrl}
+                  value={copyUrl}
                   className="w-full bg-transparent text-xs font-mono text-neutral-300 outline-none truncate px-1"
                 />
                 <button

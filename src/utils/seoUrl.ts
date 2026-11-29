@@ -5,3 +5,8 @@ export function requestedEventId(location: Pick<Location, 'pathname' | 'search'>
   const match = location.pathname.match(/^\/(?:e|event)\/([^/]+)\/?$/);
   try { return match ? decodeURIComponent(match[1]) : null; } catch { return null; }
 }
+
+/** The hosted preview shares production Firestore, including legacy counters. */
+export function isCityEvePublicHost(hostname: string): boolean {
+  return hostname === 'cityeve.online' || hostname === 'www.cityeve.online';
+}
