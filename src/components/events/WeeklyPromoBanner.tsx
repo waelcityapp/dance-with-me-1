@@ -1,7 +1,8 @@
+import { recordAdReportAction, useAdReportVisit } from '../../lib/adReporting';
 import React, { useRef, useState, useEffect } from 'react';
 import { useApp } from '../../context/AppContext';
 import { DanceEvent, getStyleLabel } from '../../types';
-import { Volume2, VolumeX, Sparkles, MapPin, Calendar, Heart, Share2, Phone, MessageCircle, Trash2, Edit, Pause, Play, Maximize2, Eye, EyeOff, Crown, UserCheck, User, BellRing, Smartphone, Radio, ZoomIn } from 'lucide-react';
+import { Volume2, VolumeX, Sparkles, MapPin, Calendar, Heart, Share2, Phone, MessageCircle, Trash2, Edit, Pause, Play, Maximize2, Eye, EyeOff, BarChart3, Crown, UserCheck, User, BellRing, Smartphone, Radio, ZoomIn } from 'lucide-react';
 import { motion } from 'motion/react';
 import { formatDate, getDaysRemainingBeforeExpiry } from '../../utils/dateUtils';
 import { isGoogleDriveUrl, getGoogleDrivePreviewUrl, getSafePlayableVideoUrl } from '../../lib/mediaUtils';
@@ -30,7 +31,8 @@ export const WeeklyPromoBanner: React.FC<WeeklyPromoBannerProps> = ({ promoEvent
     setAdminSelectedUserId,
     appAssets,
     setSelectedViewsEvent,
-    recordEventView
+    recordEventView,
+    openAdReport
   } = useApp();
 
   // Auto record view for promo event
@@ -39,6 +41,7 @@ export const WeeklyPromoBanner: React.FC<WeeklyPromoBannerProps> = ({ promoEvent
       recordEventView(promoEvent.id);
     }
   }, [promoEvent?.id]);
+  const reportCardRef = useAdReportVisit(promoEvent.id, !user?.isAdmin && !promoEvent.isPaused);
   const videoRef = useRef<HTMLVideoElement>(null);
   const playbackCountedRef = useRef(false);
 
@@ -117,7 +120,7 @@ export const WeeklyPromoBanner: React.FC<WeeklyPromoBannerProps> = ({ promoEvent
   const expiryInfo = getDaysRemainingBeforeExpiry(promoEvent.eventDate);
 
   return (
-    <div id={`event-${promoEvent.id}`} className="relative mb-8 overflow-hidden rounded-3xl border border-neutral-200 dark:border-white/10 bg-white dark:bg-neutral-900 shadow-xl dark:shadow-[0_25px_55px_rgba(0,0,0,0.8)] hover:border-neutral-300 dark:hover:border-white/20 hover:shadow-2xl dark:hover:shadow-[0_35px_70px_rgba(0,0,0,0.95)] hover:-translate-y-1.5 gold-glow-lg transition-all duration-300">
+    <div ref={reportCardRef} id={`event-${promoEvent.id}`} className="relative mb-8 overflow-hidden rounded-3xl border border-neutral-200 dark:border-white/10 bg-white dark:bg-neutral-900 shadow-xl dark:shadow-[0_25px_55px_rgba(0,0,0,0.8)] hover:border-neutral-300 dark:hover:border-white/20 hover:shadow-2xl dark:hover:shadow-[0_35px_70px_rgba(0,0,0,0.95)] hover:-translate-y-1.5 gold-glow-lg transition-all duration-300">
       {/* Absolute Vertical Accent Line matching Main Banner */}
       <div className="absolute start-0 top-0 bottom-0 w-1.5 z-30 bg-gradient-to-b from-[#5B0813] via-[#8B1528] to-[#5B0813] border-e border-amber-400/50 shadow-[0_0_12px_rgba(120,16,31,0.7)]" />
 
@@ -196,6 +199,14 @@ export const WeeklyPromoBanner: React.FC<WeeklyPromoBannerProps> = ({ promoEvent
       {user?.isAdmin && (
         <div className="absolute top-14 left-4 right-4 z-30 flex flex-wrap gap-2 justify-end pointer-events-none">
           <div className="pointer-events-auto flex flex-wrap gap-2 bg-neutral-950/40 p-1.5 rounded-2xl backdrop-blur-md border border-white/10 shadow-xl">
+            <button
+              type="button"
+              onClick={() => openAdReport(promoEvent)}
+              className="flex h-9 items-center gap-1.5 rounded-xl border border-blue-400/50 bg-blue-700 px-2.5 text-xs font-bold text-white hover:bg-blue-600 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-blue-400"
+            >
+              <BarChart3 aria-hidden="true" className="h-4 w-4" />
+              {lang === 'ar' ? 'تقارير' : 'Reports'}
+            </button>
             {/* Position Display */}
             <div 
               className="flex h-9 px-3 items-center justify-center rounded-xl bg-neutral-950/80 border border-amber-500/50 text-[11px] font-black text-amber-400 font-mono shadow-md select-all"
@@ -635,6 +646,7 @@ export const WeeklyPromoBanner: React.FC<WeeklyPromoBannerProps> = ({ promoEvent
               <button
                 onClick={(e) => {
                   e.preventDefault();
+                  if (!user?.isAdmin) recordAdReportAction(promoEvent.id, 'phone');
                   if (!user) {
                     openGuestAlert('contact');
                     return;
@@ -651,6 +663,7 @@ export const WeeklyPromoBanner: React.FC<WeeklyPromoBannerProps> = ({ promoEvent
               <button
                 onClick={(e) => {
                   e.preventDefault();
+                  if (!user?.isAdmin) recordAdReportAction(promoEvent.id, 'whatsapp');
                   if (!user) {
                     openGuestAlert('contact');
                     return;
