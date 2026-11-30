@@ -4213,7 +4213,7 @@ export const AdminPanel: React.FC = () => {
                       showViewsCount: sub.eventData?.showViewsCount !== false,
                       isFeatured: displayAdType === 'vip',
                       adType: displayAdType === 'free' ? 'standard' : displayAdType,
-                      position: sub.eventData?.position || positionValue
+                      position: sub.eventData?.position
                     } as DanceEvent}
                     index={0}
                     overrideAdType={displayAdType === 'vip' ? 'vip' : 'standard'}
