@@ -5150,7 +5150,7 @@ export const AdminPanel: React.FC = () => {
                 {/* Header Icon URL */}
                 <div className="space-y-2 col-span-1 md:col-span-2">
                   <label className="text-xs font-bold text-neutral-300 block">
-                    {lang === 'ar' ? 'أيقونة الهيدر والمتصفح (Header Icon):' : 'Header & Browser Icon:''}
+                    {lang === 'ar' ? 'أيقونة الهيدر والمتصفح (Header Icon):' : 'Header & Browser Icon:'}
                   </label>
                   <div className="flex gap-4 items-center">
                     <input
