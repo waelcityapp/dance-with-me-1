@@ -26,6 +26,9 @@ function safeProposedData(data) {
     delete copy.eventData.id;
     delete copy.eventData.eventRef;
     delete copy.eventData.creatorId;
+    for (const key of ['archiveSubmissionId', 'archiveExpiresAt', 'archivedAt', 'archivePurgeStarted', 'isArchived']) {
+      delete copy.eventData[key];
+    }
   }
   return copy;
 }
@@ -106,15 +109,33 @@ export default async function handler(req, res) {
           nextAd.status = 'approved';
           nextAd.archivedAt = null;
         }
-        tx.set(adRef, nextAd, { merge: true });
         const eventId = String(currentAd.eventData?.id || '').trim();
+        const eventRef = eventId ? firestore.collection('events').doc(eventId) : null;
+        const event = eventRef ? (await tx.get(eventRef)).data() : null;
+        if (event?.archivePurgeStarted) throw new Error('AD_REMOVED');
+        if (event && (event.archiveSubmissionId ? event.archiveSubmissionId !== adRef.id
+          : (!currentAd.advertiserId || event.creatorId !== currentAd.advertiserId || event.eventRef !== currentAd.eventRef))) {
+          throw new Error('FORBIDDEN');
+        }
+        const resumesAd = ['renew', 'republish', 'reactivate'].includes(request.requestType);
+        if (resumesAd && event) {
+          const days = Number(currentAd.pricing?.days);
+          nextAd.expiresAt = new Date(Date.parse(now) + (Number.isInteger(days) && days > 0 && days <= 365 ? days : 30) * 86400000).toISOString();
+        }
+        tx.set(adRef, nextAd, { merge: true });
         if (eventId) {
           const eventChange = change.eventData && typeof change.eventData === 'object' ? { ...change.eventData } : {};
           delete eventChange.id;
           delete eventChange.eventRef;
-          tx.set(firestore.collection('events').doc(eventId), {
+          tx.set(eventRef, {
             ...eventChange,
-            ...(request.requestType === 'archive' ? { status: 'archived', archivedAt: now } : {}),
+            ...(request.requestType === 'archive' ? {
+              status: 'archived', archivedAt: now, isArchived: true, isPaused: true, seoIndexable: false,
+            } : {}),
+            ...(resumesAd && event ? {
+              status: 'approved', archivedAt: null, isArchived: false, isPaused: false, seoIndexable: true,
+              archiveExpiresAt: nextAd.expiresAt,
+            } : {}),
             id: eventId,
             eventRef: currentAd.eventRef || currentAd.eventData?.eventRef,
           }, { merge: true });

@@ -6,7 +6,7 @@ import express from 'express';
 import { assertFails, assertSucceeds, initializeTestEnvironment } from '@firebase/rules-unit-testing';
 import { doc, getDoc, setDoc } from 'firebase/firestore';
 import { admin } from '../api/_lib/firebaseAdmin.js';
-import { deleteArchivedAdReport } from '../api/_lib/adTrackingLinks.js';
+import { createArchiveCleanupHandler } from '../api/_lib/handlers/cleanup-archived-ads.js';
 import previewHandler, { createAdReportHandler } from '../api/_lib/handlers/ad-report.js';
 import { createMarketingRedirectHandler } from '../api/_lib/handlers/marketing-redirect.js';
 import eventPage from '../api/_lib/handlers/og-event.js';
@@ -401,24 +401,76 @@ test('disabling an automatic sharing method stops its links and counters for thi
 });
 
 
-test('permanent archive cleanup removes the report and all daily documents without touching other ads', async () => {
+test('a regular account cannot grant itself admin access to overwrite the archive schedule', async () => {
+  const uid = 'archive-rules-visitor';
+  const client = ruleTest.authenticatedContext(uid, { email: 'visitor@example.test' }).firestore();
+  const profile = doc(client, 'users', uid);
+  await assertFails(setDoc(profile, { isAdmin: true }));
+  await assertSucceeds(setDoc(profile, { isAdmin: false, name: 'Visitor' }));
+  await assertFails(setDoc(profile, { isAdmin: true }, { merge: true }));
+  await assertSucceeds(setDoc(profile, { name: 'Updated' }, { merge: true }));
+  await assertFails(setDoc(doc(client, 'events', eventId), { archivedAt: '2026-01-01' }, { merge: true }));
+});
+
+test('authorized archive cron deletes a verified event and all its reports, without trusting submitted expiry or media', async () => {
   const archivedId = 'archived-report-fixture';
+  const activeId = 'active-archive-fixture';
   const event = db.doc(`events/${archivedId}`);
+  const active = db.doc(`events/${activeId}`);
   const report = db.doc(`ad_reports/${archivedId}`);
-  const activeReport = db.doc(`ad_reports/${eventId}`);
+  const submission = db.doc('ad_submissions/verified-archive');
+  const forged = db.doc('ad_submissions/forged-archive');
+  const expiring = db.doc('ad_submissions/verified-expiry');
   const campaignId = 'a9'.repeat(16);
   const action = { eventId: archivedId, action: 'phone', source: 'unknown' };
-  await event.set({ eventDate: '2026-12-02', seoIndexable: true });
+  await event.set({ archivedAt: '2026-10-01', archiveSubmissionId: submission.id, mediaUrl: 'trusted-media' });
+  await active.set({ archivedAt: '2026-10-01', archiveSubmissionId: 'another-submission' });
+  await db.doc('events/expiry-fixture').set({ archiveSubmissionId: expiring.id, archiveExpiresAt: '2026-11-25' });
+  await expiring.set({ status: 'approved', eventData: { id: 'expiry-fixture' } });
+  await submission.set({ status: 'archived', eventData: { id: archivedId }, mediaUrl: 'forged-media' });
+  await forged.set({ status: 'archived', eventData: { id: activeId }, archivedAt: '2026-10-01' });
   await report.set({ campaigns: { [campaignId]: { ...sample, createdAt: 1 } } });
   await report.collection('days').doc('2026-11-28').set({ google_visit: 1 });
   await report.collection('days').doc(day).set({ google_visit: 2 });
-  await assert.rejects(deleteArchivedAdReport(archivedId), /ARCHIVED_EVENT_STILL_EXISTS/);
-  await event.delete();
-  await deleteArchivedAdReport(archivedId);
-  await deleteArchivedAdReport(archivedId);
+
+  const media = [];
+  let mediaAvailable = false;
+  const cleanup = createArchiveCleanupHandler({
+    canWrite: () => true,
+    clock: () => Date.parse('2026-11-29'),
+    removeMedia: async url => { media.push(url); return mediaAvailable; },
+  });
+  const previousSecret = process.env.CRON_SECRET;
+  process.env.CRON_SECRET = 'isolated-test';
+  const res = { status(code) { this.code = code; return this; }, json(body) { return body; } };
+  try {
+    await cleanup({ method: 'GET', headers: {} }, res);
+    assert.equal(res.code, 401);
+    const authorized = { method: 'GET', headers: { authorization: 'Bearer isolated-test' } };
+    const firstRun = await cleanup(authorized, res);
+    assert.equal(firstRun.archived, 1);
+    assert.equal(firstRun.failed, 1);
+    assert.equal((await event.get()).get('archivePurgeStarted'), true);
+    assert.equal((await report.get()).exists, true);
+    mediaAvailable = true;
+    const result = await cleanup(authorized, res);
+    assert.equal(res.code, 200);
+    assert.equal(result.archived, 0);
+    assert.equal(result.purged, 1);
+    assert.equal(result.failed, 0);
+  } finally {
+    if (previousSecret === undefined) delete process.env.CRON_SECRET;
+    else process.env.CRON_SECRET = previousSecret;
+  }
+  assert.deepEqual(media, ['trusted-media', 'trusted-media']);
+  assert.equal((await event.get()).exists, false);
+  assert.equal((await submission.get()).exists, false);
+  assert.equal((await active.get()).exists, true);
+  assert.equal((await forged.get()).exists, true);
+  assert.equal((await expiring.get()).get('status'), 'archived');
   assert.equal((await report.get()).exists, false);
   assert.equal((await report.collection('days').get()).empty, true);
-  assert.equal((await activeReport.get()).exists, true);
+  assert.equal((await db.doc(`ad_reports/${eventId}`).get()).exists, true);
   assert.equal((await openShortLink(campaignId)).status, 404);
   assert.equal((await request({ ...action, campaignId })).status, 410);
   assert.equal((await request(action)).status, 404);
