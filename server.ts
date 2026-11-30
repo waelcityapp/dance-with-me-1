@@ -1,5 +1,6 @@
 import adReport from './api/_lib/handlers/ad-report.js';
 import marketingRedirect from './api/_lib/handlers/marketing-redirect.js';
+import { canOpenTrackedLink, sendUnavailableLink, trackedLinkAttribution } from './api/_lib/adTrackingLinks.js';
 import express from "express";
 import path from "path";
 import fs from "fs";
@@ -610,6 +611,16 @@ async function startServer() {
       return next();
     }
 
+    const attribution = eventId && trackedLinkAttribution(req.query);
+    if (attribution) {
+      res.setHeader('Cache-Control', 'no-store');
+      try {
+        if (!(await canOpenTrackedLink(eventId, attribution))) return sendUnavailableLink(res);
+      } catch {
+        return sendUnavailableLink(res, 503);
+      }
+    }
+
     // Determine target and canonical domains
     const isLocal = req.headers.host?.includes('localhost');
     const appBaseUrl = isLocal ? `http://${req.headers.host}` : 'https://cityeve.online';
@@ -814,7 +825,7 @@ async function startServer() {
 </html>`;
 
     res.setHeader("Content-Type", "text/html; charset=utf-8");
-    res.setHeader("Cache-Control", "public, max-age=3600, s-maxage=7200");
+    res.setHeader("Cache-Control", attribution ? "no-store" : "public, max-age=3600, s-maxage=7200");
     return res.send(html);
   });
 

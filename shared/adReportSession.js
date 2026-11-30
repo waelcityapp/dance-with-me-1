@@ -6,7 +6,7 @@ const pendingVisitMs = 20_000;
 function readState(storage, eventId) {
   try {
     const data = JSON.parse(storage?.getItem(storagePrefix + eventId) ?? 'null');
-    const { attribution, seen, pendingVisit } = data ?? {};
+    const { attribution, seen, pendingVisit, unavailable } = data ?? {};
     return {
       attribution: (
         isCampaignId(attribution?.campaignId) ||
@@ -14,17 +14,18 @@ function readState(storage, eventId) {
         adReportSources.includes(attribution?.source)
       ) ? attribution : undefined,
       seen: new Set(Array.isArray(seen) ? seen.filter(item => typeof item === 'string') : []),
+      unavailable: new Set(Array.isArray(unavailable) ? unavailable.filter(item => typeof item === 'string') : []),
       pendingVisit: pendingVisit?.until > Date.now() ? pendingVisit : undefined,
     };
   } catch {
-    return { seen: new Set() };
+    return { seen: new Set(), unavailable: new Set() };
   }
 }
 
 function saveState(storage, eventId, state) {
   try {
     storage?.setItem(storagePrefix + eventId, JSON.stringify({
-      attribution: state.attribution, seen: [...state.seen], pendingVisit: state.pendingVisit,
+      attribution: state.attribution, seen: [...state.seen], pendingVisit: state.pendingVisit, unavailable: [...state.unavailable],
     }));
   } catch {}
 }
@@ -48,6 +49,7 @@ export function createAdReportSession(storage, send) {
     const previous = state.attribution;
     const attribution = candidate || previous || { source };
     const key = attributionKey(attribution);
+    if (state.unavailable.has(key)) return;
     const visit = action === 'visit';
     if (visit && state.seen.has(key)) {
       // This source was already validated when its view was recorded.
@@ -72,6 +74,12 @@ export function createAdReportSession(storage, send) {
         state.pendingVisit = undefined;
         saveState(storage, eventId, state);
       }
+    }
+    if (status === 410) {
+      // Revoked links must never fall back to a regular visit or interaction.
+      state.unavailable.add(key);
+      saveState(storage, eventId, state);
+      return;
     }
     if (status === 422 && attribution.campaignId) {
       // An invalid link leaves the last accepted source in place.

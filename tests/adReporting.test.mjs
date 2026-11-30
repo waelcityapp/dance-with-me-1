@@ -119,6 +119,26 @@ test('a rejected first campaign falls back and a failed visit can be retried', a
   ]);
 });
 
+test('a revoked link stops requests in the current tab without falling back to general counts', async () => {
+  const cache = new Map();
+  const storage = { getItem: key => cache.get(key), setItem: (key, value) => cache.set(key, value) };
+  const attempts = [];
+  const send = async payload => {
+    attempts.push(payload);
+    return payload.campaignId === alpha || payload.share === 'whatsapp' ? 410 : 204;
+  };
+  const record = createAdReportSession(storage, send);
+  await record(event, 'visit', 'unknown', { campaignId: alpha });
+  await record(event, 'whatsapp', 'unknown', { campaignId: alpha });
+  await record(event, 'visit', 'unknown', { share: 'whatsapp' });
+  const afterReload = createAdReportSession(storage, send);
+  await afterReload(event, 'phone', 'unknown', { share: 'whatsapp' });
+  await afterReload(event, 'visit', 'unknown', { campaignId: beta });
+  assert.deepEqual(attempts.map(({ action, campaignId, share }) => [action, campaignId ?? share]), [
+    ['visit', alpha], ['visit', 'whatsapp'], ['visit', beta],
+  ]);
+});
+
 test('reload while a view request is in flight does not start another write', async () => {
   const entries = new Map();
   const storage = { getItem: key => entries.get(key), setItem: (key, value) => entries.set(key, value) };

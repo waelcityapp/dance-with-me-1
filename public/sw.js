@@ -1,6 +1,12 @@
 const CACHE_VERSION = 'v=20260917-auth-pages';
 const CACHE_NAME = `dwm-luxury-cache-${CACHE_VERSION}`;
 
+const isTrackedAdLink = (requestUrl) => {
+  const url = new URL(requestUrl);
+  return url.pathname.startsWith('/r/') || url.searchParams.has('ce_campaign') ||
+    url.searchParams.get('utm_medium') === 'share';
+};
+
 // Core assets to cache one by one defensively
 const CORE_ASSETS = [
   '/',
@@ -57,6 +63,9 @@ self.addEventListener('fetch', (event) => {
   
   // Skip cross-origin or extension requests
   if (!event.request.url.startsWith(self.location.origin)) return;
+
+  // Tracked links must check for revocation on the network.
+  if (isTrackedAdLink(event.request.url)) return;
 
   event.respondWith(
     fetch(event.request).then((networkResponse) => {
