@@ -63,6 +63,7 @@ export const AdReportPage: React.FC<{ event: DanceEvent; onBack: () => void }> =
 
   const removeFromReport = (link: AdTrackingLink) => {
     catalogChanges.current += 1;
+    if ('campaignId' in link) setRetry(attempt => attempt + 1);
     setReport(current => {
       if (!current) return current;
       return 'campaignId' in link

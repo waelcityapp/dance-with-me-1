@@ -326,7 +326,7 @@ test('malformed and ambiguous short links do not redirect, and valid links retai
   assert.equal(ambiguous.headers.get('location'), null);
 });
 
-test('deleting a manual campaign removes both links, preserves old counters and frees the slot', async () => {
+test('deleting a campaign erases its counts and both links, preserves unrelated counts and frees the slot', async () => {
   const report = db.doc(`ad_reports/${eventId}`);
   const daily = report.collection('days').doc(day);
   const catalog = (await report.get()).data().campaigns;
@@ -334,6 +334,9 @@ test('deleting a manual campaign removes both links, preserves old counters and 
   const [otherId] = Object.entries(catalog).find(([, campaign]) => campaign.medium === 'organic');
   const remove = { action: 'delete_campaign', campaignId: id };
   const before = (await daily.get()).data();
+  const legacy = report.collection('days').doc('2026-11-28');
+  await legacy.set({ campaignCounts: { [id]: { visit: 1 } } }, { merge: true });
+  const legacyBefore = (await legacy.get()).data();
   assert.equal((await request(remove, { preview: true, token: adminToken })).status, 503);
   assert.equal((await request({ ...remove, campaignId: 'invalid' }, { token: adminToken })).status, 400);
   assert.equal((await request({ ...remove, eventId: secondEvent }, { token: adminToken })).status, 200);
@@ -350,10 +353,22 @@ test('deleting a manual campaign removes both links, preserves old counters and 
   for (const action of ['visit', 'whatsapp', 'phone', 'booking']) {
     assert.equal((await request({ action, source: 'unknown', campaignId: id })).status, 410);
   }
-  assert.deepEqual((await daily.get()).data(), before);
+  const after = (await daily.get()).data();
+  assert.equal(after.campaignCounts?.[id], undefined);
+  assert.equal(after.campaignRegions?.[id], undefined);
+  assert.deepEqual(after.shareCounts, before.shareCounts);
+  for (const action of ['visit', 'whatsapp', 'phone', 'booking']) {
+    assert.equal(after[`facebook_paid_${action}`] || 0,
+      before[`facebook_paid_${action}`] - before.campaignCounts[id][action]);
+  }
+  assert.equal(after.regions?.facebook_paid?.C, undefined);
+  const legacyAfter = (await legacy.get()).data();
+  assert.equal(legacyAfter.campaignCounts?.[id], undefined);
+  assert.equal(legacyAfter.facebook_paid_visit, legacyBefore.facebook_paid_visit - 1);
+  assert.deepEqual(legacyAfter.regions, legacyBefore.regions);
   const summary = await (await request({ action: 'summary' }, { token: adminToken })).json();
   assert.deepEqual(summary.campaigns.map(campaign => campaign.id), [otherId]);
-  assert.ok(summary.totals.facebook_paid_visit >= before.facebook_paid_visit);
+  assert.equal(summary.totals.facebook_paid_visit, legacyBefore.facebook_paid_visit - 1);
 
   const replacement = await request({ action: 'create_campaign', campaign: sample }, { token: adminToken });
   assert.equal(replacement.status, 201);
@@ -361,6 +376,35 @@ test('deleting a manual campaign removes both links, preserves old counters and 
   assert.notEqual(newCampaign.id, id);
   assert.equal((await openShortLink(newCampaign.id)).status, 302);
   assert.equal((await openShortLink(id)).status, 404);
+});
+
+test('campaign cleanup spans multiple pages and resumes a previously revoked link', async () => {
+  const id = 'a7'.repeat(16);
+  const report = db.doc('ad_reports/paginated-delete');
+  const counters = report.collection('days');
+  await report.set({ campaigns: { [id]: { ...sample, createdAt: 1, deleting: true, deleteCursor: '2025-01-01' } } });
+  const seed = db.batch();
+  for (let offset = 1; offset <= 102; offset++) {
+    const date = new Date(Date.UTC(2025, 0, 1 + offset)).toISOString().slice(0, 10);
+    seed.set(counters.doc(date), {
+      facebook_paid_phone: 3,
+      campaignCounts: { [id]: { phone: 1 } },
+      google_visit: 2,
+    });
+  }
+  await seed.commit();
+  assert.equal((await openShortLink(id)).status, 404);
+  assert.equal((await request({ eventId: report.id, campaignId: id, action: 'phone', source: 'unknown' })).status, 410);
+  const result = await request({ eventId: report.id, campaignId: id, action: 'delete_campaign' }, { token: adminToken });
+  assert.equal(result.status, 200);
+  assert.equal((await report.get()).data().campaigns[id], undefined);
+  const days = await counters.get();
+  assert.equal(days.size, 102);
+  for (const daily of days.docs) {
+    assert.equal(daily.get('facebook_paid_phone'), 2);
+    assert.equal(daily.get('google_visit'), 2);
+    assert.equal(daily.get('campaignCounts')[id], undefined);
+  }
 });
 
 test('disabling an automatic sharing method stops its links and counters for this ad only', async () => {

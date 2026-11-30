@@ -146,8 +146,8 @@ export function AdMarketingReports({ eventId, eventTitle, language, report, onCa
     if (saving || removing) return;
     const manual = 'campaignId' in link;
     const message = manual
-      ? (isAr ? `حذف حملة «${label}»؟ الرابط المختصر والطويل هيتوقفوا، والأرقام السابقة هتفضل في الإجماليات.`
-        : `Delete “${label}”? Both campaign links will stop working. Previous counts will stay in the totals.`)
+      ? (isAr ? `حذف حملة «${label}»؟ الروابط هتتوقف، ومشاهدات الحملة وضغطاتها هتتمسح من التقرير.`
+        : `Delete “${label}”? Both links will stop working and campaign views and clicks will be removed from the report.`)
       : (isAr ? `إيقاف «${label}» لهذا الإعلان؟ كل روابط المشاركة بالطريقة دي هتتوقف، والأرقام السابقة هتفضل في التقرير.`
         : `Disable “${label}” for this ad? All links using this sharing method will stop working. Previous counts will stay in the report.`);
     if (!window.confirm(message)) return;
@@ -161,10 +161,12 @@ export function AdMarketingReports({ eventId, eventTitle, language, report, onCa
       if (manual) setFilters(emptyFilters);
       onRemoveLink(link);
       showFeedback({ text: manual
-        ? (isAr ? 'تم حذف الحملة وإيقاف روابطها.' : 'Campaign deleted and its links disabled.')
+        ? (isAr ? 'تم حذف الحملة وعداداتها وإيقاف روابطها.' : 'Campaign and counts deleted. Links disabled.')
         : (isAr ? 'تم إيقاف روابط المشاركة.' : 'Sharing links disabled.') });
     } catch (error) {
-      let text = isAr ? 'تعذّر إيقاف الرابط. جرّب مرة أخرى.' : 'Could not disable the link. Try again.';
+      let text = manual
+        ? (isAr ? 'الحذف ما اكتملش. اضغط حذف مرة تانية عشان يكمّل.' : 'Deletion is incomplete. Select Delete again to retry.')
+        : (isAr ? 'تعذّر إيقاف الرابط. جرّب مرة أخرى.' : 'Could not disable the link. Try again.');
       if (error instanceof AdReportLoadError) {
         if (error.code === 'CAMPAIGN_WRITES_DISABLED') text = isAr
           ? 'حذف الروابط متاح في بيئة التشغيل.' : 'Deleting links is available in production.';
@@ -249,7 +251,7 @@ export function AdMarketingReports({ eventId, eventTitle, language, report, onCa
                           ? 'min-h-10 rounded-lg border border-green-700 bg-green-700 px-3 text-sm font-bold text-white hover:bg-green-800 dark:border-green-600 dark:bg-green-700 dark:hover:bg-green-800'
                           : button}
                         onClick={() => void copyCampaign(item)}
-                        disabled={removing === item.id}
+                        disabled={item.deleting || removing === item.id}
                       >
                         {feedback?.copiedId === item.id
                           ? (isAr ? '✓ تم النسخ' : '✓ Copied')
@@ -257,7 +259,9 @@ export function AdMarketingReports({ eventId, eventTitle, language, report, onCa
                       </button>
                       <button type="button" className={deleteButton} disabled={saving || Boolean(removing)}
                         onClick={() => void removeLink({ campaignId: item.id }, item.name || item.sourceName)}>
-                        {removing === item.id ? (isAr ? 'جارٍ الحذف…' : 'Deleting…') : (isAr ? 'حذف' : 'Delete')}
+                        {removing === item.id
+                          ? (isAr ? 'جارٍ الحذف…' : 'Deleting…')
+                          : item.deleting ? (isAr ? 'استكمال الحذف' : 'Resume deletion') : (isAr ? 'حذف' : 'Delete')}
                       </button>
                     </div></td>
                   </tr>

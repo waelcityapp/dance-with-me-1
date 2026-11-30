@@ -122,7 +122,9 @@ async function createCampaign(db, report, eventId, input, now) {
   return db.runTransaction(async transaction => {
     const campaigns = (await transaction.get(report)).data()?.campaigns ?? {};
     const existing = Object.entries(campaigns).find(([, item]) => campaignIdentity(item) === identity);
-    if (existing) return { status: 200, campaign: { ...existing[1], id: existing[0] } };
+    if (existing) return existing[1].deleting
+      ? { status: 409 }
+      : { status: 200, campaign: { ...existing[1], id: existing[0] } };
     if (Object.keys(campaigns).length >= campaignLimits.count) return { status: 409 };
     const event = (await transaction.get(db.collection('events').doc(eventId))).data();
     if (!isPublicEvent(event) || !isActive(event, now)) return { status: 404 };
@@ -132,10 +134,70 @@ async function createCampaign(db, report, eventId, input, now) {
   });
 }
 
+async function deleteCampaign(db, report, campaignId) {
+  const FieldPath = admin.firestore.FieldPath;
+  const remove = admin.firestore.FieldValue.delete();
+  const field = new FieldPath('campaigns', campaignId);
+
+  // Revoke the links before scanning. Keep the cursor until every page is committed.
+  await db.runTransaction(async tx => {
+    const campaign = (await tx.get(report)).get(field);
+    if (campaign && !campaign.deleting) {
+      tx.update(report, new FieldPath('campaigns', campaignId, 'deleting'), true);
+    }
+  });
+
+  const pageSize = 100;
+  let done = false;
+  while (!done) {
+    done = await db.runTransaction(async tx => {
+      const campaign = (await tx.get(report)).get(field);
+      if (!campaign?.deleting) return true;
+      const source = campaignReportSource(campaign);
+      let query = report.collection('days').orderBy(FieldPath.documentId()).limit(pageSize);
+      if (campaign.deleteCursor) query = query.startAfter(campaign.deleteCursor);
+      const page = await tx.get(query);
+      for (const daily of page.docs) {
+        const counts = daily.data();
+        const details = counts.campaignCounts?.[campaignId];
+        const regions = counts.campaignRegions?.[campaignId];
+        if (!details && !regions) continue;
+        const fields = [
+          new FieldPath('campaignCounts', campaignId), remove,
+          new FieldPath('campaignRegions', campaignId), remove,
+        ];
+        for (const action of adReportActions) {
+          const key = `${source}_${action}`;
+          const count = details?.[action];
+          if (!Number.isSafeInteger(count) || count <= 0) continue;
+          const remaining = Math.max(0, (counts[key] || 0) - count);
+          fields.push(new FieldPath(key), remaining || remove);
+        }
+        for (const [region, count] of Object.entries(regions ?? {})) {
+          if (!Object.hasOwn(adReportRegionLabels, region) || !Number.isSafeInteger(count) || count <= 0) continue;
+          const remaining = Math.max(0, (counts.regions?.[source]?.[region] || 0) - count);
+          fields.push(new FieldPath('regions', source, region), remaining || remove);
+        }
+        tx.update(daily.ref, ...fields);
+      }
+      if (page.size < pageSize) {
+        tx.update(report, field, remove);
+        return true;
+      }
+      tx.update(report, new FieldPath('campaigns', campaignId, 'deleteCursor'), page.docs.at(-1).id);
+      return false;
+    });
+  }
+}
+
 function countUpdate(headers, action, source, campaignId, share) {
   const count = admin.firestore.FieldValue.increment(1);
   const update = { [`${source}_${action}`]: count };
-  if (action === 'visit') update.regions = { [source]: { [adReportRegion(headers)]: count } };
+  if (action === 'visit') {
+    const region = adReportRegion(headers);
+    update.regions = { [source]: { [region]: count } };
+    if (campaignId !== undefined) update.campaignRegions = { [campaignId]: { [region]: count } };
+  }
   if (campaignId !== undefined) update.campaignCounts = { [campaignId]: { [action]: count } };
   if (share !== undefined) update.shareCounts = { [share]: { [action]: count } };
   return update;
@@ -177,12 +239,7 @@ export function createAdReportHandler({
         if (!canWrite()) return res.status(503).json({ error: 'CAMPAIGN_WRITES_DISABLED' });
         if (action === 'delete_campaign') {
           if (!isCampaignId(campaignId)) return res.status(400).end();
-          await db.runTransaction(async transaction => {
-            const catalog = (await transaction.get(report)).data();
-            if (isTrackingLinkActive(catalog, { campaignId })) {
-              transaction.update(report, new admin.firestore.FieldPath('campaigns', campaignId), admin.firestore.FieldValue.delete());
-            }
-          });
+          await deleteCampaign(db, report, campaignId);
           return res.status(200).json({ campaignId });
         }
         if (action === 'disable_share') {

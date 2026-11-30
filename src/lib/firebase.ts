@@ -25,7 +25,7 @@ import {
   sendPasswordResetEmail
 } from 'firebase/auth';
 import firebaseConfig from '../../firebase-applet-config.json';
-import { isCityEvePublicHost } from '../utils/seoUrl';
+import { isCampaignLanding, isCityEvePublicHost } from '../utils/seoUrl';
 import { DanceEvent, UserProfile, NotificationItem, AdSubmission, AdChangeRequest, SupportMessage, EventBooking, AccountTier } from '../types';
 
 // Construct dynamic firebase configuration preferring env variables, falling back to local config json
@@ -281,7 +281,8 @@ export async function saveEventToFirestore(event: DanceEvent): Promise<boolean> 
  * Increment ad / event views in Firestore in real-time
  */
 export async function incrementEventViewsInFirestore(eventId: string): Promise<void> {
-  if (typeof window === 'undefined' || !isCityEvePublicHost(window.location.hostname)) return;
+  if (typeof window === 'undefined' || !isCityEvePublicHost(window.location.hostname)
+    || isCampaignLanding(window.location, eventId)) return;
   try {
     if (!eventId || typeof eventId !== 'string' || !eventId.trim()) {
       return;
@@ -960,7 +961,8 @@ export function subscribeToPricingConfig(onUpdate: (config: any) => void): () =>
  * Log a simple, free real-time analytics event
  */
 export async function logAnalyticsEvent(field: string): Promise<void> {
-  if (typeof window === 'undefined' || !isCityEvePublicHost(window.location.hostname)) return;
+  if (typeof window === 'undefined' || !isCityEvePublicHost(window.location.hostname)
+    || isCampaignLanding(window.location)) return;
   try {
     const todayStr = new Date().toISOString().split('T')[0]; // YYYY-MM-DD
     

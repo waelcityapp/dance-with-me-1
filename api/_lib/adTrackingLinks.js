@@ -19,7 +19,7 @@ export function trackedLinkAttribution(query) {
 
 export function isTrackingLinkActive(catalog, { campaignId, share }) {
   return campaignId !== undefined
-    ? Object.hasOwn(catalog?.campaigns ?? {}, campaignId)
+    ? Object.hasOwn(catalog?.campaigns ?? {}, campaignId) && !catalog.campaigns[campaignId]?.deleting
     : catalog?.disabledShares?.[share] !== true;
 }
 

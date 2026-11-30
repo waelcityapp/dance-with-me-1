@@ -32,7 +32,9 @@ export function createMarketingRedirectHandler(getDb = getAdminDb) {
       const snapshot = await getDb().collection('ad_reports').where(createdAt, '>', 0).select(field).limit(2).get();
       if (snapshot.size !== 1) return sendUnavailableLink(res, 404);
       const [report] = snapshot.docs;
-      const campaign = { ...report.get(field), id: campaignId };
+      const stored = report.get(field);
+      if (stored?.deleting) return sendUnavailableLink(res, 404);
+      const campaign = { ...stored, id: campaignId };
       const url = new URL(marketingLink(SITE_URL, report.id, campaign));
       for (const key of clickParameters) {
         const value = req.query?.[key];

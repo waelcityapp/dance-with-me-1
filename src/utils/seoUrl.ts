@@ -1,3 +1,5 @@
+import { linkAttribution } from '../../shared/adReporting.js';
+
 /** Public event links and the existing query links open the same event in the app. */
 export function requestedEventId(location: Pick<Location, 'pathname' | 'search'> = window.location): string | null {
   const queryId = new URLSearchParams(location.search).get('event');
@@ -9,4 +11,11 @@ export function requestedEventId(location: Pick<Location, 'pathname' | 'search'>
 /** The hosted preview shares production Firestore, including legacy counters. */
 export function isCityEvePublicHost(hostname: string): boolean {
   return hostname === 'cityeve.online' || hostname === 'www.cityeve.online';
+}
+
+
+export function isCampaignLanding(location: Pick<Location, 'pathname' | 'search'>, eventId?: string): boolean {
+  const landing = requestedEventId(location);
+  return !!landing && (eventId === undefined || landing === eventId)
+    && !!linkAttribution(location.search)?.campaignId;
 }

@@ -92,6 +92,7 @@ export interface MarketingCampaignInput {
 export interface MarketingCampaign extends MarketingCampaignInput {
   id: string;
   createdAt: number;
+  deleting?: boolean;
 }
 export type AdTrackingLink = { campaignId: string } | { share: string };
 
