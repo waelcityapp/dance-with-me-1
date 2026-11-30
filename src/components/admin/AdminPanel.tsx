@@ -176,7 +176,6 @@ export const AdminPanel: React.FC = () => {
     return localStorage.getItem('dwm_admin_alert_phone') || '201201529891';
   });
 
-  const hasAutoCleanedRef = React.useRef(false);
 
   useEffect(() => {
     if (adminSelectedUserId && allUsers.length > 0) {
@@ -187,72 +186,6 @@ export const AdminPanel: React.FC = () => {
       }
     }
   }, [adminSelectedUserId, allUsers, setAdminSelectedUserId]);
-
-  useEffect(() => {
-    if (submissions.length === 0 || hasAutoCleanedRef.current) return;
-    
-    const autoCleanupOldArchives = async () => {
-      hasAutoCleanedRef.current = true;
-      const now = Date.now();
-      const thirtyDaysMs = 30 * 24 * 60 * 60 * 1000;
-      
-      const oldArchived = submissions.filter(s => {
-        let isArchived = s.status === 'archived';
-        let archivedTime = s.archivedAt ? new Date(s.archivedAt).getTime() : 0;
-
-        if (!isArchived && s.expiresAt) {
-           const exp = new Date(s.expiresAt).getTime();
-           if (now >= exp) {
-              isArchived = true;
-              archivedTime = exp;
-           }
-        }
-
-        if (!isArchived || !archivedTime) return false;
-        return (now - archivedTime) > thirtyDaysMs;
-      });
-
-      if (oldArchived.length > 0) {
-        console.log(`Auto-cleaning ${oldArchived.length} old archived submissions...`);
-        for (const sub of oldArchived) {
-          try {
-            // Delete media from Cloudinary
-            if (sub.mediaUrl) await deleteFromCloudinary(sub.mediaUrl, sub.mediaType || 'image').catch(console.error);
-            if (sub.receiptUrl) await deleteFromCloudinary(sub.receiptUrl, 'image').catch(console.error);
-            
-            // Delete associated Event if exists
-            if (sub.eventData?.id) {
-               try {
-                 const { deleteEventFromFirestore, deleteBookingFromFirestore } = await import('../../lib/firebase');
-                 const eventId = sub.eventData.id;
-                 await deleteEventFromFirestore(eventId);
-                 
-                 // Find and delete associated bookings
-                 if (bookings) {
-                   const associatedBookings = bookings.filter(b => b.eventId === eventId);
-                   for (const bkg of associatedBookings) {
-                     if (bkg.receiptUrl) {
-                       await deleteFromCloudinary(bkg.receiptUrl, 'image').catch(console.error);
-                     }
-                     await deleteBookingFromFirestore(bkg.id);
-                   }
-                 }
-               } catch (e) {
-                 console.error('Failed to delete associated event or bookings', e);
-               }
-            }
-            
-            // Delete Ad Submission from Firestore
-            await deleteAdSubmissionFromFirestore(sub.id);
-          } catch (e) {
-            console.error('Error auto-cleaning old archived ad:', e);
-          }
-        }
-      }
-    };
-
-    autoCleanupOldArchives();
-  }, [submissions, bookings]);
 
   const handleAlertPhoneChange = (val: string) => {
     setAdminAlertPhone(val);
@@ -758,6 +691,8 @@ export const AdminPanel: React.FC = () => {
       const newEventRef = maxRef + 1;
       
       const newEventId = `ev-adm-${Date.now()}`;
+      const submissionId = `sub-adm-${Date.now()}`;
+      const expiresAt = new Date(Date.now() + 30 * 86400000).toISOString();
 
       // Safe date parsing
       let safeDateStr = new Date().toISOString();
@@ -770,6 +705,8 @@ export const AdminPanel: React.FC = () => {
 
       const createdEvent: DanceEvent = {
         id: newEventId,
+        archiveSubmissionId: submissionId,
+        archiveExpiresAt: expiresAt,
         titleAr: (adminTitleAr || '').trim(),
         titleEn: (adminTitleEn || '').trim(),
         descriptionAr: (adminDescAr || '').trim(),
@@ -841,7 +778,6 @@ export const AdminPanel: React.FC = () => {
       // Also create an AdSubmission so the admin can see it in their Profile -> My Ads
       if (user?.id) {
         try {
-          const submissionId = `sub-adm-${Date.now()}`;
           await saveAdSubmissionToFirestore({
             id: submissionId,
             eventRef: newEventRef,
@@ -858,7 +794,7 @@ export const AdminPanel: React.FC = () => {
             pricing: { days: 30, subtotal: 0, tax: 0, total: 0 },
             status: 'approved',
             createdAt: new Date().toISOString(),
-            expiresAt: new Date(Date.now() + 30 * 86400000).toISOString(),
+            expiresAt,
             userRead: false,
             reviewedAt: new Date().toISOString(),
             eventData: createdEvent
@@ -1309,6 +1245,7 @@ export const AdminPanel: React.FC = () => {
       
       const eventId = sub.eventData?.id || `ev_${sub.adType || 'vip'}_${Date.now()}`;
       const promoDays = sub.pricing?.days || 30;
+      const expiresAtDate = new Date(Date.now() + promoDays * 86400000).toISOString();
       
       let safeEventDate = sub.eventData?.eventDate;
       if (!safeEventDate || isNaN(new Date(safeEventDate).getTime()) || isEventExpired(safeEventDate)) {
@@ -1323,6 +1260,8 @@ export const AdminPanel: React.FC = () => {
 
       const publishedEvent: DanceEvent = {
         id: eventId,
+        archiveSubmissionId: sub.id,
+        archiveExpiresAt: expiresAtDate,
         titleAr: sub.eventData?.titleAr || sub.titleAr || 'إعلان جديد',
         titleEn: sub.eventData?.titleEn || sub.titleEn || 'New Published Ad',
         descriptionAr: sub.eventData?.descriptionAr || sub.descriptionAr || 'تفاصيل الإعلان والفعالية',
@@ -1381,8 +1320,6 @@ export const AdminPanel: React.FC = () => {
       addNewEvent(publishedEvent);
 
       // 2. Update submission status in Firestore with expiration timestamp
-      const expiresAtDate = new Date(Date.now() + promoDays * 86400000).toISOString();
-      
       const updated: AdSubmission = { 
         ...sub,
         eventRef: newEventRef,
@@ -1456,14 +1393,26 @@ export const AdminPanel: React.FC = () => {
   const handleArchive = async (sub: AdSubmission) => {
     setActionLoading(sub.id);
     try {
-      const updated: AdSubmission = {
-        ...sub,
-        status: 'archived',
-        archivedAt: new Date().toISOString()
-      };
-      
-      await saveAdSubmissionToFirestore(updated);
-
+      const { doc, runTransaction } = await import('firebase/firestore');
+      const { db } = await import('../../lib/firebase');
+      const archivedAt = new Date().toISOString();
+      await runTransaction(db, async transaction => {
+        const submission = doc(db, 'ad_submissions', sub.id);
+        if (sub.eventData?.id) {
+          const eventRef = doc(db, 'events', sub.eventData.id);
+          const event = (await transaction.get(eventRef)).data();
+          const linked = event?.archiveSubmissionId
+            ? event.archiveSubmissionId === sub.id
+            : event?.creatorId && event.creatorId === sub.advertiserId
+              && Number.isSafeInteger(event.eventRef) && event.eventRef === sub.eventRef;
+          if (linked && !event?.archivePurgeStarted) {
+            transaction.update(eventRef, {
+              archivedAt, isArchived: true, isPaused: true, seoIndexable: false,
+            });
+          }
+        }
+        transaction.update(submission, { status: 'archived', archivedAt });
+      });
     } finally {
       setActionLoading(null);
     }

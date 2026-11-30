@@ -43,7 +43,7 @@ The table excludes existing authorization reads and possible transaction retries
 
 ## Permanent archive cleanup
 
-After the existing archive process deletes an event, it recursively deletes the event's ad report, including campaign settings and all daily documents. The archive submission remains available for retry until cleanup succeeds. General counters validate the event and write in one transaction so a pending request cannot recreate a report after event deletion. This path handles future purges of archived submissions and does not scan previously deleted events.
+The production-only archive job authenticates with the existing cron secret and uses the server's Firebase Admin connection. The published event supplies the trusted expiration or archive date and identifies its submission. Existing records without a verifiable link or lifecycle date are preserved for manual review. On permanent removal, the job pauses the event, deletes its published media and recursively removes campaign and daily report documents, then deletes the event and submission. Booking documents with receipt URLs are retained because the job cannot verify ownership of receipt assets. The job does not scan previously deleted events.
 
 ## Isolated verification
 

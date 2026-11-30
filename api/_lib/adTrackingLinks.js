@@ -34,13 +34,3 @@ export function sendUnavailableLink(res, status = 410) {
   res.setHeader('X-Robots-Tag', 'noindex');
   return res.status(status).send('الرابط غير متاح · Link unavailable');
 }
-
-export async function deleteArchivedAdReport(eventId, getDb = getAdminDb) {
-  if (!validEventId(eventId)) throw new Error('INVALID_ARCHIVED_EVENT_ID');
-  const db = getDb();
-  if ((await db.collection('events').doc(eventId).get()).exists) {
-    throw new Error('ARCHIVED_EVENT_STILL_EXISTS');
-  }
-  // Firestore document deletion alone leaves the daily subcollection behind.
-  await db.recursiveDelete(db.collection('ad_reports').doc(eventId));
-}
