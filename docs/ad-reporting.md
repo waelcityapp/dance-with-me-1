@@ -43,7 +43,7 @@ The table excludes existing authorization reads and possible transaction retries
 
 ## Permanent archive cleanup
 
-The production-only archive job authenticates with the existing cron secret and uses the server's Firebase Admin connection. The published event supplies the trusted expiration or archive date and identifies its submission. Existing records without a verifiable link or lifecycle date are preserved for manual review. On permanent removal, the job pauses the event, deletes its published media and recursively removes campaign and daily report documents, then deletes the event and submission. Booking documents with receipt URLs are retained because the job cannot verify ownership of receipt assets. The job does not scan previously deleted events.
+The production-only archive job authenticates with the existing cron secret and uses the server's Firebase Admin connection. The published event supplies the trusted expiration or archive date and identifies its submission. Existing records without a verifiable link or lifecycle date are preserved for manual review. On permanent removal, the job pauses the event, deletes its published media and recursively removes campaign and daily report documents, then deletes the event and submission. Booking documents with receipt URLs are retained because the job cannot verify ownership of receipt assets. The job does not scan previously deleted events. For production rollout, deploy the updated Firestore rules and verify existing admin assignments before setting `ARCHIVE_PURGE_ENABLED=true` in the Vercel production environment.
 
 ## Isolated verification
 

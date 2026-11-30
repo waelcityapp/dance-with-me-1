@@ -75,7 +75,7 @@ function linksSubmission(event, submission) {
 
 export function createArchiveCleanupHandler({
   getDb = getAdminDb,
-  canWrite = () => process.env.VERCEL_ENV === 'production',
+  canWrite = () => process.env.VERCEL_ENV === 'production' && process.env.ARCHIVE_PURGE_ENABLED === 'true',
   clock = Date.now,
   removeMedia = destroyMedia,
 } = {}) {
