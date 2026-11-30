@@ -6,7 +6,7 @@ import {
   isCampaignId, normalizeCampaign, shareSources,
 } from '../../../shared/adReporting.js';
 import { admin, getAdminDb, verifyRequestUser } from '../firebaseAdmin.js';
-import { hasAdReportAccess } from '../adReportAccess.js';
+import { hasAdReportAccess, matchesConfiguredAdReportOwner } from '../adReportAccess.js';
 import { isTrackingLinkActive, validEventId } from '../adTrackingLinks.js';
 import { isPublicEvent } from '../publicSeo.js';
 
@@ -37,11 +37,13 @@ function isPreviewRequest(headers) {
 }
 
 function isSameOriginReport(headers) {
-  if (headers['sec-fetch-site'] !== 'same-origin') return false;
+  const site = headers['sec-fetch-site'];
+  if (site !== undefined && site !== 'same-origin') return false;
   const mode = headers['sec-fetch-mode'];
   if (mode && mode !== 'cors' && mode !== 'same-origin') return false;
   if (headers['sec-fetch-dest'] && headers['sec-fetch-dest'] !== 'empty') return false;
-  if (!headers.origin) return true;
+  // Older WebViews can omit Fetch Metadata. Require their POST Origin instead.
+  if (!headers.origin) return site === 'same-origin';
   try {
     const origin = new URL(headers.origin);
     return origin.origin === headers.origin && ['https:', 'http:'].includes(origin.protocol) &&
@@ -153,6 +155,11 @@ export function createAdReportHandler({
     const { eventId, action, source, campaignId, share, days, campaign, requestId } = req.body ?? {};
     if (!validEventId(eventId)) return res.status(400).end();
 
+    const recordAction = adReportActions.includes(action);
+    const reject = (status, reason) => {
+      if (recordAction) console.info('[ad-report] write skipped', { action, status, reason });
+      return res.status(status).json({ error: reason });
+    };
     try {
       const now = clock();
       const day = cairoDay(now);
@@ -192,12 +199,21 @@ export function createAdReportHandler({
         return res.status(400).end();
       }
       if (campaignId !== undefined && !isCampaignId(campaignId)) return res.status(422).end();
-      if (!isSameOriginReport(req.headers)) return res.status(403).end();
-      if (isPreviewRequest(req.headers) || !canWrite()) return res.status(204).end();
+      if (!isSameOriginReport(req.headers)) return reject(403, 'ORIGIN_REJECTED');
+      if (isPreviewRequest(req.headers)) return reject(403, 'AUTOMATED_REQUEST');
+      if (!canWrite()) return reject(503, 'REPORT_WRITES_DISABLED');
+      if (req.headers.authorization !== undefined) {
+        const actor = await verifyUser(req).catch(error => {
+          if (error.message === 'UNAUTHENTICATED' || authErrors.has(error.code)) return null;
+          throw error;
+        });
+        if (!actor) return reject(401, 'INVALID_REPORT_AUTH');
+        if (actor.admin === true || matchesConfiguredAdReportOwner(actor)) return reject(403, 'ADMIN_EXCLUDED');
+      }
       // Older open tabs can still submit without the new single-request ID.
       if (requestId !== undefined) {
         if (typeof requestId !== 'string' || requestId.length !== 36 || !reportRequestId.test(requestId)) return res.status(400).end();
-        if (isReplayedReport(reportRequests, requestId, now.getTime())) return res.status(409).end();
+        if (isReplayedReport(reportRequests, requestId, now.getTime())) return reject(409, 'REPLAYED_REQUEST');
       }
       const db = getDb();
       const report = db.collection('ad_reports').doc(eventId);
@@ -213,14 +229,17 @@ export function createAdReportHandler({
           transaction.set(daily, countUpdate(req.headers, action, reportSource, campaignId, share), { merge: true });
           return 204;
         });
-        return res.status(status).end();
+        if (status === 410) return reject(410, 'TRACKING_LINK_INACTIVE');
+        if (status === 404) return reject(404, 'EVENT_INACTIVE');
+        return res.status(204).end();
       }
-      if (!isActive((await event.get()).data(), now)) return res.status(404).end();
+      if (!isActive((await event.get()).data(), now)) return reject(404, 'EVENT_INACTIVE');
       await daily.set(countUpdate(req.headers, action, source), { merge: true });
       return res.status(204).end();
     } catch (error) {
-      console.error('Ad report request failed:', error.message);
-      return res.status(503).end();
+      const code = error.code ?? (/^FIREBASE_[A-Z_]+$/.test(error.message) ? error.message : 'UNKNOWN');
+      console.error('[ad-report] request failed', { action: recordAction ? action : 'management', code });
+      return res.status(503).json({ error: 'REPORT_UNAVAILABLE' });
     }
   };
 }

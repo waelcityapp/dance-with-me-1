@@ -29,9 +29,17 @@ export function recordAdReportAction(eventId: string, action: Action) {
     : classifyAdSource(tracking === undefined ? search : '', referrer);
 
   recordInSession ??= createAdReportSession(getSessionStorage(), async payload => {
+    await auth.authStateReady();
+    const user = auth.currentUser;
+    const token = await user?.getIdToken();
+    if (auth.currentUser !== user) return 401;
     const response = await fetch('/api/ad-report', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      credentials: 'same-origin',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      },
       keepalive: true,
       body: JSON.stringify({ ...payload, requestId: globalThis.crypto?.randomUUID?.() }),
     });
