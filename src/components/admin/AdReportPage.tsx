@@ -1,9 +1,9 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { ArrowLeft, ArrowRight } from 'lucide-react';
 import { adReportRegionLabels } from '../../../shared/adReportRegions.js';
 import { adReportActions, adReportSources } from '../../../shared/adReporting.js';
 import { useApp } from '../../context/AppContext';
-import { AdReport, AdReportLoadError, loadAdReport } from '../../lib/adReporting';
+import { AdReport, AdReportLoadError, AdTrackingLink, loadAdReport } from '../../lib/adReporting';
 import { verifyAdminSecretCode } from '../../lib/firebase';
 import { AdMarketingReports } from './AdMarketingReports';
 import { DanceEvent } from '../../types';
@@ -31,6 +31,7 @@ export const AdReportPage: React.FC<{ event: DanceEvent; onBack: () => void }> =
   const [days, setDays] = useState(7);
   const [retry, setRetry] = useState(0);
   const [report, setReport] = useState<AdReport | null>(null);
+  const removals = useRef(0);
   const [regionSource, setRegionSource] = useState('all');
   const [error, setError] = useState<number | null>(null);
   const [adminCode, setAdminCode] = useState('');
@@ -40,14 +41,30 @@ export const AdReportPage: React.FC<{ event: DanceEvent; onBack: () => void }> =
 
   useEffect(() => {
     const controller = new AbortController();
+    const initialRemovals = removals.current;
     setError(null);
     loadAdReport(event.id, days, controller.signal)
-      .then(data => { if (!controller.signal.aborted) setReport(data); })
+      .then(data => {
+        if (controller.signal.aborted) return;
+        setReport(current => current && initialRemovals !== removals.current ? {
+          ...data, campaigns: current.campaigns, disabledShares: current.disabledShares,
+        } : data);
+      })
       .catch(error => {
         if (!controller.signal.aborted) setError(error instanceof AdReportLoadError ? error.status : 0);
       });
     return () => controller.abort();
   }, [event.id, days, retry]);
+
+  const removeFromReport = (link: AdTrackingLink) => {
+    removals.current += 1;
+    setReport(current => {
+      if (!current) return current;
+      return 'campaignId' in link
+        ? { ...current, campaigns: current.campaigns.filter(item => item.id !== link.campaignId) }
+        : { ...current, disabledShares: [...new Set([...(current.disabledShares ?? []), link.share])] };
+    });
+  };
 
   const headings = isAr
     ? ['المصدر', 'مشاهدات الإعلان', 'ضغطات واتساب', 'ضغطات الاتصال', 'ضغطات الحجز']
@@ -215,6 +232,7 @@ export const AdReportPage: React.FC<{ event: DanceEvent; onBack: () => void }> =
               ...current, campaigns: [campaign, ...current.campaigns.filter(item => item.id !== campaign.id)]
                 .sort((left, right) => right.createdAt - left.createdAt),
             }))}
+            onRemoveLink={removeFromReport}
           />
         </>
       )}

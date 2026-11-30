@@ -1,4 +1,5 @@
 import { marketingLink } from '../../../shared/adReporting.js';
+import { sendUnavailableLink } from '../adTrackingLinks.js';
 import { admin, getAdminDb } from '../firebaseAdmin.js';
 import { SITE_URL } from '../publicSeo.js';
 
@@ -23,13 +24,13 @@ export function createMarketingRedirectHandler(getDb = getAdminDb) {
     }
 
     const campaignId = decodeCampaignCode(req.params?.code ?? req.query?.code);
-    if (!campaignId) return res.status(404).send('الرابط غير متاح · Link unavailable');
+    if (!campaignId) return sendUnavailableLink(res, 404);
 
     try {
       const field = new admin.firestore.FieldPath('campaigns', campaignId);
       const createdAt = new admin.firestore.FieldPath('campaigns', campaignId, 'createdAt');
       const snapshot = await getDb().collection('ad_reports').where(createdAt, '>', 0).select(field).limit(2).get();
-      if (snapshot.size !== 1) return res.status(404).send('الرابط غير متاح · Link unavailable');
+      if (snapshot.size !== 1) return sendUnavailableLink(res, 404);
       const [report] = snapshot.docs;
       const campaign = { ...report.get(field), id: campaignId };
       const url = new URL(marketingLink(SITE_URL, report.id, campaign));
@@ -39,7 +40,7 @@ export function createMarketingRedirectHandler(getDb = getAdminDb) {
       }
       // A relative destination keeps production and preview on their own host.
       res.setHeader('Location', url.pathname + url.search);
-      return res.status(301).end();
+      return res.status(302).end();
     } catch (error) {
       console.error('Marketing link lookup failed:', error.message);
       return res.status(503).send('تعذّر فتح الرابط مؤقتًا · Link temporarily unavailable');

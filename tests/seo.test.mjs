@@ -46,10 +46,22 @@ test('Published pages, missing/private events, bot parity, bilingual sitemap and
   const originalNow=Date.now;
   Date.now=()=>Date.parse('2026-09-15T12:00:00Z');
   const past={...approved,id:'past',eventDate:'2026-09-14',titleAr:'فعالية قديمة'};
+  const campaign = {
+    id: 'a'.repeat(32), language: 'en', platform: 'facebook', medium: 'paid', name: 'event-campaign',
+  };
+  const catalog = { campaigns: { [campaign.id]: campaign } };
+  let catalogReads = 0;
+  let eventReads = 0;
+  const getDb = () => ({ collection: () => ({ doc: id => ({ get: async () => {
+    assert.equal(id, 'published');
+    catalogReads++;
+    return { data: () => catalog };
+  } }) }) });
   assert.equal(isEndedEvent(approved,Date.parse('2026-09-15T20:59:59Z')),false);
   assert.equal(isEndedEvent(approved,Date.parse('2026-09-15T21:00:00Z')),true);
   assert.equal(isEndedEvent({...approved,isExpiredBy15DaysRule:true},Date.now()),true);
   globalThis.fetch=async url=>{
+    eventReads++;
     if(String(url).endsWith(':runQuery')) return new Response(JSON.stringify([approved,past,{...approved,id:'unapproved',seoIndexable:false},{...approved,id:'arabic-only',titleEn:'',descriptionEn:''}].map(e=>({document:document(e)}))),{status:200});
     const id=String(url).split('/').pop();
     if(id==='past')return new Response(JSON.stringify(document(past)),{status:200});
@@ -70,15 +82,13 @@ test('Published pages, missing/private events, bot parity, bilingual sitemap and
     await handler({
       query: { event: 'published', ...Object.fromEntries(share.searchParams) },
       headers: { 'user-agent': 'WhatsApp/2.0' },
-    }, tagged);
+    }, tagged, getDb);
     const previewMetadata = html => html.match(/<link rel="canonical"[^>]*>|<meta property="og:[^>]*>/g);
     assert.equal(tagged.statusCode, 200);
     assert.match(tagged.html, /<html lang="en" dir="ltr">/);
     assert.deepEqual(previewMetadata(tagged.html), previewMetadata(plainEnglish.html));
     assert.match(tagged.html, /property="og:image" content="https:\/\/res\.cloudinary\.com\/example\/image\/upload\/[^"]*poster\.jpg"/);
-    const campaign = {
-      id: 'a'.repeat(32), language: 'en', platform: 'facebook', medium: 'paid', name: 'event-campaign',
-    };
+    assert.equal(tagged.headers['Cache-Control'], 'no-store');
     const manualLink = new URL(marketingLink('https://cityeve.online', 'published', campaign));
     const code = new URL(shortMarketingLink(manualLink.origin, campaign.id)).pathname.slice(3);
     const campaignQuery = {
@@ -89,7 +99,7 @@ test('Published pages, missing/private events, bot parity, bilingual sitemap and
     for (const userAgent of ['facebookexternalhit/1.1', 'WhatsApp/2.0']) {
       const shortened = response();
       await redirect({ method: 'GET', query: { code }, headers: { 'user-agent': userAgent } }, shortened);
-      assert.equal(shortened.statusCode, 301);
+      assert.equal(shortened.statusCode, 302);
       assert.equal(shortened.headers['X-Robots-Tag'], 'noindex');
       const landing = new URL(shortened.headers.Location, manualLink.origin);
       assert.equal(landing.href, manualLink.href);
@@ -97,7 +107,7 @@ test('Published pages, missing/private events, bot parity, bilingual sitemap and
       await handler({
         query: { event: 'published', ...Object.fromEntries(landing.searchParams) },
         headers: { 'user-agent': userAgent },
-      }, preview);
+      }, preview, getDb);
       assert.equal(preview.statusCode, 200);
       assert.deepEqual(previewMetadata(preview.html), previewMetadata(plainEnglish.html));
     }
@@ -105,9 +115,27 @@ test('Published pages, missing/private events, bot parity, bilingual sitemap and
     assert.equal(manualLink.searchParams.get('utm_medium'), 'paid');
     assert.equal(manualLink.searchParams.get('utm_campaign'), 'event-campaign');
     const campaignPage = response();
-    await handler({ query: { event: 'published', ...Object.fromEntries(manualLink.searchParams) }, headers: {} }, campaignPage);
+    await handler({ query: { event: 'published', ...Object.fromEntries(manualLink.searchParams) }, headers: {} }, campaignPage, getDb);
     assert.equal(campaignPage.statusCode, 200);
     assert.deepEqual(previewMetadata(campaignPage.html), previewMetadata(plainEnglish.html));
+    catalog.disabledShares = { whatsapp: true };
+    delete catalog.campaigns[campaign.id];
+    const before = eventReads;
+    for (const link of [share, manualLink]) {
+      const disabled = response();
+      await handler({ query: { event: 'published', ...Object.fromEntries(link.searchParams) }, headers: {} }, disabled, getDb);
+      assert.equal(disabled.statusCode, 410);
+      assert.equal(disabled.headers['Cache-Control'], 'no-store');
+      assert.equal(disabled.headers['X-Robots-Tag'], 'noindex');
+      assert.doesNotMatch(disabled.html, /<script/i);
+    }
+    assert.equal(eventReads, before);
+    assert.equal(catalogReads, 6);
+    const direct = response();
+    await handler({ query: { event: 'published', lang: 'en' }, headers: {} }, direct, getDb);
+    assert.equal(direct.statusCode, 200);
+    assert.deepEqual(previewMetadata(direct.html), previewMetadata(plainEnglish.html));
+    assert.equal(catalogReads, 6);
     for(const id of ['missing','unapproved']) {const r=response();await handler({query:{event:id},headers:{}},r);assert.equal(r.statusCode,404);assert.match(r.html,/noindex/);assert.doesNotMatch(r.html,/حفلة سالسا|"@type":"Event"|type="module"/);}
     const ended=response();await handler({query:{event:'past'},headers:{}},ended);
     assert.equal(ended.statusCode,200);

@@ -8,6 +8,7 @@ import { doc, getDoc, setDoc } from 'firebase/firestore';
 import { admin } from '../api/_lib/firebaseAdmin.js';
 import previewHandler, { createAdReportHandler } from '../api/_lib/handlers/ad-report.js';
 import { createMarketingRedirectHandler } from '../api/_lib/handlers/marketing-redirect.js';
+import eventPage from '../api/_lib/handlers/og-event.js';
 import { createAdReportSession } from '../shared/adReportSession.js';
 import { campaignLimits, linkAttribution, marketingLink, shortMarketingLink } from '../shared/adReporting.js';
 
@@ -79,6 +80,7 @@ before(async () => {
   }));
   http.post('/preview/ad-report', previewHandler);
   http.all('/r/:code', createMarketingRedirectHandler());
+  http.get('/e/:event', (req, res) => eventPage({ query: { ...req.query, event: req.params.event }, headers: req.headers }, res));
   server = http.listen(0, '127.0.0.1');
   await new Promise(resolve => server.once('listening', resolve));
 });
@@ -92,7 +94,7 @@ after(async () => {
 test('marketing campaign writes and reports require a valid admin; direct Firestore is denied', async () => {
   const summary = { action: 'summary' };
   const create = { action: 'create_campaign', campaign: sample };
-  for (const body of [summary, create]) {
+  for (const body of [summary, create, { action: 'delete_campaign', campaignId: 'a'.repeat(32) }, { action: 'disable_share', share: 'whatsapp' }]) {
     assert.equal((await request(body)).status, 401);
     assert.equal((await request(body, { token: 'not-an-id-token' })).status, 401);
     assert.equal((await request(body, { token: visitorToken })).status, 403);
@@ -162,9 +164,9 @@ test('rejects forged and cross-ad campaign IDs and excludes crawlers and preview
   const latest = db.doc(`ad_reports/${eventId}/days/${day}`);
   const old = (await latest.get()).data();
   const catalog = (await db.doc(`ad_reports/${eventId}`).get()).data();
-  assert.equal((await request({ ...body, campaignId: 'f'.repeat(32) })).status, 422);
+  assert.equal((await request({ ...body, campaignId: 'f'.repeat(32) })).status, 410);
   assert.equal((await request({ ...body, campaignId: 'bad' })).status, 422);
-  assert.equal((await request({ ...body, eventId: secondEvent, campaignId })).status, 422);
+  assert.equal((await request({ ...body, eventId: secondEvent, campaignId })).status, 410);
   assert.equal((await request({ ...body, campaignId, share: 'copy' })).status, 400);
   assert.equal((await request({ ...body, share: 'unsupported' })).status, 400);
   assert.equal((await request({ ...body, source: 'user_share' })).status, 400);
@@ -210,7 +212,9 @@ test('rejects replayed requests and incompatible request metadata before writing
 
 test('sixty campaign records cap new manual campaigns and leave visit counting independent', async () => {
   assert.equal(campaignLimits.count, 60);
-  const catalogs = Object.fromEntries(Array.from({ length: campaignLimits.count }, (_, i) => [i.toString(16).padStart(32, '0'), sample]));
+  const catalogs = Object.fromEntries(Array.from({ length: campaignLimits.count }, (_, i) => [
+    i.toString(16).padStart(32, '0'), { ...sample, platformName: '', name: `Campaign ${i}` },
+  ]));
   await db.doc(`ad_reports/${secondEvent}`).set({ campaigns: catalogs });
   const response = await request({ eventId: secondEvent, action: 'create_campaign', campaign: sample }, { token: adminToken });
   assert.equal(response.status, 409);
@@ -222,6 +226,9 @@ test('sixty campaign records cap new manual campaigns and leave visit counting i
   const counts = (await db.doc(`ad_reports/${secondEvent}/days/${day}`).get()).data();
   assert.equal(counts.google_visit, 61);
   assert.equal(counts.shareCounts.whatsapp.visit, 61);
+  const remove = { eventId: secondEvent, action: 'delete_campaign', campaignId: Object.keys(catalogs)[0] };
+  assert.equal((await request(remove, { token: adminToken })).status, 200);
+  assert.equal((await request({ eventId: secondEvent, action: 'create_campaign', campaign: sample }, { token: adminToken })).status, 201);
 });
 
 async function openShortLink(id, query = '', method = 'GET') {
@@ -237,7 +244,7 @@ test('an existing campaign resolves to its original tracked URL and counts resul
   const beforeCounts = (await counters.get()).data().campaignCounts[id];
   const longLink = new URL(marketingLink('https://cityeve.online', eventId, { ...campaign, id }));
   const response = await openShortLink(id, '?fbclid=test-click&utm_content=creative&lang=ar&utm_source=other&ce_campaign=spoof&url=https://example.com');
-  assert.equal(response.status, 301);
+  assert.equal(response.status, 302);
   assert.equal(response.headers.get('x-robots-tag'), 'noindex');
   assert.equal(response.headers.get('cache-control'), 'no-store');
   const location = response.headers.get('location');
@@ -248,7 +255,7 @@ test('an existing campaign resolves to its original tracked URL and counts resul
   expected.searchParams.set('utm_content', 'creative');
   assert.equal(destination.href, expected.href);
   const lookup = await openShortLink(id, '', 'HEAD');
-  assert.equal(lookup.status, 301);
+  assert.equal(lookup.status, 302);
   assert.equal(lookup.headers.get('location'), longLink.pathname + longLink.search);
   assert.deepEqual((await reportRef.get()).data(), beforeCatalog);
   assert.deepEqual((await counters.get()).data().campaignCounts[id], beforeCounts);
@@ -287,4 +294,62 @@ test('malformed and ambiguous short links do not redirect, and valid links retai
   const ambiguous = await openShortLink(endedId);
   assert.equal(ambiguous.status, 404);
   assert.equal(ambiguous.headers.get('location'), null);
+});
+
+test('deleting a manual campaign removes both links, preserves old counters and frees the slot', async () => {
+  const report = db.doc(`ad_reports/${eventId}`);
+  const daily = report.collection('days').doc(day);
+  const catalog = (await report.get()).data().campaigns;
+  const [id, entry] = Object.entries(catalog).find(([, campaign]) => campaign.medium === 'paid');
+  const [otherId] = Object.entries(catalog).find(([, campaign]) => campaign.medium === 'organic');
+  const remove = { action: 'delete_campaign', campaignId: id };
+  const before = (await daily.get()).data();
+  assert.equal((await request(remove, { preview: true, token: adminToken })).status, 503);
+  assert.equal((await request({ ...remove, campaignId: 'invalid' }, { token: adminToken })).status, 400);
+  assert.equal((await request({ ...remove, eventId: secondEvent }, { token: adminToken })).status, 200);
+  assert.equal((await openShortLink(id)).status, 302);
+  const longPath = new URL(marketingLink('https://cityeve.online', eventId, { ...entry, id }));
+  assert.equal((await request(remove, { token: adminToken })).status, 200);
+  assert.equal((await request(remove, { token: adminToken })).status, 200);
+  assert.equal((await openShortLink(id)).status, 404);
+  assert.equal((await openShortLink(otherId)).status, 302);
+  const landing = await fetch(`http://127.0.0.1:${server.address().port}${longPath.pathname}${longPath.search}`);
+  assert.equal(landing.status, 410);
+  assert.equal(landing.headers.get('x-robots-tag'), 'noindex');
+  assert.match(await landing.text(), /Link unavailable/);
+  for (const action of ['visit', 'whatsapp', 'phone', 'booking']) {
+    assert.equal((await request({ action, source: 'unknown', campaignId: id })).status, 410);
+  }
+  assert.deepEqual((await daily.get()).data(), before);
+  const summary = await (await request({ action: 'summary' }, { token: adminToken })).json();
+  assert.deepEqual(summary.campaigns.map(campaign => campaign.id), [otherId]);
+  assert.ok(summary.totals.facebook_paid_visit >= before.facebook_paid_visit);
+
+  const replacement = await request({ action: 'create_campaign', campaign: sample }, { token: adminToken });
+  assert.equal(replacement.status, 201);
+  const newCampaign = await replacement.json();
+  assert.notEqual(newCampaign.id, id);
+  assert.equal((await openShortLink(newCampaign.id)).status, 302);
+  assert.equal((await openShortLink(id)).status, 404);
+});
+
+test('disabling an automatic sharing method stops its links and counters for this ad only', async () => {
+  const settings = { action: 'disable_share', share: 'whatsapp' };
+  const daily = db.doc(`ad_reports/${eventId}/days/${day}`);
+  assert.equal((await request(settings, { preview: true, token: adminToken })).status, 503);
+  assert.equal((await request({ ...settings, share: 'bad' }, { token: adminToken })).status, 400);
+  assert.equal((await request(settings, { token: adminToken })).status, 200);
+  const before = (await daily.get()).data();
+  const landing = await fetch(`http://127.0.0.1:${server.address().port}/e/${eventId}?utm_source=whatsapp&utm_medium=share`);
+  assert.equal(landing.status, 410);
+  for (const action of ['visit', 'whatsapp', 'phone', 'booking']) {
+    assert.equal((await request({ action, source: 'unknown', share: 'whatsapp' })).status, 410);
+  }
+  assert.deepEqual((await daily.get()).data(), before);
+  const summary = await (await request({ action: 'summary' }, { token: adminToken })).json();
+  assert.deepEqual(summary.disabledShares, ['whatsapp']);
+  assert.deepEqual(summary.shareCounts.whatsapp, before.shareCounts.whatsapp);
+  assert.equal((await request({ action: 'visit', source: 'unknown', share: 'copy' })).status, 204);
+  assert.equal((await request({ action: 'visit', source: 'unknown', share: 'whatsapp', eventId: secondEvent })).status, 204);
+  assert.equal((await request({ action: 'visit', source: 'google' })).status, 204);
 });

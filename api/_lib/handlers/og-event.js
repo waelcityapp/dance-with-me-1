@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
+import { canOpenTrackedLink, sendUnavailableLink, trackedLinkAttribution } from '../adTrackingLinks.js';
 import { SITE_URL, LOGO, CATEGORIES, escapeHtml as esc, jsonLd, text, hasEnglish, readPublicEvent, listCurrentPublicEvents, isEndedEvent, eventDetails } from '../publicSeo.js';
 
 let template;
@@ -97,18 +98,20 @@ function categoryDirectory(category, lang, title, description, events) {
     <section class="category-grid">${cards||`<p>${en?'No published listings are available in this language yet.':'لا توجد إعلانات منشورة في هذا القسم حاليًا.'}</p>`}</section>
   </main>`;
 }
-function send(res,status,html) {
+function send(res,status,html,cacheable=true) {
   res.setHeader('Content-Type','text/html; charset=utf-8');
-  res.setHeader('Cache-Control',status===200?'public, max-age=0, s-maxage=300':'no-store');
+  res.setHeader('Cache-Control',status===200&&cacheable?'public, max-age=0, s-maxage=300':'no-store');
   return res.status(status).send(html);
 }
-export default async function handler(req,res) {
+export default async function handler(req,res,getDb) {
   const lang = req.query.lang === 'en' ? 'en' : 'ar';
   const eventId = req.query.event || req.query.eventId;
   const en = lang === 'en';
   const isCrawler = /googlebot|bingbot|facebookexternalhit|twitterbot|linkedinbot|whatsapp|telegrambot|slackbot/i.test(String(req.headers?.['user-agent'] || ''));
   try {
     if (eventId) {
+      const attribution = trackedLinkAttribution(req.query);
+      if (attribution && !(await canOpenTrackedLink(eventId, attribution, getDb))) return sendUnavailableLink(res);
       const valid = typeof eventId==='string' && eventId.length<=150 && !/[\/\u0000-\u001f]/.test(eventId);
       const event = valid ? await readPublicEvent(eventId) : null;
       if (!event) {
@@ -125,7 +128,7 @@ export default async function handler(req,res) {
         : d.date.slice(0, 10);
       const endedNotice = ended ? `<p role="status"><strong>${en?'This event has ended.':'الفعالية انتهت.'}</strong></p>` : '';
       const body = `<main class="seo-page"><a href="/${languageQuery(lang)}">CityEve</a><article><h1>${esc(d.name)}</h1>${endedNotice}<img class="seo-detail-image" src="${esc(d.image)}" alt="${esc(d.name)}" />${d.date?`<p><time datetime="${esc(d.date)}">${esc(dateLabel)}</time></p>`:''}<p>${esc([d.place,d.address,d.city].filter(Boolean).join(' — '))}</p><p class="seo-description">${esc(d.description)}</p>${d.organizer?`<p>${en?'Organizer':'المنظم'}: ${esc(d.organizer)}</p>`:''}</article>${directoryNav(lang)}</main>`;
-      return send(res,200,renderDocument({lang,title:d.name+' | CityEve',description:d.description.slice(0,220),url:d.url,image:d.image,structured:[d.structured],body,index:!ended&&(!en||hasEnglish(event)),alternates:hasEnglish(event),app:!ended,fallbackVisible:ended||isCrawler}));
+      return send(res,200,renderDocument({lang,title:d.name+' | CityEve',description:d.description.slice(0,220),url:d.url,image:d.image,structured:[d.structured],body,index:!ended&&(!en||hasEnglish(event)),alternates:hasEnglish(event),app:!ended,fallbackVisible:ended||isCrawler}),!attribution);
     }
     const category = CATEGORIES.find(c=>c[0]===req.query.page);
     if (req.query.page !== 'home' && !category) return send(res,404,renderDocument({lang,title:'CityEve',index:false,alternates:false,app:false,body:'<main class="seo-page"><h1>404</h1><a href="/">CityEve</a></main>'}));

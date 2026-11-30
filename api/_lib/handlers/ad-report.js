@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { randomBytes } from 'node:crypto';
 import { adReportRegion, adReportRegionLabels } from '../../../shared/adReportRegions.js';
 import { isEventExpired } from '../../../shared/eventExpiry.js';
 import {
@@ -7,6 +7,7 @@ import {
 } from '../../../shared/adReporting.js';
 import { admin, getAdminDb, verifyRequestUser } from '../firebaseAdmin.js';
 import { hasAdReportAccess } from '../adReportAccess.js';
+import { isTrackingLinkActive, validEventId } from '../adTrackingLinks.js';
 import { isPublicEvent } from '../publicSeo.js';
 
 const cairoDate = new Intl.DateTimeFormat('en', {
@@ -24,9 +25,6 @@ function cairoDay(now) {
   const parts = Object.fromEntries(cairoDate.formatToParts(now).map(({ type, value }) => [type, value]));
   return `${parts.year}-${parts.month}-${parts.day}`;
 }
-
-const validEventId = id => typeof id === 'string' && id.length > 0 && id.length <= 150 &&
-  id !== '.' && id !== '..' && !/^__.*__$/.test(id) && !/[\\/\u0000-\u001f]/.test(id);
 
 function isActive(event, now) {
   return event && !event.isPaused && !event.isEmpty && !event.isArchived &&
@@ -87,7 +85,8 @@ async function summarize(report, requestedDays, day) {
     report.collection('days').where(docId, '>=', start.toISOString().slice(0, 10))
       .where(docId, '<=', day).limit(days).get(),
   ]);
-  const campaigns = Object.entries(catalog.data()?.campaigns ?? {})
+  const settings = catalog.data();
+  const campaigns = Object.entries(settings?.campaigns ?? {})
     .filter(([id]) => isCampaignId(id)).map(([id, campaign]) => ({ ...campaign, id }))
     .sort((left, right) => right.createdAt - left.createdAt);
   const totals = {};
@@ -109,17 +108,19 @@ async function summarize(report, requestedDays, day) {
     for (const { id } of campaigns) addDetails(campaignCounts, id, counts.campaignCounts?.[id]);
     for (const source of shareSources) addDetails(shareCounts, source, counts.shareCounts?.[source]);
   }
-  return { totals, regions, campaigns, campaignCounts, shareCounts };
+  const disabledShares = shareSources.filter(source => settings?.disabledShares?.[source] === true);
+  return { totals, regions, campaigns, campaignCounts, shareCounts, disabledShares };
 }
 
 async function createCampaign(db, report, eventId, input, now) {
   const campaign = normalizeCampaign(input);
   if (!campaign) return { status: 400 };
-  const id = createHash('sha256').update(JSON.stringify([eventId, campaignIdentity(campaign)]))
-    .digest('hex').slice(0, 32);
+  const id = randomBytes(16).toString('hex');
+  const identity = campaignIdentity(campaign);
   return db.runTransaction(async transaction => {
     const campaigns = (await transaction.get(report)).data()?.campaigns ?? {};
-    if (Object.hasOwn(campaigns, id)) return { status: 200, campaign: { ...campaigns[id], id } };
+    const existing = Object.entries(campaigns).find(([, item]) => campaignIdentity(item) === identity);
+    if (existing) return { status: 200, campaign: { ...existing[1], id: existing[0] } };
     if (Object.keys(campaigns).length >= campaignLimits.count) return { status: 409 };
     const event = (await transaction.get(db.collection('events').doc(eventId))).data();
     if (!isPublicEvent(event) || !isActive(event, now)) return { status: 404 };
@@ -127,6 +128,15 @@ async function createCampaign(db, report, eventId, input, now) {
     transaction.set(report, { campaigns: { [id]: entry } }, { merge: true });
     return { status: 201, campaign: { ...entry, id } };
   });
+}
+
+function countUpdate(headers, action, source, campaignId, share) {
+  const count = admin.firestore.FieldValue.increment(1);
+  const update = { [`${source}_${action}`]: count };
+  if (action === 'visit') update.regions = { [source]: { [adReportRegion(headers)]: count } };
+  if (campaignId !== undefined) update.campaignCounts = { [campaignId]: { [action]: count } };
+  if (share !== undefined) update.shareCounts = { [share]: { [action]: count } };
+  return update;
 }
 
 export function createAdReportHandler({
@@ -146,7 +156,7 @@ export function createAdReportHandler({
     try {
       const now = clock();
       const day = cairoDay(now);
-      if (action === 'summary' || action === 'create_campaign') {
+      if (['summary', 'create_campaign', 'delete_campaign', 'disable_share'].includes(action)) {
         const actor = await verifyUser(req).catch(error => {
           if (error.message === 'UNAUTHENTICATED' || authErrors.has(error.code)) return null;
           throw error;
@@ -158,6 +168,21 @@ export function createAdReportHandler({
         if (action === 'summary') return res.status(200).json(await summarize(report, days, day));
         // Preview and production use the same project. Only production may write to this collection.
         if (!canWrite()) return res.status(503).json({ error: 'CAMPAIGN_WRITES_DISABLED' });
+        if (action === 'delete_campaign') {
+          if (!isCampaignId(campaignId)) return res.status(400).end();
+          await db.runTransaction(async transaction => {
+            const catalog = (await transaction.get(report)).data();
+            if (isTrackingLinkActive(catalog, { campaignId })) {
+              transaction.update(report, new admin.firestore.FieldPath('campaigns', campaignId), admin.firestore.FieldValue.delete());
+            }
+          });
+          return res.status(200).json({ campaignId });
+        }
+        if (action === 'disable_share') {
+          if (!shareSources.includes(share)) return res.status(400).end();
+          await report.set({ disabledShares: { [share]: true } }, { merge: true });
+          return res.status(200).json({ share });
+        }
         const result = await createCampaign(db, report, eventId, campaign, now);
         return result.campaign ? res.status(result.status).json(result.campaign) : res.status(result.status).end();
       }
@@ -176,24 +201,22 @@ export function createAdReportHandler({
       }
       const db = getDb();
       const report = db.collection('ad_reports').doc(eventId);
-      const event = (await db.collection('events').doc(eventId).get()).data();
-      if (!isActive(event, now)) return res.status(404).end();
-
-      let reportSource = source;
-      if (campaignId !== undefined) {
-        const campaigns = (await report.get()).data()?.campaigns ?? {};
-        if (!Object.hasOwn(campaigns, campaignId)) return res.status(422).end();
-        reportSource = campaignReportSource(campaigns[campaignId]);
-      } else if (share !== undefined) {
-        reportSource = 'user_share';
+      const daily = report.collection('days').doc(day);
+      const event = db.collection('events').doc(eventId);
+      if (campaignId !== undefined || share !== undefined) {
+        // A concurrent deletion must invalidate the same snapshot that authorizes the write.
+        const status = await db.runTransaction(async transaction => {
+          const catalog = (await transaction.get(report)).data();
+          if (!isTrackingLinkActive(catalog, { campaignId, share })) return 410;
+          if (!isActive((await transaction.get(event)).data(), now)) return 404;
+          const reportSource = campaignId === undefined ? 'user_share' : campaignReportSource(catalog.campaigns[campaignId]);
+          transaction.set(daily, countUpdate(req.headers, action, reportSource, campaignId, share), { merge: true });
+          return 204;
+        });
+        return res.status(status).end();
       }
-
-      const count = admin.firestore.FieldValue.increment(1);
-      const update = { [`${reportSource}_${action}`]: count };
-      if (action === 'visit') update.regions = { [reportSource]: { [adReportRegion(req.headers)]: count } };
-      if (campaignId !== undefined) update.campaignCounts = { [campaignId]: { [action]: count } };
-      if (share !== undefined) update.shareCounts = { [share]: { [action]: count } };
-      await report.collection('days').doc(day).set(update, { merge: true });
+      if (!isActive((await event.get()).data(), now)) return res.status(404).end();
+      await daily.set(countUpdate(req.headers, action, source), { merge: true });
       return res.status(204).end();
     } catch (error) {
       console.error('Ad report request failed:', error.message);

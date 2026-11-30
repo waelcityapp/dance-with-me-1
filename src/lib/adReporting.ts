@@ -85,12 +85,15 @@ export interface MarketingCampaign extends MarketingCampaignInput {
   id: string;
   createdAt: number;
 }
+export type AdTrackingLink = { campaignId: string } | { share: string };
+
 export interface AdReport {
   totals: Record<string, number>;
   regions: Record<string, Record<string, number>>;
   campaigns: MarketingCampaign[];
   campaignCounts: Record<string, ActionCounts>;
   shareCounts: Record<string, ActionCounts>;
+  disabledShares?: string[];
 }
 
 async function adminReportRequest<T>(body: object, signal?: AbortSignal, onSuccess?: (status: number) => void): Promise<T> {
@@ -126,4 +129,9 @@ export function loadAdReport(eventId: string, days: number, signal: AbortSignal)
 
 export function createMarketingCampaign(eventId: string, campaign: MarketingCampaignInput, signal?: AbortSignal, onSuccess?: (status: number) => void) {
   return adminReportRequest<MarketingCampaign>({ eventId, action: 'create_campaign', campaign }, signal, onSuccess);
+}
+
+export function removeAdTrackingLink(eventId: string, link: AdTrackingLink) {
+  const action = 'campaignId' in link ? 'delete_campaign' : 'disable_share';
+  return adminReportRequest<AdTrackingLink>({ eventId, action, ...link });
 }

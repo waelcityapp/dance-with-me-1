@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react';
 import {
   adReportActions, campaignLimits, shortMarketingLink, marketingPlatforms, shareSources,
 } from '../../../shared/adReporting.js';
-import { AdReport, AdReportLoadError, createMarketingCampaign, MarketingCampaign } from '../../lib/adReporting';
+import { AdReport, AdReportLoadError, AdTrackingLink, createMarketingCampaign, MarketingCampaign, removeAdTrackingLink } from '../../lib/adReporting';
 
 const publicationOrigin = 'https://cityeve.online';
 const platformLabels: Record<string, [string, string]> = {
@@ -28,6 +28,7 @@ const shareLabels: Record<string, [string, string]> = {
 const control = 'min-h-10 w-full rounded-lg border border-neutral-300 bg-white px-2 dark:border-neutral-700 dark:bg-neutral-950';
 const section = 'space-y-3 rounded-2xl border border-neutral-200 bg-white p-4 dark:border-neutral-800 dark:bg-neutral-900';
 const button = 'min-h-10 rounded-lg border border-neutral-300 px-3 text-sm font-bold hover:bg-neutral-100 disabled:opacity-50 dark:border-neutral-700 dark:hover:bg-neutral-800';
+const deleteButton = `${button} text-red-700 hover:bg-red-50 dark:text-red-300 dark:hover:bg-red-950`;
 const cell = 'min-w-0 break-words px-2 py-2 text-start md:px-3';
 const compactRow = 'grid grid-cols-2 gap-x-2 border-b border-neutral-200 py-1 last:border-0 md:table-row dark:border-neutral-700';
 
@@ -47,9 +48,10 @@ interface Props {
   language: 'ar' | 'en';
   report: AdReport;
   onCampaign: (campaign: MarketingCampaign) => void;
+  onRemoveLink: (link: AdTrackingLink) => void;
 }
 
-export function AdMarketingReports({ eventId, eventTitle, language, report, onCampaign }: Props) {
+export function AdMarketingReports({ eventId, eventTitle, language, report, onCampaign, onRemoveLink }: Props) {
   const isAr = language === 'ar';
   const labelIndex = isAr ? 0 : 1;
   const [formOpen, setFormOpen] = useState(false);
@@ -60,7 +62,9 @@ export function AdMarketingReports({ eventId, eventTitle, language, report, onCa
   const [name, setName] = useState('');
   const [filters, setFilters] = useState(emptyFilters);
   const [saving, setSaving] = useState(false);
+  const [removing, setRemoving] = useState<string>();
   const [feedback, setFeedback] = useState<{ text: string; error?: boolean; copiedId?: string }>();
+  const [shareFeedback, setShareFeedback] = useState<{ text: string; error?: boolean }>();
   const [fallbackLink, setFallbackLink] = useState('');
   useEffect(() => {
     if (!feedback || feedback.error) return;
@@ -107,7 +111,7 @@ export function AdMarketingReports({ eventId, eventTitle, language, report, onCa
 
   async function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (saving) return;
+    if (saving || removing) return;
     setFeedback(undefined);
     setFallbackLink('');
     setSaving(true);
@@ -135,6 +139,41 @@ export function AdMarketingReports({ eventId, eventTitle, language, report, onCa
       setFeedback({ text, error: true });
     } finally {
       setSaving(false);
+    }
+  }
+
+  async function removeLink(link: AdTrackingLink, label: string) {
+    if (saving || removing) return;
+    const manual = 'campaignId' in link;
+    const message = manual
+      ? (isAr ? `حذف حملة «${label}»؟ الرابط المختصر والطويل هيتوقفوا، والأرقام السابقة هتفضل في الإجماليات.`
+        : `Delete “${label}”? Both campaign links will stop working. Previous counts will stay in the totals.`)
+      : (isAr ? `إيقاف «${label}» لهذا الإعلان؟ كل روابط المشاركة بالطريقة دي هتتوقف، والأرقام السابقة هتفضل في التقرير.`
+        : `Disable “${label}” for this ad? All links using this sharing method will stop working. Previous counts will stay in the report.`);
+    if (!window.confirm(message)) return;
+
+    const showFeedback = manual ? setFeedback : setShareFeedback;
+    showFeedback(undefined);
+    if (manual) setFallbackLink('');
+    setRemoving(manual ? link.campaignId : link.share);
+    try {
+      await removeAdTrackingLink(eventId, link);
+      if (manual) setFilters(emptyFilters);
+      onRemoveLink(link);
+      showFeedback({ text: manual
+        ? (isAr ? 'تم حذف الحملة وإيقاف روابطها.' : 'Campaign deleted and its links disabled.')
+        : (isAr ? 'تم إيقاف روابط المشاركة.' : 'Sharing links disabled.') });
+    } catch (error) {
+      let text = isAr ? 'تعذّر إيقاف الرابط. جرّب مرة أخرى.' : 'Could not disable the link. Try again.';
+      if (error instanceof AdReportLoadError) {
+        if (error.code === 'CAMPAIGN_WRITES_DISABLED') text = isAr
+          ? 'حذف الروابط متاح في بيئة التشغيل.' : 'Deleting links is available in production.';
+        if (error.status === 401 || error.status === 403) text = isAr
+          ? 'جلسة الإدارة انتهت. افتح التقرير مرة تانية.' : 'Your admin session expired. Reopen the report.';
+      }
+      showFeedback({ text, error: true });
+    } finally {
+      setRemoving(undefined);
     }
   }
 
@@ -182,7 +221,7 @@ export function AdMarketingReports({ eventId, eventTitle, language, report, onCa
               </div>
             </label>
             <div className="sm:col-span-2">
-              <button type="submit" className={button} disabled={saving}>
+            <button type="submit" className={button} disabled={saving || Boolean(removing)}>
                 {saving ? (isAr ? 'جارٍ إنشاء الرابط…' : 'Creating link…') : (isAr ? 'إنشاء الرابط' : 'Create link')}
               </button>
             </div>
@@ -203,19 +242,24 @@ export function AdMarketingReports({ eventId, eventTitle, language, report, onCa
                   <tr className={compactRow} key={item.id}>
                     {campaignFields(item).map((value, index) => <ReportCell label={campaignColumns[index]} key={index}>{value}</ReportCell>)}
                     <ReportCell label={isAr ? 'تاريخ الإنشاء' : 'Created'}>{date.format(item.createdAt)}</ReportCell>
-                    <td className={cell}>
+                    <td className={cell}><div className="flex flex-wrap gap-2">
                       <button
                         type="button"
                         className={feedback?.copiedId === item.id
                           ? 'min-h-10 rounded-lg border border-green-700 bg-green-700 px-3 text-sm font-bold text-white hover:bg-green-800 dark:border-green-600 dark:bg-green-700 dark:hover:bg-green-800'
                           : button}
                         onClick={() => void copyCampaign(item)}
+                        disabled={removing === item.id}
                       >
                         {feedback?.copiedId === item.id
                           ? (isAr ? '✓ تم النسخ' : '✓ Copied')
                           : (isAr ? 'نسخ الرابط' : 'Copy link')}
                       </button>
-                    </td>
+                      <button type="button" className={deleteButton} disabled={saving || Boolean(removing)}
+                        onClick={() => void removeLink({ campaignId: item.id }, item.name || item.sourceName)}>
+                        {removing === item.id ? (isAr ? 'جارٍ الحذف…' : 'Deleting…') : (isAr ? 'حذف' : 'Delete')}
+                      </button>
+                    </div></td>
                   </tr>
                 ))}
               </tbody>
@@ -267,14 +311,23 @@ export function AdMarketingReports({ eventId, eventTitle, language, report, onCa
         <p className="text-sm text-neutral-600 dark:text-neutral-300">{isAr
           ? 'الصفوف بتوضح طريقة تجهيز رابط المشاركة على CityEve. المشاهدات بتتحسب لما حد يفتح الرابط ويظهر الإعلان.'
           : 'Rows show how the share link was prepared on CityEve. Views count when someone opens a link and sees the ad.'}</p>
+        {shareFeedback && <p role={shareFeedback.error ? 'alert' : 'status'} className={`text-sm ${shareFeedback.error ? 'text-red-700 dark:text-red-300' : 'text-green-700 dark:text-green-300'}`}>{shareFeedback.text}</p>}
         <div className="overflow-x-auto">
           <table className="block w-full text-sm md:table md:min-w-[30rem]" aria-labelledby="ad-natural-reach">
-            <thead className="hidden md:table-header-group"><tr>{[isAr ? 'طريقة المشاركة' : 'Sharing method', ...actions].map(label => <th className={cell} scope="col" key={label}>{label}</th>)}</tr></thead>
+            <thead className="hidden md:table-header-group"><tr>{[isAr ? 'طريقة المشاركة' : 'Sharing method', ...actions, isAr ? 'الروابط' : 'Links'].map(label => <th className={cell} scope="col" key={label}>{label}</th>)}</tr></thead>
             <tbody className="block md:table-row-group">
               {shareSources.map(source => (
                 <tr className={compactRow} key={source}>
                   <th className={`${cell} col-span-2`} scope="row">{shareLabels[source][labelIndex]}</th>
                   {adReportActions.map((action, index) => <ReportCell label={actions[index]} key={action}>{number.format(report.shareCounts[source]?.[action] ?? 0)}</ReportCell>)}
+                  <td className={cell}>
+                    {report.disabledShares?.includes(source)
+                      ? <span className="text-sm text-neutral-600 dark:text-neutral-300">{isAr ? 'متوقفة' : 'Disabled'}</span>
+                      : <button type="button" className={deleteButton} disabled={saving || Boolean(removing)}
+                        onClick={() => void removeLink({ share: source }, shareLabels[source][labelIndex])}>
+                        {removing === source ? (isAr ? 'جارٍ الإيقاف…' : 'Disabling…') : (isAr ? 'إيقاف الروابط' : 'Disable links')}
+                      </button>}
+                  </td>
                 </tr>
               ))}
             </tbody>

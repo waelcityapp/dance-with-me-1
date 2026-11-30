@@ -6,7 +6,9 @@ const CACHE_NAME = `dwm-luxury-cache-${CACHE_VERSION}`;
 // these responses can make an installed PWA reuse an expired sign-in state.
 const shouldBypassCache = (requestUrl) => {
   const url = new URL(requestUrl);
-  return url.pathname.startsWith('/__/auth/') || url.pathname === '/__/firebase/init.json';
+  const trackedAd = url.pathname.startsWith('/r/') || url.searchParams.has('ce_campaign') ||
+    url.searchParams.get('utm_medium') === 'share';
+  return trackedAd || url.pathname.startsWith('/__/auth/') || url.pathname === '/__/firebase/init.json';
 };
 
 // Core assets to cache one by one defensively
@@ -66,7 +68,7 @@ self.addEventListener('fetch', (event) => {
   // Skip cross-origin or extension requests
   if (!event.request.url.startsWith(self.location.origin)) return;
 
-  // Never intercept or cache Firebase/Google authentication helpers.
+  // Authentication helpers and tracked links must go to the network.
   if (shouldBypassCache(event.request.url)) return;
 
   event.respondWith(
