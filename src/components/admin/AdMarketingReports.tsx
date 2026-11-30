@@ -76,6 +76,7 @@ export function AdMarketingReports({ eventId, eventTitle, language, report, onCa
   const date = new Intl.DateTimeFormat(isAr ? 'ar-EG' : 'en-GB', { dateStyle: 'medium', timeZone: 'Africa/Cairo' });
   const actions = isAr ? ['المشاهدات', 'ضغطات WhatsApp', 'ضغطات الاتصال', 'ضغطات الحجز'] :
     ['Views', 'WhatsApp clicks', 'Call clicks', 'Booking clicks'];
+  const campaignActions = [isAr ? 'مرات فتح الرابط' : 'Link opens', ...actions.slice(1)];
   const campaignColumns = isAr ? ['المنصة', 'المصدر', 'نوع التسويق', 'الحملة'] :
     ['Platform', 'Source', 'Marketing type', 'Campaign'];
   const mediumLabel = (value: string) => value === 'paid' ? (isAr ? 'ممول' : 'Paid') : (isAr ? 'مجاني' : 'Organic');
@@ -285,14 +286,14 @@ export function AdMarketingReports({ eventId, eventTitle, language, report, onCa
           ))}
         </div>
         <p className="text-sm text-neutral-600 dark:text-neutral-300">{isAr
-          ? 'معدل الضغطات يساوي مجموع ضغطات التواصل والاتصال والحجز مقسومًا على المشاهدات. ممكن يتجاوز ١٠٠٪، والمشاهدات مش عدد زوار فريدين وضغطات الحجز مش حجوزات مؤكدة.'
-          : 'Click rate is total contact, call and booking clicks divided by views. It may exceed 100%. Views are not unique visitors, and booking clicks are not confirmed bookings.'}</p>
+          ? 'معدل الضغطات يساوي مجموع ضغطات التواصل والاتصال والحجز مقسومًا على مرات فتح الرابط. ممكن يتجاوز ١٠٠٪. الأرقام الأقدم كانت بتتحسب عند ظهور الإعلان. ضغطات الحجز مش حجوزات مؤكدة.'
+          : 'Click rate is total contact, call and booking clicks divided by link opens. It may exceed 100%. Older counts were recorded when the ad appeared. Booking clicks are not confirmed bookings.'}</p>
         {matchingCampaigns.length === 0 ? (
           <p className="text-sm">{isAr ? 'مفيش حملات مطابقة.' : 'No matching campaigns.'}</p>
         ) : (
           <div className="overflow-x-auto">
             <table className="block w-full text-sm md:table md:min-w-[48rem]" aria-labelledby="ad-marketing-campaigns">
-              <thead className="hidden md:table-header-group"><tr>{[...campaignColumns, ...actions, isAr ? 'معدل الضغطات' : 'Click rate'].map(label => <th className={cell} scope="col" key={label}>{label}</th>)}</tr></thead>
+              <thead className="hidden md:table-header-group"><tr>{[...campaignColumns, ...campaignActions, isAr ? 'معدل الضغطات' : 'Click rate'].map(label => <th className={cell} scope="col" key={label}>{label}</th>)}</tr></thead>
               <tbody className="block md:table-row-group">
                 {matchingCampaigns.map(item => {
                   const counts = report.campaignCounts[item.id] ?? {};
@@ -300,7 +301,7 @@ export function AdMarketingReports({ eventId, eventTitle, language, report, onCa
                   return (
                     <tr className={compactRow} key={item.id}>
                       {campaignFields(item).map((value, index) => <ReportCell label={campaignColumns[index]} key={index}>{value}</ReportCell>)}
-                      {adReportActions.map((action, index) => <ReportCell label={actions[index]} key={action}>{number.format(counts[action] ?? 0)}</ReportCell>)}
+                      {adReportActions.map((action, index) => <ReportCell label={campaignActions[index]} key={action}>{number.format(counts[action] ?? 0)}</ReportCell>)}
                       <ReportCell label={isAr ? 'معدل الضغطات' : 'Click rate'}>{counts.visit ? rate.format(clicks / counts.visit) : '—'}</ReportCell>
                     </tr>
                   );
