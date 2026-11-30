@@ -3,6 +3,8 @@ import path from 'node:path';
 import { canOpenTrackedLink, sendUnavailableLink, trackedLinkAttribution } from '../adTrackingLinks.js';
 import { SITE_URL, LOGO, CATEGORIES, escapeHtml as esc, jsonLd, text, hasEnglish, readPublicEvent, listCurrentPublicEvents, isEndedEvent, eventDetails } from '../publicSeo.js';
 
+import { readBranding } from './branding.js';
+
 let template;
 function appTemplate() {
   // Vercel explicitly bundles the built HTML, including Vite's hashed asset URLs.
@@ -140,8 +142,9 @@ export default async function handler(req,res,getDb) {
     const body = category ? categoryDirectory(category,lang,category[en?3:2],description,events) : `<main class="seo-page"><nav><a href="/${languageQuery(lang)}">CityEve</a><a hreflang="${en?'ar':'en'}" href="${en?'/':'/?lang=en'}">${en?'العربية':'English'}</a></nav><h1>${esc(title)}</h1><p>${esc(description)}</p>${directoryNav(lang)}<section class="seo-grid">${events.length?events.map(e=>eventCard(e,lang)).join(''):`<p>${en?'No published listings are available in this language yet.':'لا توجد إعلانات منشورة في هذا القسم حاليًا.'}</p>`}</section></main>`;
     const structured = [{'@context':'https://schema.org','@type':category?'CollectionPage':'WebSite',name:title,description,url,inLanguage:lang},
       {'@context':'https://schema.org','@type':'ItemList',itemListElement:events.map((e,i)=>({'@type':'ListItem',position:i+1,url:eventDetails(e,lang).url,name:eventDetails(e,lang).name}))}];
-    if (!category) structured.push({'@context':'https://schema.org','@type':'Organization',name:'CityEve',url:SITE_URL,logo:LOGO});
-    return send(res,200,renderDocument({lang,title,description,url,body,structured,app:!category,fallbackVisible:category ? true : isCrawler,extraStyles:category?directoryStyles:''}));
+    const { icon: brandingIcon } = await readBranding(getDb);
+    if (!category) structured.push({'@context':'https://schema.org','@type':'Organization',name:'CityEve',url:SITE_URL,logo:brandingIcon});
+    return send(res,200,renderDocument({lang,title,description,url,image:brandingIcon,body,structured,app:!category,fallbackVisible:category ? true : isCrawler,extraStyles:category?directoryStyles:''}));
   } catch (error) {
     console.error('SEO page unavailable:',error.message);
     res.setHeader('Retry-After','60');

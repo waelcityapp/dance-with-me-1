@@ -32,6 +32,10 @@
       "dest": "/register.html"
     },
     {
+      "src": "^/manifest\\.json$",
+      "dest": "/api/index?path=branding-manifest"
+    },
+    {
       "src": "^/sitemap.xml$",
       "dest": "/api/index?path=sitemap"
     },

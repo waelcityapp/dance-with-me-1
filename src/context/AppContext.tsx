@@ -21,7 +21,6 @@ import {
   isValidMediaUrl,
   cleanUpImagelessAndDuplicateAds,
   logoutWithFirebase,
-  checkAndSeedAppAssets,
   updateAppAssets,
   subscribeToAppAssets,
   checkAndSeedPricingConfig,
@@ -463,6 +462,22 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     };
   });
 
+  useEffect(() => {
+    const icon = appAssets?.app_icon_url;
+    if (!icon || typeof icon !== 'string') return;
+    let url: URL;
+    try { url = new URL(icon); } catch { return; }
+    if (url.protocol !== 'https:') return;
+    for (const link of document.querySelectorAll<HTMLLinkElement>('link[rel="icon"], link[rel="shortcut icon"], link[rel="apple-touch-icon"]')) {
+      const size = link.rel === 'apple-touch-icon' ? 180 : 32;
+      const sized = new URL(url.href);
+      if (sized.hostname === 'res.cloudinary.com' && sized.pathname.includes('/image/upload/')) {
+        sized.pathname = sized.pathname.replace('/image/upload/', '/image/upload/c_pad,b_transparent,w_' + size + ',h_' + size + ',f_png/');
+      }
+      link.href = sized.href;
+    }
+  }, [appAssets?.app_icon_url]);
+
   const [pricingConfig, setPricingConfig] = useState<PricingConfig>(DEFAULT_PRICING_CONFIG);
 
   const updateBrandingAssets = async (newAssets: any): Promise<boolean> => {
@@ -569,9 +584,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     // 1. Check and seed initial data if Firestore database is empty
     checkAndSeedEvents([]);
-    checkAndSeedAppAssets().then((seeded) => {
-      if (seeded) setAppAssets(seeded);
-    });
+    // Branding is read from the live snapshot only; never reset saved assets at startup.
     
 
     let isInitialLoad = true;

@@ -12,6 +12,7 @@ import marketerTest from './_lib/handlers/marketer-test.js';
 import marketingRedirect from './_lib/handlers/marketing-redirect.js';
 import marketingQuote from './_lib/handlers/marketing-quote.js';
 import ogEvent from './_lib/handlers/og-event.js';
+import { brandingIcon, brandingManifest } from './_lib/handlers/branding.js';
 import sitemap from './_lib/handlers/sitemap.js';
 import translate from './_lib/handlers/translate.js';
 import validateMarketerCode from './_lib/handlers/validate-marketer-code.js';
@@ -31,6 +32,8 @@ const handlers = new Map([
   ['/marketing-redirect', marketingRedirect],
   ['/marketing-quote', marketingQuote],
   ['/og-event', ogEvent],
+  ['/branding-icon', brandingIcon],
+  ['/branding-manifest', brandingManifest],
   ['/sitemap', sitemap],
   ['/translate', translate],
   ['/validate-marketer-code', validateMarketerCode],
