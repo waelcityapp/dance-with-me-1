@@ -183,6 +183,7 @@ export const AdminPanel: React.FC = () => {
   // Branding & Assets States
   const [formAppNameAr, setFormAppNameAr] = useState('');
   const [formAppNameEn, setFormAppNameEn] = useState('');
+  const [formHeaderIconUrl, setFormHeaderIconUrl] = useState('');
   const [formAppIconUrl, setFormAppIconUrl] = useState('');
   const [formAppLogoUrl, setFormAppLogoUrl] = useState('');
   const [formHeroBannerUrl, setFormHeroBannerUrl] = useState('');
@@ -199,13 +200,14 @@ export const AdminPanel: React.FC = () => {
   const [formPromoBadgeEn, setFormPromoBadgeEn] = useState('');
   const [savingBranding, setSavingBranding] = useState(false);
   const brandingDirty = React.useRef(new Set<string>());
+  const [isUploadingHeaderIcon, setIsUploadingHeaderIcon] = useState(false);
   const [isUploadingIcon, setIsUploadingIcon] = useState(false);
   const [isUploadingLogo, setIsUploadingLogo] = useState(false);
   const [isUploadingHeroBanner, setIsUploadingHeroBanner] = useState(false);
   const [isUploadingHeroBannerEn, setIsUploadingHeroBannerEn] = useState(false);
   const [isUploadingHeroBannerMobile, setIsUploadingHeroBannerMobile] = useState(false);
   const [isUploadingHeroBannerMobileEn, setIsUploadingHeroBannerMobileEn] = useState(false);
-  const brandingUploading = isUploadingIcon || isUploadingLogo || isUploadingHeroBanner || isUploadingHeroBannerEn || isUploadingHeroBannerMobile || isUploadingHeroBannerMobileEn;
+  const brandingUploading = isUploadingHeaderIcon || isUploadingIcon || isUploadingLogo || isUploadingHeroBanner || isUploadingHeroBannerEn || isUploadingHeroBannerMobile || isUploadingHeroBannerMobileEn;
   const [localPricingConfig, setLocalPricingConfig] = useState(pricingConfig);
   const [savingPricing, setSavingPricing] = useState(false);
   useEffect(() => { setLocalPricingConfig(pricingConfig); }, [pricingConfig]);
@@ -385,6 +387,7 @@ export const AdminPanel: React.FC = () => {
     if (appAssets) {
       if (!brandingDirty.current.has('appNameAr')) setFormAppNameAr(appAssets.appNameAr || '');
       if (!brandingDirty.current.has('appNameEn')) setFormAppNameEn(appAssets.appNameEn || '');
+      if (!brandingDirty.current.has('app_header_icon_url')) setFormHeaderIconUrl(appAssets.app_header_icon_url || appAssets.app_icon_url || 'https://res.cloudinary.com/dynasmcaj/image/upload/fbyjfjq8equle5pl7kwz.png');
       if (!brandingDirty.current.has('app_icon_url')) setFormAppIconUrl(appAssets.app_icon_url || '');
       if (!brandingDirty.current.has('app_logo_url')) setFormAppLogoUrl(appAssets.app_logo_url || '');
       if (!brandingDirty.current.has('app_hero_banner_url')) setFormHeroBannerUrl(appAssets.app_hero_banner_url || '');
@@ -855,7 +858,7 @@ export const AdminPanel: React.FC = () => {
     }
   };
 
-  const handleUploadBrandingImage = async (e: React.ChangeEvent<HTMLInputElement>, type: 'icon' | 'logo' | 'banner' | 'banner_en' | 'banner_mobile' | 'banner_mobile_en') => {
+  const handleUploadBrandingImage = async (e: React.ChangeEvent<HTMLInputElement>, type: 'header_icon' | 'icon' | 'logo' | 'banner' | 'banner_en' | 'banner_mobile' | 'banner_mobile_en') => {
     const file = e.target.files?.[0];
     if (!file) return;
 
@@ -864,7 +867,9 @@ export const AdminPanel: React.FC = () => {
       return;
     }
 
-    if (type === 'icon') {
+    if (type === 'header_icon') {
+      setIsUploadingHeaderIcon(true);
+    } else if (type === 'icon') {
       setIsUploadingIcon(true);
     } else if (type === 'banner') {
       setIsUploadingHeroBanner(true);
@@ -883,11 +888,11 @@ export const AdminPanel: React.FC = () => {
       const url = await uploadToCloudinary(compressedFile);
 
       if (url) {
-        if (type === 'icon') {
-          // Delete old icon if it's on Cloudinary
-          if (formAppIconUrl && formAppIconUrl.includes('cloudinary.com') && formAppIconUrl !== appAssets?.app_icon_url) {
-             deleteFromCloudinary(formAppIconUrl, 'image').catch(console.error);
-          }
+        if (type === 'header_icon') {
+          brandingDirty.current.add('app_header_icon_url');
+          setFormHeaderIconUrl(url);
+        } else if (type === 'icon') {
+          // Branding images can be shared by other fields; never delete them on upload.
           brandingDirty.current.add('app_icon_url');
           setFormAppIconUrl(url);
         } else if (type === 'banner') {
@@ -915,10 +920,7 @@ export const AdminPanel: React.FC = () => {
           brandingDirty.current.add('app_hero_banner_mobile_url_en');
           setFormHeroBannerMobileUrlEn(url);
         } else {
-          // Delete old logo if it's on Cloudinary
-          if (formAppLogoUrl && formAppLogoUrl.includes('cloudinary.com') && formAppLogoUrl !== appAssets?.app_logo_url) {
-             deleteFromCloudinary(formAppLogoUrl, 'image').catch(console.error);
-          }
+          // Keep existing logo files, since they may also be used by other branding fields.
           brandingDirty.current.add('app_logo_url');
           setFormAppLogoUrl(url);
         }
@@ -929,6 +931,7 @@ export const AdminPanel: React.FC = () => {
       console.error('Error uploading branding image:', err);
       alert(lang === 'ar' ? 'حدث خطأ أثناء رفع الصورة.' : 'An error occurred during upload.');
     } finally {
+      setIsUploadingHeaderIcon(false);
       setIsUploadingIcon(false);
       setIsUploadingLogo(false);
       setIsUploadingHeroBanner(false);
@@ -945,6 +948,7 @@ export const AdminPanel: React.FC = () => {
     const updated = {
       appNameAr: formAppNameAr.trim(),
       appNameEn: formAppNameEn.trim(),
+      app_header_icon_url: formHeaderIconUrl.trim(),
       app_icon_url: formAppIconUrl.trim(),
       app_logo_url: formAppLogoUrl.trim(),
       app_hero_banner_url: formHeroBannerUrl.trim(),
@@ -966,7 +970,7 @@ export const AdminPanel: React.FC = () => {
       return;
     }
     for (const [key, value] of Object.entries(changes)) {
-      const isRequired = ['appNameAr', 'appNameEn', 'app_icon_url', 'app_logo_url', 'whatsappSupport'].includes(key);
+      const isRequired = ['appNameAr', 'appNameEn', 'app_header_icon_url', 'app_icon_url', 'app_logo_url', 'whatsappSupport'].includes(key);
       let valid = !isRequired || Boolean(value);
       if (value && (key.endsWith('_url') || key.includes('_url_') || key === 'instagramUrl')) {
         try { valid = valid && new URL(value).protocol === 'https:'; } catch { valid = false; }
@@ -5477,10 +5481,53 @@ export const AdminPanel: React.FC = () => {
                   />
                 </div>
 
+                {/* Header Icon URL */}
+                <div className="space-y-2 col-span-1 md:col-span-2">
+                  <label className="text-xs font-bold text-neutral-300 block">
+                    {lang === 'ar' ? 'أيقونة الهيدر والمتصفح (Header Icon):' : 'Header & Browser Icon:'}
+                  </label>
+                  <div className="flex gap-4 items-center">
+                    <input
+                      type="url"
+                      value={formHeaderIconUrl}
+                      onChange={(e) => { brandingDirty.current.add('app_header_icon_url'); setFormHeaderIconUrl(e.target.value); }}
+                      required
+                      className="flex-1 px-4 py-3 rounded-xl bg-neutral-950 text-white border border-neutral-800 focus:border-pink-500 focus:ring-1 focus:ring-pink-500 text-xs font-mono transition-all outline-none"
+                      placeholder="https://.../icon.svg"
+                      dir="ltr"
+                    />
+                    <label className="flex items-center justify-center px-4 h-[42px] rounded-xl bg-neutral-800 hover:bg-neutral-700 text-white transition-all cursor-pointer border border-neutral-700 shrink-0">
+                      {isUploadingHeaderIcon ? (
+                        <div className="h-4 w-4 rounded-full border-2 border-white/20 border-t-white animate-spin" />
+                      ) : (
+                        <span className="text-xs font-bold">{lang === 'ar' ? 'رفع' : 'Upload'}</span>
+                      )}
+                      <input
+                        type="file"
+                        className="hidden"
+                        accept="image/*"
+                        onChange={(e) => handleUploadBrandingImage(e, 'header_icon')}
+                        disabled={isUploadingHeaderIcon}
+                      />
+                    </label>
+                    <div className="h-12 w-12 rounded-2xl overflow-hidden bg-neutral-950 border border-neutral-800 flex items-center justify-center p-1 shrink-0">
+                      <img
+                        src={formHeaderIconUrl || "https://res.cloudinary.com/dynasmcaj/image/upload/fbyjfjq8equle5pl7kwz.png"}
+                        alt="Header Icon Preview"
+                        className="h-full w-full object-cover rounded-xl"
+                        onError={(e) => { (e.target as HTMLImageElement).src = 'https://res.cloudinary.com/dynasmcaj/image/upload/fbyjfjq8equle5pl7kwz.png'; }}
+                      />
+                    </div>
+                  </div>
+                  <p className="text-[10px] text-neutral-500">
+                    {lang === 'ar' ? '💡 تظهر بجوار اسم الموقع وفي تبويب المتصفح. يُفضل رمز بسيط بدون كتابة.' : '💡 Appears in the header and browser tab. Prefer a simple symbol without text.'}
+                  </p>
+                </div>
+
                 {/* App Icon URL */}
                 <div className="space-y-2 col-span-1 md:col-span-2">
                   <label className="text-xs font-bold text-neutral-300 block">
-                    {lang === 'ar' ? 'رابط أيقونة التطبيق (App Icon URL):' : 'App Icon Image URL:'}
+                    {lang === 'ar' ? 'أيقونة تثبيت التطبيق على الموبايل (PWA):' : 'Mobile App Install Icon (PWA):'}
                   </label>
                   <div className="flex gap-4 items-center">
                     <input
@@ -5516,7 +5563,7 @@ export const AdminPanel: React.FC = () => {
                     </div>
                   </div>
                   <p className="text-[10px] text-neutral-500">
-                    {lang === 'ar' ? '💡 الأيقونة المربعة المستخدمة في واجهة التطبيق، الهيدر وبانر التثبيت PWA.' : '💡 Square icon used in app navbar header, install prompts and banners.'}
+                    {lang === 'ar' ? '💡 تظهر عند تثبيت التطبيق على Android وApple وفي نافذة التثبيت. لا تغيّر أيقونة الهيدر.' : '💡 Used for Android and Apple installation and the install prompt. Does not change the header icon.'}
                   </p>
                 </div>
 

@@ -109,7 +109,7 @@ export const Header: React.FC<HeaderProps> = ({
             className="flex h-10 w-10 sm:h-11 sm:w-11 items-center justify-center rounded-2xl overflow-hidden border border-[#d4af67] shadow-sm bg-[#fffaf0] shrink-0"
           >
             <img 
-              src={appAssets?.app_icon_url || "https://res.cloudinary.com/dynasmcaj/image/upload/fbyjfjq8equle5pl7kwz.png"} 
+              src={appAssets?.app_header_icon_url || appAssets?.app_icon_url || "https://res.cloudinary.com/dynasmcaj/image/upload/fbyjfjq8equle5pl7kwz.png"} 
               alt="CityEve Logo" 
               className="h-full w-full object-cover"
             />
