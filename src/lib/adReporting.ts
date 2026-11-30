@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react';
 import { classifyAdSource, linkAttribution } from '../../shared/adReporting.js';
 import { createAdReportSession } from '../../shared/adReportSession.js';
-import { requestedEventId } from '../utils/seoUrl';
+import { isCampaignLanding, requestedEventId } from '../utils/seoUrl';
 import { auth } from './firebase';
 
 type Action = 'visit' | 'whatsapp' | 'phone' | 'booking';
@@ -48,11 +48,30 @@ export function recordAdReportAction(eventId: string, action: Action) {
   void recordInSession(eventId, action, fallback, tracking ?? explicitSource);
 }
 
+export function useCampaignLinkOpen(enabled: boolean) {
+  useEffect(() => {
+    const location = window.location;
+    if (!enabled || !isCampaignLanding(location)) return;
+    const eventId = requestedEventId(location);
+    if (!eventId) return;
+
+    const recordWhenVisible = () => {
+      if (document.visibilityState !== 'visible') return;
+      document.removeEventListener('visibilitychange', recordWhenVisible);
+      recordAdReportAction(eventId, 'visit');
+    };
+    document.addEventListener('visibilitychange', recordWhenVisible);
+    recordWhenVisible();
+    return () => document.removeEventListener('visibilitychange', recordWhenVisible);
+  }, [enabled]);
+}
+
 export function useAdReportVisit(eventId: string, enabled: boolean) {
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const card = ref.current;
-    if (!enabled || !card || typeof IntersectionObserver === 'undefined') return;
+    if (!enabled || !card || isCampaignLanding(window.location, eventId)
+      || typeof IntersectionObserver === 'undefined') return;
     function visitIfVisible(isVisible: boolean) {
       if (!isVisible || document.visibilityState !== 'visible') return;
       recordAdReportAction(eventId, 'visit');

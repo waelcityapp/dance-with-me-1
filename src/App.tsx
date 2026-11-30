@@ -3,6 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 import { requestedEventId } from './utils/seoUrl';
+import { useCampaignLinkOpen } from './lib/adReporting';
 import React, { useState, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { AppProvider, useApp } from './context/AppContext';
@@ -69,6 +70,7 @@ const AppContent: React.FC = () => {
     isAdminUnlocked,
     setIsAdminLockModalOpen
   } = useApp();
+  useCampaignLinkOpen(!user?.isAdmin);
 
   const [adminWorkspace, setAdminWorkspace] = useState<'main' | 'marketers'>('main');
   const [marketersGridTarget, setMarketersGridTarget] = useState<HTMLElement | null>(null);
