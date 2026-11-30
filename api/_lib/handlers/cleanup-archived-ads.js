@@ -6,10 +6,12 @@ import {
   doc,
   updateDoc,
   deleteDoc,
+  writeBatch,
   query,
   where
 } from 'firebase/firestore';
 import { v2 as cloudinary } from 'cloudinary';
+import { deleteArchivedAdReport } from '../adTrackingLinks.js';
 
 const firebaseConfig = {
   projectId: 'dance-with-me-35e98',
@@ -143,7 +145,17 @@ const purgeArchivedSubmission = async (sub, now) => {
       await deleteDoc(booking.ref);
     }
 
-    await deleteDoc(doc(db, 'events', eventId));
+    const event = doc(db, 'events', eventId);
+    if (sub.eventData?.id) {
+      await deleteDoc(event);
+    } else {
+      // Preserve the resolved ID if the report cleanup must be retried later.
+      const removal = writeBatch(db);
+      removal.update(doc(db, 'ad_submissions', sub.id), 'eventData.id', eventId);
+      removal.delete(event);
+      await removal.commit();
+    }
+    await deleteArchivedAdReport(eventId);
   }
 
   await deleteDoc(doc(db, 'ad_submissions', sub.id));
@@ -157,6 +169,10 @@ export default async function handler(req, res) {
   const authorization = req.headers.authorization || '';
   if (!secret || authorization !== `Bearer ${secret}`) {
     return res.status(401).json({ success: false, error: 'Unauthorized' });
+  }
+
+  if (process.env.VERCEL_ENV !== 'production') {
+    return res.status(503).json({ success: false, error: 'ARCHIVE_WRITES_DISABLED' });
   }
 
   const snapshot = await getDocs(collection(db, 'ad_submissions'));
