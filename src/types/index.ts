@@ -116,6 +116,7 @@ export interface DanceEvent {
   contact: ContactInfo;
   likesCount: number;
   viewsCount?: number;
+  verifiedViewsCount?: number;
   showViewsCount?: boolean;
   isFeatured?: boolean;
   isWeeklyPromo?: boolean;

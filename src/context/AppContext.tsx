@@ -32,8 +32,7 @@ import {
   createBookingToFirestore,
   subscribeToBookings,
   subscribeToAdSubmissions,
-  deleteBookingFromFirestore,
-  incrementEventViewsInFirestore
+  deleteBookingFromFirestore
 } from '../lib/firebase';
 import { PricingConfig } from '../types';
 import { MODERN_FEATURED_EVENTS } from '../data/defaultEvents';
@@ -90,7 +89,6 @@ interface AppContextType {
   setSelectedViewsEvent: (ev: DanceEvent | null) => void;
   adReport: { event: DanceEvent; returnTab: TabType; scrollY: number } | null;
   openAdReport: (event: DanceEvent) => void;
-  recordEventView: (eventId: string) => void;
   notifications: NotificationItem[];
   setNotifications: React.Dispatch<React.SetStateAction<NotificationItem[]>>;
   activePushToast: NotificationItem | null;
@@ -415,17 +413,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setActiveTab('ad_reports');
     window.scrollTo(0, 0);
   };
-  const viewedEventsSessionRef = React.useRef<Set<string>>(new Set());
   const processedRefsSet = React.useRef<Set<string>>(new Set());
-
-  const recordEventView = (eventId: string) => {
-    if (!eventId) return;
-    if (viewedEventsSessionRef.current.has(eventId)) return;
-    viewedEventsSessionRef.current.add(eventId);
-
-    // Increment in Firestore in background without blocking
-    incrementEventViewsInFirestore(eventId).catch(() => {});
-  };
 
   // App Assets / Branding state loaded from localStorage immediately, then synced with Firestore
   const [appAssets, setAppAssets] = useState<any>(() => {
@@ -1367,8 +1355,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       ...newEv,
       id: eventId,
       eventRef: newEventRef,
-      likesCount: newEv.likesCount || 1,
-      viewsCount: newEv.viewsCount || 1,
+      likesCount: newEv.likesCount ?? 0,
+      viewsCount: newEv.viewsCount ?? 0,
       eventDate: safeEventDate,
       uploadDate: new Date().toISOString()
     } as DanceEvent;
@@ -1573,7 +1561,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setSelectedViewsEvent,
       adReport,
       openAdReport,
-      recordEventView,
       notifications,
       setNotifications,
       activePushToast,

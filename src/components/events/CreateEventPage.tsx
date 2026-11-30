@@ -1564,8 +1564,8 @@ export const CreateEventPage: React.FC<CreateEventPageProps> = ({ onComplete, on
                         whatsapp: whatsapp.trim() || '201011223344',
                         organizerName: organizerName.trim() || user?.name || 'الإدارة'
                       },
-                      likesCount: 15,
-                      viewsCount: 128,
+                      likesCount: 0,
+                      viewsCount: 0,
                       showViewsCount: showViewsCount,
                       isFeatured: false,
                       isWeeklyPromo: false,

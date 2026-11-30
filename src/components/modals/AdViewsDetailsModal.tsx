@@ -17,16 +17,15 @@ export const AdViewsDetailsModal: React.FC<AdViewsDetailsModalProps> = ({
   event,
   onShare
 }) => {
-  const { lang, user } = useApp();
+  const { lang, user, events } = useApp();
 
   if (!isOpen || !event || !user?.isAdmin) return null;
 
   const isAr = lang === 'ar';
-  const rawViews = event.viewsCount || 0;
-  // Calculate unique reach estimate (typically ~65-80% of total views or min of views)
-  const uniqueReach = rawViews > 0 ? Math.max(1, Math.round(rawViews * 0.72)) : 0;
-  const likesCount = event.likesCount || 0;
-  const engagementRate = rawViews > 0 ? (((likesCount + 2) / rawViews) * 100).toFixed(1) : '0.0';
+  const liveEvent = events.find(item => item.id === event.id) || event;
+  const rawViews = liveEvent.verifiedViewsCount || 0;
+  const legacyViews = liveEvent.viewsCount || 0;
+  const likesCount = liveEvent.likesCount || 0;
 
   const eventTitle = isAr ? event.titleAr : event.titleEn;
   const venueTitle = isAr ? event.location.nameAr : event.location.nameEn;
@@ -95,7 +94,7 @@ export const AdViewsDetailsModal: React.FC<AdViewsDetailsModalProps> = ({
               <div className="flex items-center justify-center gap-2 text-blue-400 mb-2">
                 <Eye className="w-5 h-5" />
                 <span className="text-xs font-black uppercase tracking-wider">
-                  {isAr ? 'إجمالي عدد المشاهدات' : 'Total Ad Views & Impressions'}
+                  {isAr ? 'المشاهدات وفق القياس الجديد' : 'Measured ad impressions'}
                 </span>
               </div>
 
@@ -108,8 +107,8 @@ export const AdViewsDetailsModal: React.FC<AdViewsDetailsModalProps> = ({
 
               <p className="text-xs text-neutral-400 max-w-xs mx-auto mt-2 leading-relaxed">
                 {isAr
-                  ? 'يتم احتساب كل ظهور وتصفح للإعلان تلقائياً وبشكل حي من الزوار والمشتركين'
-                  : 'Calculated in real-time from active community members and visitors'}
+                  ? 'يُحتسب ظهور 15% على الأقل من الإعلان لمدة ثانية متصلة في تبويب نشط، مرة واحدة لكل إعلان في جلسة التبويب. لا تُحتسب الإدارة.'
+                  : 'Counts at least 15% visible for one continuous second in an active tab, once per ad per tab session. Admins excluded.'}
               </p>
             </div>
 
@@ -118,28 +117,28 @@ export const AdViewsDetailsModal: React.FC<AdViewsDetailsModalProps> = ({
               {/* Unique Viewers */}
               <div className="rounded-2xl bg-neutral-900/60 border border-neutral-800 p-3.5 flex flex-col justify-between">
                 <div className="flex items-center justify-between text-neutral-400 mb-1.5">
-                  <span className="text-[11px] font-bold">{isAr ? 'الوصول الفريد' : 'Unique Reach'}</span>
+                  <span className="text-[11px] font-bold">{isAr ? 'المشاهدات القديمة' : 'Historical counter'}</span>
                   <Users className="w-4 h-4 text-indigo-400" />
                 </div>
                 <div className="text-xl sm:text-2xl font-black text-white font-mono">
-                  {uniqueReach.toLocaleString()}
+                  {legacyViews.toLocaleString()}
                 </div>
                 <span className="text-[10px] text-neutral-500 mt-1">
-                  {isAr ? 'مستخدمين مختلفين' : 'Unique users'}
+                  {isAr ? 'عداد سابق لا يثبت المشاهدة' : 'Legacy count, not verified impressions'}
                 </span>
               </div>
 
               {/* Engagement Rate */}
               <div className="rounded-2xl bg-neutral-900/60 border border-neutral-800 p-3.5 flex flex-col justify-between">
                 <div className="flex items-center justify-between text-neutral-400 mb-1.5">
-                  <span className="text-[11px] font-bold">{isAr ? 'التفاعل والاهتمام' : 'Engagement'}</span>
+                  <span className="text-[11px] font-bold">{isAr ? 'الإعجابات المسجلة' : 'Stored likes'}</span>
                   <Flame className="w-4 h-4 text-amber-400" />
                 </div>
                 <div className="text-xl sm:text-2xl font-black text-amber-400 font-mono">
-                  {engagementRate}%
+                  {likesCount.toLocaleString()}
                 </div>
                 <span className="text-[10px] text-neutral-500 mt-1">
-                  {isAr ? 'إعجاب واستفسار' : 'Likes & inquiries'}
+                  {isAr ? 'قد تشمل أرصدة قديمة' : 'May include historical starting values'}
                 </span>
               </div>
             </div>
@@ -177,8 +176,8 @@ export const AdViewsDetailsModal: React.FC<AdViewsDetailsModalProps> = ({
                   {isAr ? '💡 نصيحة لزيادة المشاهدات والتفاعل:' : '💡 Boost your ad reach:'}
                 </strong>
                 {isAr
-                  ? 'مشاركة رابط الإعلان على مجموعات الواتساب وفيسبوك يرفع عدد المشاهدات والحجوزات بنسبة تفوق 300%.'
-                  : 'Sharing the event link on WhatsApp groups and social media boosts views and bookings by over 300%.'}
+                  ? 'تابع مصادر الزيارات وضغطات التواصل والحجز من تقارير الإعلان. لا يتم قياس عدد الأشخاص الفريدين أو نسبة التفاعل هنا.'
+                  : 'Use ad reports for traffic sources and contact or booking clicks. Unique people and engagement rates are not measured here.'}
               </div>
             </div>
           </div>

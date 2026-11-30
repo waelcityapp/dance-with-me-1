@@ -217,7 +217,8 @@ export function createAdReportHandler({
     const { eventId, action, source, campaignId, share, days, campaign, requestId } = req.body ?? {};
     if (!validEventId(eventId)) return res.status(400).end();
 
-    const recordAction = adReportActions.includes(action);
+    const impression = action === 'impression';
+    const recordAction = impression || adReportActions.includes(action);
     const reject = (status, reason) => {
       if (recordAction) console.info('[ad-report] write skipped', { action, status, reason });
       return res.status(status).json({ error: reason });
@@ -251,7 +252,7 @@ export function createAdReportHandler({
         return result.campaign ? res.status(result.status).json(result.campaign) : res.status(result.status).end();
       }
 
-      if (!adReportActions.includes(action) || !genericSources.includes(source) ||
+      if (!recordAction || !genericSources.includes(source) ||
         (share !== undefined && (!shareSources.includes(share) || campaignId !== undefined))) {
         return res.status(400).end();
       }
@@ -283,7 +284,8 @@ export function createAdReportHandler({
           if (!isTrackingLinkActive(catalog, { campaignId, share })) return 410;
           if (!isActive((await transaction.get(event)).data(), now)) return 404;
           const reportSource = campaignId === undefined ? 'user_share' : campaignReportSource(catalog.campaigns[campaignId]);
-          transaction.set(daily, countUpdate(req.headers, action, reportSource, campaignId, share), { merge: true });
+          if (impression) transaction.update(event, { verifiedViewsCount: admin.firestore.FieldValue.increment(1) });
+          else transaction.set(daily, countUpdate(req.headers, action, reportSource, campaignId, share), { merge: true });
           return 204;
         });
         if (status === 410) return reject(410, 'TRACKING_LINK_INACTIVE');
@@ -292,7 +294,8 @@ export function createAdReportHandler({
       }
       const recorded = await db.runTransaction(async transaction => {
         if (!isActive((await transaction.get(event)).data(), now)) return false;
-        transaction.set(daily, countUpdate(req.headers, action, source), { merge: true });
+        if (impression) transaction.update(event, { verifiedViewsCount: admin.firestore.FieldValue.increment(1) });
+        else transaction.set(daily, countUpdate(req.headers, action, source), { merge: true });
         return true;
       });
       if (!recorded) return reject(404, 'EVENT_INACTIVE');

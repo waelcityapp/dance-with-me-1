@@ -745,7 +745,7 @@ export const AdminPanel: React.FC = () => {
           whatsapp: adminWhatsapp.trim(),
           organizerName: adminOrganizerName.trim()
         },
-        likesCount: 15,
+        likesCount: 0,
         isFeatured: !!adminIsFeatured,
         isWeeklyPromo: !!adminIsWeeklyPromo,
         position: adminPosition ? (Number(adminPosition) || 999999) : 999999,
@@ -1329,8 +1329,8 @@ export const AdminPanel: React.FC = () => {
           whatsapp: sub.phone || ''
         },
         eventRef: newEventRef,
-        likesCount: 15,
-        viewsCount: 1,
+        likesCount: 0,
+        viewsCount: 0,
         isFeatured: (sub.adType as string) === 'vip' || sub.eventData?.adType === 'vip',
         isWeeklyPromo: positionValue === 1,
         position: positionValue,
@@ -7187,7 +7187,7 @@ export const AdminPanel: React.FC = () => {
                               whatsapp: adminWhatsapp.trim() || '201011223344',
                               organizerName: adminOrganizerName.trim() || 'الإدارة'
                             },
-                            likesCount: 15,
+                            likesCount: 0,
                             isFeatured: adminIsFeatured,
                             isWeeklyPromo: adminIsWeeklyPromo,
                             position: Number(adminPosition) || 999999

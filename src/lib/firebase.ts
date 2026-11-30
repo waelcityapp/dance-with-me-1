@@ -265,8 +265,10 @@ export async function saveEventToFirestore(event: DanceEvent): Promise<boolean> 
     const eventId = rawId ? String(rawId).trim() : `ev-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`;
 
     const docRef = doc(db, COLLECTIONS.EVENTS, eventId);
+    // The server owns this counter. Never overwrite it from a stale UI snapshot.
+    const { verifiedViewsCount: _verifiedViewsCount, ...editableEvent } = event;
     const cleaned = sanitizeForFirestore({
-      ...event,
+      ...editableEvent,
       id: eventId
     });
     await setDoc(docRef, cleaned, { merge: true });

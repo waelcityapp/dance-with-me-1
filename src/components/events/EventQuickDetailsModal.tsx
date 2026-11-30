@@ -7,6 +7,7 @@ import {
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { recordAdReportAction } from '../../lib/adReporting';
+import { useVisibleAdImpression } from '../../lib/adImpressions';
 import { DanceEvent, getStyleLabel } from '../../types';
 import { formatDate } from '../../utils/dateUtils';
 import { getSafePlayableVideoUrl } from '../../lib/mediaUtils';
@@ -26,10 +27,12 @@ export const EventQuickDetailsModal: React.FC<EventQuickDetailsModalProps> = ({
   onOpenMap,
   onOpenShare,
 }) => {
-  const { lang, user, toggleLikeEvent, setSelectedBookingEvent, openGuestAlert, recordEventView } = useApp();
+  const { lang, user, toggleLikeEvent, setSelectedBookingEvent, openGuestAlert } = useApp();
   const [isMuted, setIsMuted] = useState(true);
   const [isPlaying, setIsPlaying] = useState(false);
   const [isFullscreenVideoOpen, setIsFullscreenVideoOpen] = useState(false);
+  const detailsRef = useRef<HTMLDivElement>(null);
+  useVisibleAdImpression(detailsRef, event?.id || '', !!event && !user?.isAdmin && !event.isPaused && !event.isEmpty);
   const videoRef = useRef<HTMLVideoElement>(null);
   const playbackCountedRef = useRef(false);
   const viewerKey = getVideoViewerKey(user?.id);
@@ -50,9 +53,6 @@ export const EventQuickDetailsModal: React.FC<EventQuickDetailsModalProps> = ({
   };
 
   useEffect(() => {
-    if (event && event.id) {
-      recordEventView(event.id);
-    }
     playbackCountedRef.current = false;
   }, [event, viewerKey]);
 
@@ -98,6 +98,7 @@ export const EventQuickDetailsModal: React.FC<EventQuickDetailsModalProps> = ({
     <AnimatePresence>
       <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/85 backdrop-blur-md overflow-y-auto">
         <motion.div
+          ref={detailsRef}
           initial={{ opacity: 0, scale: 0.95, y: 20 }}
           animate={{ opacity: 1, scale: 1, y: 0 }}
           exit={{ opacity: 0, scale: 0.95, y: 20 }}
