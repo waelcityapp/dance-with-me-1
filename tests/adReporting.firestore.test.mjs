@@ -6,6 +6,7 @@ import express from 'express';
 import { assertFails, assertSucceeds, initializeTestEnvironment } from '@firebase/rules-unit-testing';
 import { doc, getDoc, setDoc } from 'firebase/firestore';
 import { admin } from '../api/_lib/firebaseAdmin.js';
+import { deleteArchivedAdReport } from '../api/_lib/adTrackingLinks.js';
 import previewHandler, { createAdReportHandler } from '../api/_lib/handlers/ad-report.js';
 import { createMarketingRedirectHandler } from '../api/_lib/handlers/marketing-redirect.js';
 import eventPage from '../api/_lib/handlers/og-event.js';
@@ -397,4 +398,29 @@ test('disabling an automatic sharing method stops its links and counters for thi
   assert.equal((await request({ action: 'visit', source: 'unknown', share: 'copy' })).status, 204);
   assert.equal((await request({ action: 'visit', source: 'unknown', share: 'whatsapp', eventId: secondEvent })).status, 204);
   assert.equal((await request({ action: 'visit', source: 'google' })).status, 204);
+});
+
+
+test('permanent archive cleanup removes the report and all daily documents without touching other ads', async () => {
+  const archivedId = 'archived-report-fixture';
+  const event = db.doc(`events/${archivedId}`);
+  const report = db.doc(`ad_reports/${archivedId}`);
+  const activeReport = db.doc(`ad_reports/${eventId}`);
+  const campaignId = 'a9'.repeat(16);
+  const action = { eventId: archivedId, action: 'phone', source: 'unknown' };
+  await event.set({ eventDate: '2026-12-02', seoIndexable: true });
+  await report.set({ campaigns: { [campaignId]: { ...sample, createdAt: 1 } } });
+  await report.collection('days').doc('2026-11-28').set({ google_visit: 1 });
+  await report.collection('days').doc(day).set({ google_visit: 2 });
+  await assert.rejects(deleteArchivedAdReport(archivedId), /ARCHIVED_EVENT_STILL_EXISTS/);
+  await event.delete();
+  await deleteArchivedAdReport(archivedId);
+  await deleteArchivedAdReport(archivedId);
+  assert.equal((await report.get()).exists, false);
+  assert.equal((await report.collection('days').get()).empty, true);
+  assert.equal((await activeReport.get()).exists, true);
+  assert.equal((await openShortLink(campaignId)).status, 404);
+  assert.equal((await request({ ...action, campaignId })).status, 410);
+  assert.equal((await request(action)).status, 404);
+  assert.equal((await report.collection('days').get()).empty, true);
 });

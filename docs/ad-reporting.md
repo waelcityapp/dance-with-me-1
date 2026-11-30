@@ -41,6 +41,10 @@ CityEve records views and click attempts in its existing `POST /api/ad-report` e
 
 The table excludes existing authorization reads and possible transaction retries. Tracked recording checks link availability and updates the daily counters in the same transaction so it cannot write against an earlier catalog snapshot after deletion. Disabled-link lookups need a read to verify their status. The implementation adds no external service.
 
+## Permanent archive cleanup
+
+After the existing archive process deletes an event, it recursively deletes the event's ad report, including campaign settings and all daily documents. The archive submission remains available for retry until cleanup succeeds. General counters validate the event and write in one transaction so a pending request cannot recreate a report after event deletion. This path handles future purges of archived submissions and does not scan previously deleted events.
+
 ## Isolated verification
 
 ```sh

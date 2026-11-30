@@ -233,8 +233,12 @@ export function createAdReportHandler({
         if (status === 404) return reject(404, 'EVENT_INACTIVE');
         return res.status(204).end();
       }
-      if (!isActive((await event.get()).data(), now)) return reject(404, 'EVENT_INACTIVE');
-      await daily.set(countUpdate(req.headers, action, source), { merge: true });
+      const recorded = await db.runTransaction(async transaction => {
+        if (!isActive((await transaction.get(event)).data(), now)) return false;
+        transaction.set(daily, countUpdate(req.headers, action, source), { merge: true });
+        return true;
+      });
+      if (!recorded) return reject(404, 'EVENT_INACTIVE');
       return res.status(204).end();
     } catch (error) {
       const code = error.code ?? (/^FIREBASE_[A-Z_]+$/.test(error.message) ? error.message : 'UNKNOWN');
