@@ -22,13 +22,15 @@ export async function readBranding(getDb = getAdminDb) {
   if (!pending) pending = Promise.resolve().then(async () => {
     try {
       const snapshot = await getDb().collection('app_assets').doc('current_branding').get();
-      const icon = validBrandingUrl(snapshot.data()?.app_icon_url);
-      cached = { icon: icon || LOGO };
+      const assets = snapshot.data();
+      const icon = validBrandingUrl(assets?.app_icon_url) || LOGO;
+      const headerIcon = validBrandingUrl(assets?.app_header_icon_url) || icon;
+      cached = { icon, headerIcon };
       expires = Date.now() + 60_000;
       return cached;
     } catch (error) {
       console.warn('Branding read unavailable:', error.message);
-      return cached || { icon: LOGO };
+      return cached || { icon: LOGO, headerIcon: LOGO };
     }
   }).finally(() => { pending = undefined; });
   return pending;
@@ -36,9 +38,9 @@ export async function readBranding(getDb = getAdminDb) {
 export async function brandingIcon(req, res) {
   if (!['GET','HEAD'].includes(req.method)) return res.status(405).end();
   const size = [32, 180, 192, 512].includes(Number(req.query?.size)) ? Number(req.query.size) : 512;
-  const { icon } = await readBranding();
+  const { icon, headerIcon } = await readBranding();
   res.setHeader('Cache-Control', 'public, max-age=0, s-maxage=60, must-revalidate');
-  res.setHeader('Location', sizedIcon(icon, size));
+  res.setHeader('Location', sizedIcon(size === 32 ? headerIcon : icon, size));
   return res.status(302).end();
 }
 export async function brandingManifest(req, res) {

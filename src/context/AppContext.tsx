@@ -463,28 +463,34 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   });
 
   useEffect(() => {
-    const icon = appAssets?.app_icon_url;
-    if (!icon || typeof icon !== 'string') return;
-    let url: URL;
-    try { url = new URL(icon); } catch { return; }
-    if (url.protocol !== 'https:') return;
     for (const link of document.querySelectorAll<HTMLLinkElement>('link[rel="icon"], link[rel="shortcut icon"], link[rel="apple-touch-icon"]')) {
-      const size = link.rel === 'apple-touch-icon' ? 180 : 32;
-      const sized = new URL(url.href);
+      const isApple = link.rel === 'apple-touch-icon';
+      const icon = isApple ? appAssets?.app_icon_url : (appAssets?.app_header_icon_url || appAssets?.app_icon_url);
+      if (!icon || typeof icon !== 'string') continue;
+      let sized: URL;
+      try { sized = new URL(icon); } catch { continue; }
+      if (sized.protocol !== 'https:') continue;
+      const size = isApple ? 180 : 32;
       if (sized.hostname === 'res.cloudinary.com' && sized.pathname.includes('/image/upload/')) {
         sized.pathname = sized.pathname.replace('/image/upload/', '/image/upload/c_pad,b_transparent,w_' + size + ',h_' + size + ',f_png/');
       }
       link.href = sized.href;
     }
-  }, [appAssets?.app_icon_url]);
+  }, [appAssets?.app_icon_url, appAssets?.app_header_icon_url]);
 
   const [pricingConfig, setPricingConfig] = useState<PricingConfig>(DEFAULT_PRICING_CONFIG);
 
   const updateBrandingAssets = async (newAssets: any): Promise<boolean> => {
-    const success = await updateAppAssets(newAssets);
+    // Freeze the legacy header image before the first install-icon-only change.
+    // Existing documents remain compatible without a public database migration.
+    const changes = { ...newAssets };
+    if (changes.app_icon_url && !changes.app_header_icon_url && !appAssets?.app_header_icon_url) {
+      changes.app_header_icon_url = appAssets?.app_icon_url || 'https://res.cloudinary.com/dynasmcaj/image/upload/fbyjfjq8equle5pl7kwz.png';
+    }
+    const success = await updateAppAssets(changes);
     if (success) {
       setAppAssets((prev: any) => {
-        const updated = { ...prev, ...newAssets };
+        const updated = { ...prev, ...changes };
         try {
           localStorage.setItem('cityeve_app_assets', JSON.stringify(updated));
         } catch (e) {}
