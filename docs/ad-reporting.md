@@ -19,6 +19,13 @@ CityEve records views and click attempts in its existing `POST /api/ad-report` e
 - The public endpoint checks the event, validates campaign membership on the server, accepts a fixed set of actions and sharing sources, and skips known crawler and prefetch requests. Firestore rules deny direct browser access. This limits abuse and duplicate views within ordinary browser use. New browser requests carry a random ID for that HTTP request only. A bounded in-memory cache rejects reuse for up to 60 seconds on the same server instance before any Firestore operation. Older open tabs can continue sending the previous payload. Neither user identity nor device identifiers are retained, and the cache adds no database operations. The 60-link cap applies only to manual campaign creation. Headless and prefetch checks and replay rejection do not stop automation that sends fresh, browser-like requests or replays across different server instances.
 - Preview can read reports after admin authorization. Hosted preview blocks campaign creation and counter writes because it shares the production Firebase project. The legacy Firestore view and analytics writers run only on CityEve's public hostnames. Use the demo emulators to test the full write flow.
 
+## Diagnosing recording requests
+
+- A recording request returns `204` only after the daily counters commit. Disallowed origins and automated requests return `403`, revoked links return `410`, and disabled writes or a backend failure return `503`. These responses do not mark a view as recorded in the tab.
+- Browsers without Fetch Metadata must supply a matching `Origin`. Explicit cross-site or same-site metadata, mismatched origins, navigation modes and nonempty destinations are rejected.
+- Signed-in browsers attach their Firebase ID token. The API excludes admin claims and the configured owner before accessing Firestore. The UI still excludes admin profiles as before. Guests can record without a token.
+- In Vercel Runtime Logs, search for `[ad-report]` and correlate with the request timestamp or Vercel request ID. Entries provide the action and rejection reason or backend error code. The log payload omits the URL, event ID, token and visitor identity. Check the project's retention window when investigating older requests.
+
 ## Firebase operations for link removal
 
 | Operation | Before removal support | With removal support |

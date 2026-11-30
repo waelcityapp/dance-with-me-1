@@ -171,9 +171,9 @@ test('rejects forged and cross-ad campaign IDs and excludes crawlers and preview
   assert.equal((await request({ ...body, share: 'unsupported' })).status, 400);
   assert.equal((await request({ ...body, source: 'user_share' })).status, 400);
   assert.equal((await request(body, { headers: {} })).status, 403);
-  assert.equal((await request(body, { headers: { ...publicHeaders, 'user-agent': 'facebookexternalhit/1.1' } })).status, 204);
-  assert.equal((await request(body, { headers: { ...publicHeaders, 'sec-purpose': 'prefetch' } })).status, 204);
-  assert.equal((await request(body, { preview: true })).status, 204);
+  assert.equal((await request(body, { headers: { ...publicHeaders, 'user-agent': 'facebookexternalhit/1.1' } })).status, 403);
+  assert.equal((await request(body, { headers: { ...publicHeaders, 'sec-purpose': 'prefetch' } })).status, 403);
+  assert.equal((await request(body, { preview: true })).status, 503);
   assert.equal((await request({ action: 'create_campaign', campaign: { ...sample, name: 'preview' } }, { preview: true, token: adminToken })).status, 503);
   assert.deepEqual((await latest.get()).data(), old);
   assert.deepEqual((await db.doc(`ad_reports/${eventId}`).get()).data(), catalog);
@@ -206,8 +206,37 @@ test('rejects replayed requests and incompatible request metadata before writing
   });
   assert.equal(navigationStatus, 403);
   assert.equal((await request(body, { headers: { ...browser, 'sec-fetch-dest': 'image' } })).status, 403);
-  assert.equal((await request({ ...body, requestId: randomUUID() }, { headers: { ...browser, 'user-agent': 'HeadlessChrome/148.0' } })).status, 204);
+  assert.equal((await request({ ...body, requestId: randomUUID() }, { headers: { ...browser, 'user-agent': 'HeadlessChrome/148.0' } })).status, 403);
   assert.equal((await reportPath.get()).data().google_visit, before + 1);
+});
+
+test('same-origin WebView requests count for guests and regular accounts while admin requests are excluded', async () => {
+  const daily = db.doc(`ad_reports/${eventId}/days/${day}`);
+  const before = (await daily.get()).data().shareCounts.copy;
+  const origin = `http://127.0.0.1:${server.address().port}`;
+  const headers = { origin, 'user-agent': 'Mozilla/5.0 (iPhone) AppleWebKit/605.1.15 Mobile/15E148' };
+  const send = async (payload, token, overrides) => request(
+    { ...payload, requestId: randomUUID() }, { token, headers: { ...headers, ...overrides } },
+  );
+  const session = createAdReportSession(undefined, async payload => (
+    await send(payload, payload.action === 'visit' ? undefined : visitorToken)
+  ).status);
+  const attribution = linkAttribution('?utm_source=copy&utm_medium=share');
+  for (const action of ['visit', 'visit', 'phone', 'whatsapp', 'booking']) {
+    await session(eventId, action, 'unknown', attribution);
+  }
+  const payload = { action: 'phone', source: 'unknown', ...attribution };
+  const blocked = await send(payload, adminToken);
+  assert.equal(blocked.status, 403);
+  assert.equal((await blocked.json()).error, 'ADMIN_EXCLUDED');
+  assert.equal((await send(payload, 'invalid-token')).status, 401);
+  assert.equal((await send(payload, undefined, { origin: 'https://foreign.example' })).status, 403);
+  assert.equal((await send(payload, undefined, { 'sec-fetch-site': 'cross-site' })).status, 403);
+  const summary = await (await request({ action: 'summary' }, { token: adminToken })).json();
+  for (const action of ['visit', 'phone', 'whatsapp', 'booking']) {
+    assert.equal(summary.shareCounts.copy[action], before[action] + 1);
+  }
+  assert.deepEqual(summary.shareCounts.copy, (await daily.get()).data().shareCounts.copy);
 });
 
 test('sixty campaign records cap new manual campaigns and leave visit counting independent', async () => {
