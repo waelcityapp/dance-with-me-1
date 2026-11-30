@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { ArrowLeft, ArrowRight } from 'lucide-react';
+import { ArrowLeft, ArrowRight, RefreshCw } from 'lucide-react';
 import { adReportRegionLabels } from '../../../shared/adReportRegions.js';
 import { adReportActions, adReportSources } from '../../../shared/adReporting.js';
 import { useApp } from '../../context/AppContext';
@@ -30,8 +30,9 @@ export const AdReportPage: React.FC<{ event: DanceEvent; onBack: () => void }> =
   const isAr = lang === 'ar';
   const [days, setDays] = useState(7);
   const [retry, setRetry] = useState(0);
+  const [loading, setLoading] = useState(true);
   const [report, setReport] = useState<AdReport | null>(null);
-  const removals = useRef(0);
+  const catalogChanges = useRef(0);
   const [regionSource, setRegionSource] = useState('all');
   const [error, setError] = useState<number | null>(null);
   const [adminCode, setAdminCode] = useState('');
@@ -41,23 +42,27 @@ export const AdReportPage: React.FC<{ event: DanceEvent; onBack: () => void }> =
 
   useEffect(() => {
     const controller = new AbortController();
-    const initialRemovals = removals.current;
+    const initialCatalogChanges = catalogChanges.current;
     setError(null);
+    setLoading(true);
     loadAdReport(event.id, days, controller.signal)
       .then(data => {
         if (controller.signal.aborted) return;
-        setReport(current => current && initialRemovals !== removals.current ? {
+        setReport(current => current && initialCatalogChanges !== catalogChanges.current ? {
           ...data, campaigns: current.campaigns, disabledShares: current.disabledShares,
         } : data);
       })
       .catch(error => {
         if (!controller.signal.aborted) setError(error instanceof AdReportLoadError ? error.status : 0);
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setLoading(false);
       });
     return () => controller.abort();
   }, [event.id, days, retry]);
 
   const removeFromReport = (link: AdTrackingLink) => {
-    removals.current += 1;
+    catalogChanges.current += 1;
     setReport(current => {
       if (!current) return current;
       return 'campaignId' in link
@@ -117,13 +122,28 @@ export const AdReportPage: React.FC<{ event: DanceEvent; onBack: () => void }> =
           <h1 id="ad-report-title" className="text-2xl font-black">{isAr ? 'تقارير الإعلان' : 'Ad reports'}</h1>
           <p className="break-words text-neutral-600 dark:text-neutral-300">{isAr ? event.titleAr || event.titleEn : event.titleEn || event.titleAr}</p>
         </div>
-        <label className="flex items-center gap-2 text-sm font-bold">
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            disabled={loading || unlocking || error === 403}
+            aria-busy={loading}
+            onClick={() => {
+              setLoading(true);
+              setRetry(attempt => attempt + 1);
+            }}
+            className="inline-flex min-h-10 items-center gap-2 rounded-xl border border-neutral-300 bg-white px-3 text-sm font-bold hover:bg-neutral-100 disabled:cursor-not-allowed disabled:opacity-60 dark:border-neutral-700 dark:bg-neutral-900 dark:hover:bg-neutral-800"
+          >
+            <RefreshCw aria-hidden="true" className={`size-4 ${loading ? 'motion-safe:animate-spin' : ''}`} />
+            {loading ? (isAr ? 'جارٍ التحديث…' : 'Refreshing…') : (isAr ? 'تحديث التقرير' : 'Refresh report')}
+          </button>
+          <label className="flex items-center gap-2 text-sm font-bold">
           {isAr ? 'الفترة' : 'Period'}
           <select value={days} onChange={e => setDays(Number(e.target.value))} className="min-h-10 rounded-xl border border-neutral-300 bg-white px-2 dark:border-neutral-700 dark:bg-neutral-900">
             <option value={7}>{isAr ? 'آخر ٧ أيام' : 'Last 7 days'}</option>
             <option value={30}>{isAr ? 'آخر ٣٠ يومًا' : 'Last 30 days'}</option>
           </select>
-        </label>
+          </label>
+        </div>
       </div>
       <p className="text-sm text-neutral-600 dark:text-neutral-300">
         {isAr ? 'تُحتسب المشاهدة بمجرد ظهور الإعلان على شاشة الزائر، حتى لو ما ضغطش على أي زر. الأرقام تبدأ من وقت تفعيل التتبّع.' : 'A view is counted when the ad appears on a visitor’s screen, even if they never click. Counts start when tracking is enabled.'}
@@ -228,10 +248,13 @@ export const AdReportPage: React.FC<{ event: DanceEvent; onBack: () => void }> =
             eventTitle={isAr ? event.titleAr || event.titleEn : event.titleEn || event.titleAr}
             language={lang}
             report={report}
-            onCampaign={campaign => setReport(current => current && ({
-              ...current, campaigns: [campaign, ...current.campaigns.filter(item => item.id !== campaign.id)]
-                .sort((left, right) => right.createdAt - left.createdAt),
-            }))}
+            onCampaign={campaign => {
+              catalogChanges.current += 1;
+              setReport(current => current && ({
+                ...current, campaigns: [campaign, ...current.campaigns.filter(item => item.id !== campaign.id)]
+                  .sort((left, right) => right.createdAt - left.createdAt),
+              }));
+            }}
             onRemoveLink={removeFromReport}
           />
         </>
