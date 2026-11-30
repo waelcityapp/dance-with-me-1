@@ -19,7 +19,7 @@ export function sizedIcon(value, size) {
 }
 export async function readBranding(getDb = getAdminDb) {
   if (cached && Date.now() < expires) return cached;
-  if (!pending) pending = (async () => {
+  if (!pending) pending = Promise.resolve().then(async () => {
     try {
       const snapshot = await getDb().collection('app_assets').doc('current_branding').get();
       const icon = validBrandingUrl(snapshot.data()?.app_icon_url);
@@ -29,8 +29,8 @@ export async function readBranding(getDb = getAdminDb) {
     } catch (error) {
       console.warn('Branding read unavailable:', error.message);
       return cached || { icon: LOGO };
-    } finally { pending = undefined; }
-  })();
+    }
+  }).finally(() => { pending = undefined; });
   return pending;
 }
 export async function brandingIcon(req, res) {
