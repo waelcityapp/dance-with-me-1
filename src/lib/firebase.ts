@@ -493,27 +493,8 @@ export function subscribeToAdSubmissions(
       q,
       (snapshot) => {
         const list: AdSubmission[] = [];
-        const seenAdKeys = new Set<string>();
         snapshot.forEach((docSnap) => {
           const sub = docSnap.data() as AdSubmission;
-          // Keep removed ads available as records without treating them as duplicate listings.
-          if (sub.removedFromAdvertiserAt) {
-            list.push(sub);
-            return;
-          }
-          const hasImage = isValidMediaUrl(sub.mediaUrl) || (sub.eventData && (isValidMediaUrl(sub.eventData.mediaUrl) || isValidMediaUrl(sub.eventData.thumbnailUrl)));
-          if (!hasImage) {
-            console.warn('Auto-deleting ad submission without image from DB:', sub.id, sub.titleAr);
-            deleteDoc(docSnap.ref).catch(() => {});
-            return;
-          }
-          const adKey = `${sub.titleAr?.trim()}_${sub.phone?.trim()}_${sub.pricing?.total}_${sub.advertiserName?.trim()}`;
-          if (seenAdKeys.has(adKey)) {
-            console.warn('Auto-deleting duplicate ad submission from DB:', sub.id, sub.titleAr);
-            deleteDoc(docSnap.ref).catch(() => {});
-            return;
-          }
-          seenAdKeys.add(adKey);
           list.push(sub);
         });
         list.sort((a, b) => new Date(b.submittedAt).getTime() - new Date(a.submittedAt).getTime());
