@@ -819,24 +819,7 @@ export async function checkAndSeedAppAssets(): Promise<any> {
       return defaultAssets;
     } else {
       const data = snap.data();
-      // Auto-repair if old absolute URL or old translated Arabic name is stored
-      if (
-        data.app_icon_url?.includes('https://ais-pre-') || 
-        data.app_logo_url?.includes('https://ais-pre-') ||
-        data.appNameAr === 'CityEve | ارقص معي'
-      ) {
-        console.log('Updating legacy/broken app assets in Firestore with local-relative fallback...');
-        const repaired = {
-          ...data,
-          app_icon_url: 'https://res.cloudinary.com/dynasmcaj/image/upload/fbyjfjq8equle5pl7kwz.png',
-          app_logo_url: 'https://res.cloudinary.com/dynasmcaj/image/upload/v1785834025/r5uj8nyeht88n4wqdihq.png',
-          appNameAr: 'CityEve',
-          appNameEn: 'CityEve',
-          updatedAt: new Date().toISOString()
-        };
-        await setDoc(assetsRef, repaired, { merge: true });
-        return repaired;
-      }
+      // Stored branding is authoritative; do not overwrite valid custom assets during reads.
       return data;
     }
   } catch (error) {

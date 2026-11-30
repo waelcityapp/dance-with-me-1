@@ -210,12 +210,14 @@ export const AdminPanel: React.FC = () => {
   const [formPromoBadgeAr, setFormPromoBadgeAr] = useState('');
   const [formPromoBadgeEn, setFormPromoBadgeEn] = useState('');
   const [savingBranding, setSavingBranding] = useState(false);
+  const brandingDirty = React.useRef(new Set<string>());
   const [isUploadingIcon, setIsUploadingIcon] = useState(false);
   const [isUploadingLogo, setIsUploadingLogo] = useState(false);
   const [isUploadingHeroBanner, setIsUploadingHeroBanner] = useState(false);
   const [isUploadingHeroBannerEn, setIsUploadingHeroBannerEn] = useState(false);
   const [isUploadingHeroBannerMobile, setIsUploadingHeroBannerMobile] = useState(false);
   const [isUploadingHeroBannerMobileEn, setIsUploadingHeroBannerMobileEn] = useState(false);
+  const brandingUploading = isUploadingIcon || isUploadingLogo || isUploadingHeroBanner || isUploadingHeroBannerEn || isUploadingHeroBannerMobile || isUploadingHeroBannerMobileEn;
   const [localPricingConfig, setLocalPricingConfig] = useState(pricingConfig);
   const [savingPricing, setSavingPricing] = useState(false);
   useEffect(() => { setLocalPricingConfig(pricingConfig); }, [pricingConfig]);
@@ -393,22 +395,22 @@ export const AdminPanel: React.FC = () => {
 
   useEffect(() => {
     if (appAssets) {
-      setFormAppNameAr(appAssets.appNameAr || '');
-      setFormAppNameEn(appAssets.appNameEn || '');
-      setFormAppIconUrl(appAssets.app_icon_url || '');
-      setFormAppLogoUrl(appAssets.app_logo_url || '');
-      setFormHeroBannerUrl(appAssets.app_hero_banner_url || '');
-      setFormHeroBannerUrlEn(appAssets.app_hero_banner_url_en || '');
-      setFormHeroBannerMobileUrl(appAssets.app_hero_banner_mobile_url || '');
-      setFormHeroBannerMobileUrlEn(appAssets.app_hero_banner_mobile_url_en || '');
-      setFormWhatsappSupport(appAssets.whatsappSupport || '');
-      setFormInstagramUrl(appAssets.instagramUrl || '');
-      setFormPromoTitleAr(appAssets.promoTitleAr || '');
-      setFormPromoTitleEn(appAssets.promoTitleEn || '');
-      setFormPromoSubtitleAr(appAssets.promoSubtitleAr || '');
-      setFormPromoSubtitleEn(appAssets.promoSubtitleEn || '');
-      setFormPromoBadgeAr(appAssets.promoBadgeAr || '');
-      setFormPromoBadgeEn(appAssets.promoBadgeEn || '');
+      if (!brandingDirty.current.has('appNameAr')) setFormAppNameAr(appAssets.appNameAr || '');
+      if (!brandingDirty.current.has('appNameEn')) setFormAppNameEn(appAssets.appNameEn || '');
+      if (!brandingDirty.current.has('app_icon_url')) setFormAppIconUrl(appAssets.app_icon_url || '');
+      if (!brandingDirty.current.has('app_logo_url')) setFormAppLogoUrl(appAssets.app_logo_url || '');
+      if (!brandingDirty.current.has('app_hero_banner_url')) setFormHeroBannerUrl(appAssets.app_hero_banner_url || '');
+      if (!brandingDirty.current.has('app_hero_banner_url_en')) setFormHeroBannerUrlEn(appAssets.app_hero_banner_url_en || '');
+      if (!brandingDirty.current.has('app_hero_banner_mobile_url')) setFormHeroBannerMobileUrl(appAssets.app_hero_banner_mobile_url || '');
+      if (!brandingDirty.current.has('app_hero_banner_mobile_url_en')) setFormHeroBannerMobileUrlEn(appAssets.app_hero_banner_mobile_url_en || '');
+      if (!brandingDirty.current.has('whatsappSupport')) setFormWhatsappSupport(appAssets.whatsappSupport || '');
+      if (!brandingDirty.current.has('instagramUrl')) setFormInstagramUrl(appAssets.instagramUrl || '');
+      if (!brandingDirty.current.has('promoTitleAr')) setFormPromoTitleAr(appAssets.promoTitleAr || '');
+      if (!brandingDirty.current.has('promoTitleEn')) setFormPromoTitleEn(appAssets.promoTitleEn || '');
+      if (!brandingDirty.current.has('promoSubtitleAr')) setFormPromoSubtitleAr(appAssets.promoSubtitleAr || '');
+      if (!brandingDirty.current.has('promoSubtitleEn')) setFormPromoSubtitleEn(appAssets.promoSubtitleEn || '');
+      if (!brandingDirty.current.has('promoBadgeAr')) setFormPromoBadgeAr(appAssets.promoBadgeAr || '');
+      if (!brandingDirty.current.has('promoBadgeEn')) setFormPromoBadgeEn(appAssets.promoBadgeEn || '');
     }
   }, [appAssets]);
 
@@ -898,32 +900,38 @@ export const AdminPanel: React.FC = () => {
           if (formAppIconUrl && formAppIconUrl.includes('cloudinary.com') && formAppIconUrl !== appAssets?.app_icon_url) {
              deleteFromCloudinary(formAppIconUrl, 'image').catch(console.error);
           }
+          brandingDirty.current.add('app_icon_url');
           setFormAppIconUrl(url);
         } else if (type === 'banner') {
           if (formHeroBannerUrl && formHeroBannerUrl.includes('cloudinary.com') && formHeroBannerUrl !== appAssets?.app_hero_banner_url) {
              deleteFromCloudinary(formHeroBannerUrl, 'image').catch(console.error);
           }
+          brandingDirty.current.add('app_hero_banner_url');
           setFormHeroBannerUrl(url);
         } else if (type === 'banner_en') {
           if (formHeroBannerUrlEn && formHeroBannerUrlEn.includes('cloudinary.com') && formHeroBannerUrlEn !== appAssets?.app_hero_banner_url_en) {
              deleteFromCloudinary(formHeroBannerUrlEn, 'image').catch(console.error);
           }
+          brandingDirty.current.add('app_hero_banner_url_en');
           setFormHeroBannerUrlEn(url);
         } else if (type === 'banner_mobile') {
           if (formHeroBannerMobileUrl && formHeroBannerMobileUrl.includes('cloudinary.com') && formHeroBannerMobileUrl !== appAssets?.app_hero_banner_mobile_url) {
             deleteFromCloudinary(formHeroBannerMobileUrl, 'image').catch(console.error);
           }
+          brandingDirty.current.add('app_hero_banner_mobile_url');
           setFormHeroBannerMobileUrl(url);
         } else if (type === 'banner_mobile_en') {
           if (formHeroBannerMobileUrlEn && formHeroBannerMobileUrlEn.includes('cloudinary.com') && formHeroBannerMobileUrlEn !== appAssets?.app_hero_banner_mobile_url_en) {
             deleteFromCloudinary(formHeroBannerMobileUrlEn, 'image').catch(console.error);
           }
+          brandingDirty.current.add('app_hero_banner_mobile_url_en');
           setFormHeroBannerMobileUrlEn(url);
         } else {
           // Delete old logo if it's on Cloudinary
           if (formAppLogoUrl && formAppLogoUrl.includes('cloudinary.com') && formAppLogoUrl !== appAssets?.app_logo_url) {
              deleteFromCloudinary(formAppLogoUrl, 'image').catch(console.error);
           }
+          brandingDirty.current.add('app_logo_url');
           setFormAppLogoUrl(url);
         }
       } else {
@@ -944,6 +952,7 @@ export const AdminPanel: React.FC = () => {
 
   const handleSaveBranding = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (savingBranding || brandingUploading) return;
     setSavingBranding(true);
     const updated = {
       appNameAr: formAppNameAr.trim(),
@@ -963,9 +972,28 @@ export const AdminPanel: React.FC = () => {
       promoBadgeAr: formPromoBadgeAr.trim(),
       promoBadgeEn: formPromoBadgeEn.trim()
     };
-    const ok = await updateBrandingAssets(updated);
-    setSavingBranding(false);
+    const changes = Object.fromEntries(Object.entries(updated).filter(([key]) => brandingDirty.current.has(key)));
+    if (!Object.keys(changes).length) {
+      setSavingBranding(false);
+      return;
+    }
+    for (const [key, value] of Object.entries(changes)) {
+      const isRequired = ['appNameAr', 'appNameEn', 'app_icon_url', 'app_logo_url', 'whatsappSupport'].includes(key);
+      let valid = !isRequired || Boolean(value);
+      if (value && (key.endsWith('_url') || key.includes('_url_') || key === 'instagramUrl')) {
+        try { valid = valid && new URL(value).protocol === 'https:'; } catch { valid = false; }
+      }
+      if (!valid) {
+        setSavingBranding(false);
+        alert(lang === 'ar' ? 'يرجى إدخال قيمة صحيحة ورابط HTTPS للصورة أو الموقع في الحقل المعدل.' : 'Enter a valid value and an HTTPS URL for the changed field.');
+        return;
+      }
+    }
+    let ok = false;
+    try { ok = await updateBrandingAssets(changes); }
+    finally { setSavingBranding(false); }
     if (ok) {
+      brandingDirty.current.clear();
       alert(lang === 'ar' ? '🎉 تم تحديث شعارات وهوية التطبيق وتخزينها في كوليكشن app_assets بنجاح!' : '🎉 App branding assets and links have been updated in "app_assets" collection successfully!');
     } else {
       alert(lang === 'ar' ? '❌ فشل تحديث البيانات في قاعدة البيانات.' : '❌ Failed to save changes to Firestore.');
@@ -5094,7 +5122,8 @@ export const AdminPanel: React.FC = () => {
                 : 'Control application branding, logos, display names, and local images by converting them to online links. All changes are stored under the "app_assets" collection with document ID "current_branding".'}
             </p>
 
-            <form onSubmit={handleSaveBranding} className="space-y-6">
+            <form onSubmit={handleSaveBranding} noValidate className="space-y-6">
+              <fieldset disabled={savingBranding || brandingUploading} className="space-y-6 min-w-0">
               <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                 {/* App Name */}
                 <div className="space-y-2 col-span-1 md:col-span-2">
@@ -5105,8 +5134,8 @@ export const AdminPanel: React.FC = () => {
                     type="text"
                     value={formAppNameEn}
                     onChange={(e) => {
-                      setFormAppNameEn(e.target.value);
-                      setFormAppNameAr(e.target.value);
+                      brandingDirty.current.add('appNameEn'); setFormAppNameEn(e.target.value);
+                      brandingDirty.current.add('appNameAr'); setFormAppNameAr(e.target.value);
                     }}
                     required
                     className="w-full px-4 py-3 rounded-xl bg-neutral-950 text-white border border-neutral-800 focus:border-pink-500 focus:ring-1 focus:ring-pink-500 text-sm transition-all outline-none"
@@ -5123,7 +5152,7 @@ export const AdminPanel: React.FC = () => {
                     <input
                       type="url"
                       value={formAppIconUrl}
-                      onChange={(e) => setFormAppIconUrl(e.target.value)}
+                      onChange={(e) => { brandingDirty.current.add('app_icon_url'); setFormAppIconUrl(e.target.value); }}
                       required
                       className="flex-1 px-4 py-3 rounded-xl bg-neutral-950 text-white border border-neutral-800 focus:border-pink-500 focus:ring-1 focus:ring-pink-500 text-xs font-mono transition-all outline-none"
                       placeholder="https://.../icon.svg"
@@ -5166,7 +5195,7 @@ export const AdminPanel: React.FC = () => {
                     <input
                       type="url"
                       value={formAppLogoUrl}
-                      onChange={(e) => setFormAppLogoUrl(e.target.value)}
+                      onChange={(e) => { brandingDirty.current.add('app_logo_url'); setFormAppLogoUrl(e.target.value); }}
                       required
                       className="flex-1 px-4 py-3 rounded-xl bg-neutral-950 text-white border border-neutral-800 focus:border-pink-500 focus:ring-1 focus:ring-pink-500 text-xs font-mono transition-all outline-none"
                       placeholder="https://.../logo.svg"
@@ -5209,7 +5238,7 @@ export const AdminPanel: React.FC = () => {
                     <input
                       type="url"
                       value={formHeroBannerUrl}
-                      onChange={(e) => setFormHeroBannerUrl(e.target.value)}
+                      onChange={(e) => { brandingDirty.current.add('app_hero_banner_url'); setFormHeroBannerUrl(e.target.value); }}
                       className="flex-1 px-4 py-3 rounded-xl bg-neutral-950 text-white border border-neutral-800 focus:border-amber-500 focus:ring-1 focus:ring-amber-500 text-xs font-mono transition-all outline-none"
                       placeholder="https://res.cloudinary.com/.../banner_ar.jpg (أو اتركه فارغاً للتصميم التلقائي الذكي)"
                       dir="ltr"
@@ -5252,7 +5281,7 @@ export const AdminPanel: React.FC = () => {
                     <input
                       type="url"
                       value={formHeroBannerUrlEn}
-                      onChange={(e) => setFormHeroBannerUrlEn(e.target.value)}
+                      onChange={(e) => { brandingDirty.current.add('app_hero_banner_url_en'); setFormHeroBannerUrlEn(e.target.value); }}
                       className="flex-1 px-4 py-3 rounded-xl bg-neutral-950 text-white border border-neutral-800 focus:border-amber-500 focus:ring-1 focus:ring-amber-500 text-xs font-mono transition-all outline-none"
                       placeholder="https://res.cloudinary.com/.../banner_en.jpg (اختياري - يتم ترجمته تلقائياً إن ترك فارغاً)"
                       dir="ltr"
@@ -5296,14 +5325,14 @@ export const AdminPanel: React.FC = () => {
                   </p>
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                     <div className="flex gap-2 items-center">
-                      <input type="url" value={formHeroBannerMobileUrl} onChange={(e) => setFormHeroBannerMobileUrl(e.target.value)} className="min-w-0 flex-1 px-3 py-2 rounded-xl bg-neutral-950 text-white border border-neutral-800 text-[10px] font-mono outline-none" placeholder="Cloudinary mobile AR URL" dir="ltr" />
+                      <input type="url" value={formHeroBannerMobileUrl} onChange={(e) => { brandingDirty.current.add('app_hero_banner_mobile_url'); setFormHeroBannerMobileUrl(e.target.value); }} className="min-w-0 flex-1 px-3 py-2 rounded-xl bg-neutral-950 text-white border border-neutral-800 text-[10px] font-mono outline-none" placeholder="Cloudinary mobile AR URL" dir="ltr" />
                       <label className="flex items-center justify-center px-3 h-[38px] rounded-xl bg-neutral-800 hover:bg-neutral-700 text-white cursor-pointer shrink-0">
                         {isUploadingHeroBannerMobile ? <div className="h-4 w-4 rounded-full border-2 border-white/20 border-t-white animate-spin" /> : <span className="text-[10px] font-bold">{lang === 'ar' ? 'رفع موبايل' : 'Upload'}</span>}
                         <input type="file" className="hidden" accept="image/*" onChange={(e) => handleUploadBrandingImage(e, 'banner_mobile')} disabled={isUploadingHeroBannerMobile} />
                       </label>
                     </div>
                     <div className="flex gap-2 items-center">
-                      <input type="url" value={formHeroBannerMobileUrlEn} onChange={(e) => setFormHeroBannerMobileUrlEn(e.target.value)} className="min-w-0 flex-1 px-3 py-2 rounded-xl bg-neutral-950 text-white border border-neutral-800 text-[10px] font-mono outline-none" placeholder="Cloudinary mobile EN URL (optional)" dir="ltr" />
+                      <input type="url" value={formHeroBannerMobileUrlEn} onChange={(e) => { brandingDirty.current.add('app_hero_banner_mobile_url_en'); setFormHeroBannerMobileUrlEn(e.target.value); }} className="min-w-0 flex-1 px-3 py-2 rounded-xl bg-neutral-950 text-white border border-neutral-800 text-[10px] font-mono outline-none" placeholder="Cloudinary mobile EN URL (optional)" dir="ltr" />
                       <label className="flex items-center justify-center px-3 h-[38px] rounded-xl bg-neutral-800 hover:bg-neutral-700 text-white cursor-pointer shrink-0">
                         {isUploadingHeroBannerMobileEn ? <div className="h-4 w-4 rounded-full border-2 border-white/20 border-t-white animate-spin" /> : <span className="text-[10px] font-bold">{lang === 'ar' ? 'رفع EN' : 'Upload EN'}</span>}
                         <input type="file" className="hidden" accept="image/*" onChange={(e) => handleUploadBrandingImage(e, 'banner_mobile_en')} disabled={isUploadingHeroBannerMobileEn} />
@@ -5320,7 +5349,7 @@ export const AdminPanel: React.FC = () => {
                   <input
                     type="text"
                     value={formWhatsappSupport}
-                    onChange={(e) => setFormWhatsappSupport(e.target.value)}
+                    onChange={(e) => { brandingDirty.current.add('whatsappSupport'); setFormWhatsappSupport(e.target.value); }}
                     required
                     className="w-full px-4 py-3 rounded-xl bg-neutral-950 text-white border border-neutral-800 focus:border-pink-500 focus:ring-1 focus:ring-pink-500 text-sm font-mono transition-all outline-none"
                     placeholder="201012345678"
@@ -5339,7 +5368,7 @@ export const AdminPanel: React.FC = () => {
                   <input
                     type="url"
                     value={formInstagramUrl}
-                    onChange={(e) => setFormInstagramUrl(e.target.value)}
+                    onChange={(e) => { brandingDirty.current.add('instagramUrl'); setFormInstagramUrl(e.target.value); }}
                     className="w-full px-4 py-3 rounded-xl bg-neutral-950 text-white border border-neutral-800 focus:border-pink-500 focus:ring-1 focus:ring-pink-500 text-sm font-mono transition-all outline-none"
                     placeholder="https://instagram.com/..."
                     dir="ltr"
@@ -5363,7 +5392,7 @@ export const AdminPanel: React.FC = () => {
                     <input
                       type="text"
                       value={formPromoTitleAr}
-                      onChange={(e) => setFormPromoTitleAr(e.target.value)}
+                      onChange={(e) => { brandingDirty.current.add('promoTitleAr'); setFormPromoTitleAr(e.target.value); }}
                       className="w-full px-4 py-3 rounded-xl bg-neutral-950 text-white border border-neutral-800 focus:border-amber-500 focus:ring-1 focus:ring-amber-500 text-sm transition-all outline-none"
                       placeholder="فيديو الأسبوع الحصري المميز VIP"
                     />
@@ -5375,7 +5404,7 @@ export const AdminPanel: React.FC = () => {
                     <input
                       type="text"
                       value={formPromoTitleEn}
-                      onChange={(e) => setFormPromoTitleEn(e.target.value)}
+                      onChange={(e) => { brandingDirty.current.add('promoTitleEn'); setFormPromoTitleEn(e.target.value); }}
                       className="w-full px-4 py-3 rounded-xl bg-neutral-950 text-white border border-neutral-800 focus:border-amber-500 focus:ring-1 focus:ring-amber-500 text-sm transition-all outline-none text-left"
                       dir="ltr"
                       placeholder="EXCLUSIVE WEEKLY VIP FEATURED VIDEO"
@@ -5388,7 +5417,7 @@ export const AdminPanel: React.FC = () => {
                     <input
                       type="text"
                       value={formPromoSubtitleAr}
-                      onChange={(e) => setFormPromoSubtitleAr(e.target.value)}
+                      onChange={(e) => { brandingDirty.current.add('promoSubtitleAr'); setFormPromoSubtitleAr(e.target.value); }}
                       className="w-full px-4 py-3 rounded-xl bg-neutral-950 text-white border border-neutral-800 focus:border-amber-500 focus:ring-1 focus:ring-amber-500 text-sm transition-all outline-none"
                       placeholder="إعلان خاص"
                     />
@@ -5400,7 +5429,7 @@ export const AdminPanel: React.FC = () => {
                     <input
                       type="text"
                       value={formPromoSubtitleEn}
-                      onChange={(e) => setFormPromoSubtitleEn(e.target.value)}
+                      onChange={(e) => { brandingDirty.current.add('promoSubtitleEn'); setFormPromoSubtitleEn(e.target.value); }}
                       className="w-full px-4 py-3 rounded-xl bg-neutral-950 text-white border border-neutral-800 focus:border-amber-500 focus:ring-1 focus:ring-amber-500 text-sm transition-all outline-none text-left"
                       dir="ltr"
                       placeholder="SPECIAL AD"
@@ -5413,7 +5442,7 @@ export const AdminPanel: React.FC = () => {
                     <input
                       type="text"
                       value={formPromoBadgeAr}
-                      onChange={(e) => setFormPromoBadgeAr(e.target.value)}
+                      onChange={(e) => { brandingDirty.current.add('promoBadgeAr'); setFormPromoBadgeAr(e.target.value); }}
                       className="w-full px-4 py-3 rounded-xl bg-neutral-950 text-white border border-neutral-800 focus:border-amber-500 focus:ring-1 focus:ring-amber-500 text-sm transition-all outline-none"
                       placeholder="فيديو الأسبوع الحصري"
                     />
@@ -5425,7 +5454,7 @@ export const AdminPanel: React.FC = () => {
                     <input
                       type="text"
                       value={formPromoBadgeEn}
-                      onChange={(e) => setFormPromoBadgeEn(e.target.value)}
+                      onChange={(e) => { brandingDirty.current.add('promoBadgeEn'); setFormPromoBadgeEn(e.target.value); }}
                       className="w-full px-4 py-3 rounded-xl bg-neutral-950 text-white border border-neutral-800 focus:border-amber-500 focus:ring-1 focus:ring-amber-500 text-sm transition-all outline-none text-left"
                       dir="ltr"
                       placeholder="Weekly Featured Video"
@@ -5449,13 +5478,14 @@ export const AdminPanel: React.FC = () => {
                 </button>
                 <button
                   type="submit"
-                  disabled={savingBranding}
+                  disabled={savingBranding || brandingUploading}
                   className="px-6 py-3 rounded-xl bg-pink-600 text-white hover:bg-pink-500 font-extrabold text-sm transition-all flex items-center gap-2 shadow-lg hover:shadow-pink-500/20 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
                 >
                   <RefreshCw className={`h-4 w-4 ${savingBranding ? 'animate-spin' : ''}`} />
                   <span>{lang === 'ar' ? (savingBranding ? 'جاري الحفظ...' : 'حفظ التغييرات بقاعدة البيانات') : (savingBranding ? 'Saving...' : 'Save Changes to Firestore')}</span>
                 </button>
               </div>
+              </fieldset>
             </form>
           </div>
         </div>
