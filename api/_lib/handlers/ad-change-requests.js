@@ -18,19 +18,22 @@ function isAdminProfile(decoded, profile) {
   return (String(decoded.email || '').trim().toLowerCase() === owner && decoded.email_verified === true)
     || profile?.isAdmin === true;
 }
+const adContentFields = ['titleAr', 'titleEn', 'descriptionAr', 'descriptionEn', 'category', 'subcategory', 'styles', 'searchKeywords', 'mediaUrl', 'mediaType', 'thumbnailUrl'];
+
+function pickFields(data, fields) {
+  return Object.fromEntries(fields.filter(key => data && Object.hasOwn(data, key)).map(key => [key, data[key]]));
+}
+
 function safeProposedData(data) {
-  const copy = { ...data };
-  for (const key of ['id', 'advertiserId', 'status', 'eventRef', 'reviewedAt', 'reviewedBy', 'expiresAt', 'archivedAt', 'removedFromAdvertiserAt', 'submittedAt']) delete copy[key];
-  if (copy.eventData && typeof copy.eventData === 'object') {
-    copy.eventData = { ...copy.eventData };
-    delete copy.eventData.id;
-    delete copy.eventData.eventRef;
-    delete copy.eventData.creatorId;
-    for (const key of ['archiveSubmissionId', 'archiveExpiresAt', 'archivedAt', 'archivePurgeStarted', 'isArchived']) {
-      delete copy.eventData[key];
-    }
-  }
-  return copy;
+  const change = pickFields(data, [...adContentFields, 'contentLangMode']);
+  const event = data.eventData;
+  const eventChange = pickFields(event, [...adContentFields, 'priceAr', 'priceEn', 'eventDate', 'eventStartTime']);
+  const location = pickFields(event?.location, ['nameAr', 'nameEn']);
+  const contact = pickFields(event?.contact, ['organizerName', 'phone', 'whatsapp']);
+  if (Object.keys(location).length) eventChange.location = location;
+  if (Object.keys(contact).length) eventChange.contact = contact;
+  if (Object.keys(eventChange).length) change.eventData = eventChange;
+  return change;
 }
 
 export async function removeExpiredAd(firestore, targetId, ownerId, now = Date.now()) {
@@ -75,9 +78,20 @@ export default async function handler(req, res) {
       return reply(res, 200, { ok: true, removedFromAdvertiserAt });
     }
 
-    if (action === 'review') {
+    if (action === 'list' || action === 'review') {
       const actorProfile = await firestore.collection('users').doc(actor.uid).get();
       if (!isAdminProfile(actor, actorProfile.data() || {})) return reply(res, 403, { error: 'ADMIN_REQUIRED' });
+    }
+
+    if (action === 'list') {
+      res.setHeader('Cache-Control', 'private, no-store');
+      const snapshot = await firestore.collection('ad_change_requests').get();
+      const items = snapshot.docs.map(item => ({ ...item.data(), id: item.id }));
+      items.sort((a, b) => (Date.parse(b.submittedAt || '') || 0) - (Date.parse(a.submittedAt || '') || 0));
+      return reply(res, 200, { items });
+    }
+
+    if (action === 'review') {
       const requestId = safeId(req.body?.requestId, 'REQUEST_ID');
       const decision = String(req.body?.decision || '');
       if (!['approve', 'reject'].includes(decision)) return reply(res, 400, { error: 'INVALID_DECISION' });
@@ -87,16 +101,17 @@ export default async function handler(req, res) {
         if (!requestSnapshot.exists) throw new Error('CHANGE_REQUEST_NOT_FOUND');
         const request = requestSnapshot.data() || {};
         if (request.status !== 'pending') throw new Error('CHANGE_REQUEST_ALREADY_REVIEWED');
-        const adRef = firestore.collection('ad_submissions').doc(request.targetId);
-        const adSnapshot = await tx.get(adRef);
-        if (!adSnapshot.exists) throw new Error('AD_NOT_FOUND');
         const now = new Date().toISOString();
         const review = { status: decision === 'approve' ? 'approved' : 'rejected', reviewedAt: now, reviewedBy: actor.uid, reviewNote: String(req.body?.reviewNote || '').slice(0, 1000) };
         if (decision === 'reject') {
           tx.set(requestRef, review, { merge: true });
           return { eventId: null };
         }
+        const adRef = firestore.collection('ad_submissions').doc(request.targetId);
+        const adSnapshot = await tx.get(adRef);
+        if (!adSnapshot.exists) throw new Error('AD_NOT_FOUND');
         const currentAd = adSnapshot.data() || {};
+        if (currentAd.advertiserId !== request.advertiserId) throw new Error('FORBIDDEN');
         if (currentAd.removedFromAdvertiserAt) throw new Error('AD_REMOVED');
         const change = safeProposedData(request.proposedData || {});
         const nextAd = { ...change, reviewedAt: now };
@@ -112,6 +127,7 @@ export default async function handler(req, res) {
         const eventId = String(currentAd.eventData?.id || '').trim();
         const eventRef = eventId ? firestore.collection('events').doc(eventId) : null;
         const event = eventRef ? (await tx.get(eventRef)).data() : null;
+        if (eventRef && !event && request.requestType !== 'archive') throw new Error('AD_NOT_FOUND');
         if (event?.archivePurgeStarted) throw new Error('AD_REMOVED');
         if (event && (event.archiveSubmissionId ? event.archiveSubmissionId !== adRef.id
           : (!currentAd.advertiserId || event.creatorId !== currentAd.advertiserId || event.eventRef !== currentAd.eventRef))) {
@@ -124,9 +140,8 @@ export default async function handler(req, res) {
         }
         tx.set(adRef, nextAd, { merge: true });
         if (eventId) {
-          const eventChange = change.eventData && typeof change.eventData === 'object' ? { ...change.eventData } : {};
-          delete eventChange.id;
-          delete eventChange.eventRef;
+          const eventChange = change.eventData || {};
+          const eventNumber = currentAd.eventRef || currentAd.eventData?.eventRef;
           tx.set(eventRef, {
             ...eventChange,
             ...(request.requestType === 'archive' ? {
@@ -136,8 +151,7 @@ export default async function handler(req, res) {
               status: 'approved', archivedAt: null, isArchived: false, isPaused: false, seoIndexable: true,
               archiveExpiresAt: nextAd.expiresAt,
             } : {}),
-            id: eventId,
-            eventRef: currentAd.eventRef || currentAd.eventData?.eventRef,
+            ...(!event ? { id: eventId, ...(eventNumber == null ? {} : { eventRef: eventNumber }) } : {}),
           }, { merge: true });
         }
         tx.set(requestRef, review, { merge: true });
@@ -190,8 +204,8 @@ export default async function handler(req, res) {
     const status = message === 'UNAUTHENTICATED' ? 401
       : message === 'FORBIDDEN' ? 403
       : message === 'DAILY_CHANGE_LIMIT_REACHED' ? 429
-      : message === 'AD_NOT_FOUND' ? 404
-      : ['AD_NOT_EXPIRED', 'AD_REMOVED'].includes(message) ? 409
+      : ['AD_NOT_FOUND', 'CHANGE_REQUEST_NOT_FOUND'].includes(message) ? 404
+      : ['AD_NOT_EXPIRED', 'AD_REMOVED', 'CHANGE_REQUEST_ALREADY_REVIEWED'].includes(message) ? 409
       : String(error?.code || '').startsWith('auth/') ? 401
       : message.startsWith('INVALID_') ? 400 : 500;
     return reply(res, status, { error: message });

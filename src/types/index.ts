@@ -1,5 +1,7 @@
 export type DanceCategory = 'all' | 'party' | 'course' | 'trip' | 'exhibition' | 'services' | 'jobs';
 
+export type AdContentLanguage = import('../../shared/adLanguage.js').AdContentLanguage;
+
 export type DanceStyle = 
   | 'Salsa' 
   | 'Bachata' 
@@ -89,6 +91,7 @@ export interface SecurityStaffSettings {
 
 export interface DanceEvent {
   id: string;
+  contentLangMode?: AdContentLanguage;
   titleAr: string;
   titleEn: string;
   descriptionAr: string;
@@ -194,6 +197,8 @@ export interface AdSubmission {
   phone: string;
   titleAr: string;
   titleEn: string;
+  descriptionAr?: string;
+  descriptionEn?: string;
   category: 'party' | 'course' | 'trip' | 'exhibition' | 'services' | 'jobs';
   subcategory?: string;
   styles: DanceStyle[];
@@ -201,6 +206,8 @@ export interface AdSubmission {
   searchKeywords?: string[];
   mediaType: 'image' | 'video';
   mediaUrl: string;
+  thumbnailUrl?: string;
+  amount?: number;
   pricing: {
     days: number;
     subtotal: number;
@@ -208,8 +215,10 @@ export interface AdSubmission {
     total: number;
   };
   adType?: 'vip' | 'standard' | 'free';
-  contentLangMode?: 'ar' | 'en' | 'both';
+  contentLangMode?: AdContentLanguage;
   receiptImage?: string;
+  receiptUrl?: string;
+  createdSource?: 'guest_submission' | 'user_submission' | 'admin';
   status: 'pending' | 'approved' | 'rejected' | 'archived';
   userRead?: boolean;
   submittedAt: string;
@@ -222,8 +231,22 @@ export interface AdSubmission {
   renewalCount?: number;
   /** Marks a pending submission that is requesting a renewal rather than a new ad. */
   renewalRequest?: boolean;
+  mediaChangeRequest?: boolean;
   eventData?: Partial<DanceEvent>;
   staffSettings?: SecurityStaffSettings;
+}
+
+export interface AdChangeRequest {
+  id: string;
+  advertiserId: string;
+  targetId: string;
+  requestType: 'edit' | 'renew' | 'republish' | 'reactivate' | 'archive';
+  status: 'pending' | 'approved' | 'rejected';
+  proposedData: Partial<AdSubmission>;
+  submittedAt: string;
+  reviewedAt?: string;
+  reviewedBy?: string;
+  reviewNote?: string;
 }
 
 export interface SupportMessage {

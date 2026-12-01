@@ -29,7 +29,7 @@ export const AdViewsDetailsModal: React.FC<AdViewsDetailsModalProps> = ({
   const engagementRate = rawViews > 0 ? (((likesCount + 2) / rawViews) * 100).toFixed(1) : '0.0';
 
   const eventTitle = isAr ? event.titleAr : event.titleEn;
-  const venueTitle = isAr ? event.location.nameAr : event.location.nameEn;
+  const venueTitle = (isAr ? event.location?.nameAr : event.location?.nameEn) || '—';
 
   return (
     <AnimatePresence>

@@ -12,6 +12,7 @@ import { GENDER_NEUTRAL_AVATARS, DEFAULT_NEUTRAL_AVATAR } from '../../utils/avat
 import { compressImage, uploadToCloudinary, deleteFromCloudinary } from '../../utils/cloudinary';
 
 import { removeExpiredAdFromAccount } from '../../lib/adChangeRequests';
+import { getAdSubmissionReviewKind } from '../../lib/reviewAdSubmission';
 
 import { isAdExpired } from '../../../shared/eventExpiry.js';
 
@@ -611,6 +612,13 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
     try {
       const oldMediaUrl = sub.eventData?.mediaUrl || sub.mediaUrl;
       const mediaChanged = editMediaUrl && editMediaUrl !== oldMediaUrl;
+      const pendingMediaReview = (sub.status === 'pending' || sub.status === 'rejected')
+        && getAdSubmissionReviewKind(sub) === 'media-edit';
+      const stageMediaReview = pendingMediaReview || (Boolean(mediaChanged) && sub.status === 'approved');
+      const stagedEvent = stageMediaReview ? events.find(event => event.archiveSubmissionId === sub.id
+        || (event.creatorId === sub.advertiserId && Boolean(sub.advertiserId) && matchesAdEvent(sub, event))) : undefined;
+      const eventData = sub.eventData || stagedEvent;
+      const location = eventData?.location || stagedEvent?.location;
       const finalOrganizerName = editOrganizerName.trim() || sub.eventData?.contact?.organizerName || sub.advertiserName || '';
       
       const updated: AdSubmission = {
@@ -619,36 +627,37 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
         titleEn: editTitleEn || sub.titleEn,
         mediaUrl: mediaChanged ? editMediaUrl : sub.mediaUrl,
         mediaType: editMediaType,
-        previousMediaUrl: mediaChanged ? oldMediaUrl : sub.previousMediaUrl,
-        status: mediaChanged && sub.status === 'approved' ? 'pending' : sub.status,
-        eventData: sub.eventData ? {
-          ...sub.eventData,
-          titleAr: editTitleAr || sub.eventData.titleAr || sub.titleAr,
-          titleEn: editTitleEn || sub.eventData.titleEn || sub.titleEn,
-          descriptionAr: editDescAr || sub.eventData.descriptionAr,
-          descriptionEn: editDescEn || sub.eventData.descriptionEn,
-          priceAr: editPriceAr || sub.eventData.priceAr,
-          priceEn: editPriceEn || sub.eventData.priceEn,
-          eventDate: editEventDate ? new Date(editEventDate).toISOString() : sub.eventData.eventDate,
+        previousMediaUrl: pendingMediaReview ? sub.previousMediaUrl : mediaChanged ? oldMediaUrl : sub.previousMediaUrl,
+        ...(stageMediaReview ? { status: 'pending', renewalRequest: false, mediaChangeRequest: true, submittedAt: new Date().toISOString() } : {}),
+        eventData: eventData ? {
+          ...eventData,
+          id: eventData.id || stagedEvent?.id,
+          titleAr: editTitleAr || eventData.titleAr || sub.titleAr,
+          titleEn: editTitleEn || eventData.titleEn || sub.titleEn,
+          descriptionAr: editDescAr || eventData.descriptionAr,
+          descriptionEn: editDescEn || eventData.descriptionEn,
+          priceAr: editPriceAr || eventData.priceAr,
+          priceEn: editPriceEn || eventData.priceEn,
+          eventDate: editEventDate ? new Date(editEventDate).toISOString() : eventData.eventDate,
           eventStartTime: editEventStartTime,
-          location: {
-            ...sub.eventData.location,
-            nameAr: editLocationAr || sub.eventData.location?.nameAr,
-            nameEn: editLocationEn || sub.eventData.location?.nameEn
-          },
+          location: location ? {
+            ...location,
+            nameAr: editLocationAr || location.nameAr,
+            nameEn: editLocationEn || location.nameEn,
+          } : undefined,
           contact: {
-            ...sub.eventData.contact,
+            ...eventData.contact,
             organizerName: finalOrganizerName,
-            phone: editContactPhone || sub.eventData.contact?.phone,
-            whatsapp: editContactWhatsapp || sub.eventData.contact?.whatsapp
+            phone: editContactPhone || eventData.contact?.phone || '',
+            whatsapp: editContactWhatsapp || eventData.contact?.whatsapp || '',
           },
-          mediaUrl: mediaChanged ? editMediaUrl : sub.eventData.mediaUrl,
+          mediaUrl: mediaChanged ? editMediaUrl : eventData.mediaUrl,
           mediaType: editMediaType
         } : undefined
       };
 
+      if (!await saveAdSubmissionToFirestore(updated)) throw new Error('AD_EDIT_NOT_SAVED');
       updateLocalAndState(updated);
-      await saveAdSubmissionToFirestore(updated);
 
       // Sync to 'events' collection and AppContext state
       const matchingEv = events.find(e => 
@@ -657,7 +666,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
         (e.id === sub.id)
       );
 
-      if (matchingEv) {
+      if (!stageMediaReview && matchingEv) {
         const updatedEv: DanceEvent = {
           ...matchingEv,
           titleAr: editTitleAr || matchingEv.titleAr,
@@ -683,14 +692,14 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
         };
         updateEvent(updatedEv);
         await saveEventToFirestore(updatedEv);
-      } else if (updated.status === "approved" && updated.eventData && updated.eventData.id) {
+      } else if (!stageMediaReview && updated.status === "approved" && updated.eventData && updated.eventData.id) {
         await saveEventToFirestore(updated.eventData as DanceEvent);
         updateEvent(updated.eventData as DanceEvent);
       }
       
       // For unpublished ads, remove the old media after the new record is saved.
       // For published ads, keep the old public media until an admin approves the change.
-      if (mediaChanged && oldMediaUrl && sub.status !== 'approved') {
+      if (!stageMediaReview && mediaChanged && oldMediaUrl && sub.status !== 'approved') {
         const oldMediaDeleted = await deleteFromCloudinary(oldMediaUrl, sub.mediaType, sub.id);
         if (!oldMediaDeleted) {
           console.warn('Old media was kept because Cloudinary did not confirm deletion.');
@@ -863,7 +872,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                 >
                   {!isAdminView && (
                     <button
-                      onClick={onOpenCreateModal}
+                      onClick={() => onOpenCreateModal()}
                   className="flex flex-1 items-center justify-center gap-2 rounded-xl bg-amber-500 px-4 py-2.5 text-sm font-bold text-neutral-950 shadow-sm transition-all hover:bg-amber-400 sm:flex-none"
                     >
                       <PlusCircle className="h-4 w-4" />
@@ -1140,7 +1149,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
             )}
 
             <button
-              onClick={onOpenCreateModal}
+              onClick={() => onOpenCreateModal('vip')}
               className="flex items-center gap-2 rounded-xl bg-gradient-to-r from-amber-500 to-amber-600 px-4 py-2.5 text-xs font-extrabold text-neutral-950 hover:from-amber-400 hover:to-amber-500 shadow-md gold-glow transition-all shrink-0 cursor-pointer"
             >
               <PlusCircle className="h-4 w-4" />

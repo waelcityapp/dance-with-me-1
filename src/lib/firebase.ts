@@ -476,7 +476,8 @@ export async function saveNotificationToFirestore(notif: NotificationItem): Prom
 export function subscribeToAdSubmissions(
   onUpdate: (submissions: AdSubmission[]) => void,
   userId?: string,
-  isAdmin?: boolean
+  isAdmin?: boolean,
+  serverOnly?: { onWaiting: () => void; onError: () => void }
 ): () => void {
   try {
     let q;
@@ -489,21 +490,29 @@ export function subscribeToAdSubmissions(
     }
     return onSnapshot(
       q,
+      { includeMetadataChanges: Boolean(serverOnly) },
       (snapshot) => {
+        if (serverOnly && snapshot.metadata.fromCache) {
+          serverOnly.onWaiting();
+          return;
+        }
+        if (serverOnly && snapshot.metadata.hasPendingWrites) return;
         const list: AdSubmission[] = [];
         snapshot.forEach((docSnap) => {
           const sub = docSnap.data() as AdSubmission;
-          list.push(sub);
+          list.push(serverOnly ? { ...sub, id: docSnap.id } : sub);
         });
-        list.sort((a, b) => new Date(b.submittedAt).getTime() - new Date(a.submittedAt).getTime());
+        list.sort((a, b) => (Date.parse(b.submittedAt || '') || 0) - (Date.parse(a.submittedAt || '') || 0));
         onUpdate(list);
       },
       (error) => {
         console.warn('Firestore ad submissions subscribe error:', error);
+        serverOnly?.onError();
       }
     );
   } catch (error) {
     console.warn('Failed to setup ad submissions subscription:', error);
+    serverOnly?.onError();
     return () => {};
   }
 }
