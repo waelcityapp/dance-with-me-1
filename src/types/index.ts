@@ -1,4 +1,5 @@
 export type DanceCategory = 'all' | 'party' | 'course' | 'trip' | 'exhibition' | 'services' | 'jobs';
+export type AdContentLanguage = import('../../shared/adLanguage.js').AdContentLanguage;
 
 export type DanceStyle = 
   | 'Salsa' 
@@ -89,6 +90,7 @@ export interface SecurityStaffSettings {
 
 export interface DanceEvent {
   id: string;
+  contentLangMode?: AdContentLanguage;
   titleAr: string;
   titleEn: string;
   descriptionAr: string;
@@ -210,7 +212,7 @@ export interface AdSubmission {
   marketerCode?: string;
   marketerId?: string;
   attributionSource?: 'code';
-  contentLangMode?: 'ar' | 'en' | 'both';
+  contentLangMode?: AdContentLanguage;
   receiptImage?: string;
   status: 'pending' | 'approved' | 'rejected' | 'archived';
   createdSource?: 'guest_submission' | 'user_submission' | 'admin';

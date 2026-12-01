@@ -1,4 +1,5 @@
 import { EventStartTimeField } from '../events/EventStartTimeField';
+import { resolveSubmissionLanguage } from '../../../shared/adLanguage.js';
 import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { 
@@ -83,6 +84,19 @@ import { reviewAdChangeRequest } from '../../lib/adChangeRequests';
 import { compressImage, uploadToCloudinary, deleteFromCloudinary } from '../../utils/cloudinary';
 import { sendBroadcastPushNotification, getPushSubscribersCount, playNotificationChime } from '../../lib/pushNotifications';
 import { isEventExpired } from '../../utils/dateUtils';
+
+type AdLanguageResolution = ReturnType<typeof resolveSubmissionLanguage>;
+
+const adLanguageLabels = {
+  ar: { ar: 'عربي فقط', en: 'إنجليزي فقط', both: 'عربي وإنجليزي', unresolved: 'تحتاج تأكيد اللغة' },
+  en: { ar: 'Arabic only', en: 'English only', both: 'Arabic and English', unresolved: 'Language needs confirmation' },
+};
+
+function adLanguageLabel(resolution: AdLanguageResolution, language: 'ar' | 'en') {
+  const label = adLanguageLabels[language][resolution.mode ?? 'unresolved'];
+  if (resolution.source !== 'content') return label;
+  return language === 'ar' ? `${label} (مستنتجة)` : `${label} (inferred)`;
+}
 
 export const AdminPanel: React.FC = () => {
   const { 
@@ -3794,7 +3808,7 @@ export const AdminPanel: React.FC = () => {
                           {sub.status}
                         </span>
                         <span className="text-[10px] px-2 py-0.5 rounded font-bold bg-sky-500/10 text-sky-300 border border-sky-500/30">
-                          {sub.contentLangMode === 'both' ? '🌐 عربي + EN' : sub.contentLangMode === 'ar' ? '🇸🇦 عربي فقط' : sub.contentLangMode === 'en' ? '🇬🇧 English Only' : '🌐 عربي + EN'}
+                          {adLanguageLabel(resolveSubmissionLanguage(sub), lang)}
                         </span>
                       </div>
                       <h4 className="font-bold text-white text-sm mt-1.5">{sub.titleAr} <span className="text-neutral-400 font-normal">({sub.advertiserName})</span></h4>
@@ -4076,27 +4090,8 @@ export const AdminPanel: React.FC = () => {
           {filteredSubmissions.map((sub) => {
             const displayAdType = sub.adType || (sub.pricing?.total === 0 ? 'free' : 'standard');
             
-            // Smart language detection: Explicit selection or inferred from titles/data
-            const adLangMode: 'both' | 'ar' | 'en' = (() => {
-              if (sub.contentLangMode) return sub.contentLangMode;
-              const titleArVal = (sub.titleAr || sub.eventData?.titleAr || '').trim();
-              const titleEnVal = (sub.titleEn || sub.eventData?.titleEn || '').trim();
-              const descArVal = (sub.eventData?.descriptionAr || '').trim();
-              const descEnVal = (sub.eventData?.descriptionEn || '').trim();
-
-              const hasAr = Boolean(titleArVal && !/^[A-Za-z0-9\s.,!?'"()-]+$/.test(titleArVal)) || Boolean(descArVal && /[\u0600-\u06FF]/.test(descArVal));
-              const hasEn = Boolean(titleEnVal && !/[\u0600-\u06FF]/.test(titleEnVal)) || Boolean(descEnVal && /[A-Za-z]/.test(descEnVal));
-
-              if (titleArVal && titleEnVal && titleArVal.toLowerCase() === titleEnVal.toLowerCase()) {
-                if (/[\u0600-\u06FF]/.test(titleArVal)) return 'ar';
-                return 'en';
-              }
-
-              if (hasAr && hasEn) return 'both';
-              if (hasAr) return 'ar';
-              if (hasEn) return 'en';
-              return 'both';
-            })();
+            const adLanguage = resolveSubmissionLanguage(sub);
+            const adLangMode = adLanguage.mode;
 
             return (
             <motion.div
@@ -4148,16 +4143,12 @@ export const AdminPanel: React.FC = () => {
                       ? 'bg-sky-500/15 text-sky-300 border-sky-500/40' 
                       : adLangMode === 'ar'
                       ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/40'
-                      : 'bg-purple-500/15 text-purple-300 border-purple-500/40'
+                      : adLangMode === 'en'
+                      ? 'bg-purple-500/15 text-purple-300 border-purple-500/40'
+                      : 'bg-neutral-800 text-neutral-300 border-neutral-600'
                   }`}>
                     <Globe className="h-3.5 w-3.5" />
-                    {adLangMode === 'both' ? (
-                      <span>{lang === 'ar' ? '🌐 كِلا اللغتين (عربي + English)' : '🌐 Both (AR + EN)'}</span>
-                    ) : adLangMode === 'ar' ? (
-                      <span>{lang === 'ar' ? '🇸🇦 عربي فقط' : '🇸🇦 Arabic Only'}</span>
-                    ) : (
-                      <span>{lang === 'ar' ? '🇬🇧 إنجليزي فقط' : '🇬🇧 English Only'}</span>
-                    )}
+                    <span>{adLanguageLabel(adLanguage, lang)}</span>
                   </span>
 
                   <span className={`text-xs px-2.5 py-0.5 rounded-full font-bold uppercase ${
