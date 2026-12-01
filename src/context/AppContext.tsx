@@ -79,6 +79,7 @@ interface AppContextType {
   clearAllLikedEvents: () => void;
   bookTicket: (eventId: string) => void;
   addNewEvent: (newEv: Omit<DanceEvent, 'id' | 'likesCount' | 'uploadDate'>) => void;
+  announcePublishedAd: (event: Pick<DanceEvent, 'id' | 'titleAr' | 'titleEn' | 'descriptionAr' | 'descriptionEn' | 'mediaUrl'>) => void;
   updateEvent: (updatedEv: DanceEvent) => void;
   deleteEvent: (eventId: string) => void;
   togglePauseEvent: (eventId: string) => void;
@@ -1363,7 +1364,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     setEvents(prev => [createdEvent, ...prev.filter(e => e.id !== createdEvent.id)]);
     saveEventToFirestore(createdEvent);
+    announcePublishedAd(createdEvent);
+    return createdEvent;
+  };
 
+  const announcePublishedAd: AppContextType['announcePublishedAd'] = (createdEvent) => {
     // Send a notification to all subscribers
     const newNotif: NotificationItem = {
       id: `notif-new-${Date.now()}`,
@@ -1387,8 +1392,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       image: createdEvent.mediaUrl,
       eventId: createdEvent.id
     }).catch(e => console.warn('Push broadcast on event creation note:', e));
-
-    return createdEvent;
   };
 
   const deleteEvent = async (eventId: string) => {
@@ -1551,6 +1554,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       clearAllLikedEvents,
       bookTicket,
       addNewEvent,
+      announcePublishedAd,
       updateEvent,
       deleteEvent,
       togglePauseEvent,

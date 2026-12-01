@@ -195,6 +195,8 @@ export interface AdSubmission {
   phone: string;
   titleAr: string;
   titleEn: string;
+  descriptionAr?: string;
+  descriptionEn?: string;
   category: 'party' | 'course' | 'trip' | 'exhibition' | 'services' | 'jobs';
   subcategory?: string;
   styles: DanceStyle[];
@@ -202,6 +204,8 @@ export interface AdSubmission {
   searchKeywords?: string[];
   mediaType: 'image' | 'video';
   mediaUrl: string;
+  thumbnailUrl?: string;
+  amount?: number;
   pricing: {
     days: number;
     subtotal: number;
@@ -214,6 +218,7 @@ export interface AdSubmission {
   attributionSource?: 'code';
   contentLangMode?: AdContentLanguage;
   receiptImage?: string;
+  receiptUrl?: string;
   status: 'pending' | 'approved' | 'rejected' | 'archived';
   createdSource?: 'guest_submission' | 'user_submission' | 'admin';
   userRead?: boolean;

@@ -1,6 +1,24 @@
 import { auth } from './firebase';
+import type { AdChangeRequest } from '../types';
 
 export type AdChangeType = 'edit' | 'renew' | 'republish' | 'reactivate' | 'archive';
+
+export async function loadAdChangeRequests(signal: AbortSignal): Promise<AdChangeRequest[]> {
+  await auth.authStateReady();
+  const user = auth.currentUser;
+  if (!user) throw new Error('UNAUTHENTICATED');
+  const token = await user.getIdToken();
+  const response = await fetch('/api/ad-change-requests', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+    body: JSON.stringify({ action: 'list' }),
+    signal,
+  });
+  if (!response.ok) throw new Error('AD_CHANGE_LIST_FAILED');
+  const { items }: { items?: AdChangeRequest[] } = await response.json();
+  if (!Array.isArray(items)) throw new Error('INVALID_AD_CHANGE_LIST');
+  return items;
+}
 
 export async function submitAdChangeRequest(targetId: string, requestType: AdChangeType, proposedData: Record<string, unknown>) {
   const user = auth.currentUser;

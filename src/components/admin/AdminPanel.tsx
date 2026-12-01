@@ -1,6 +1,6 @@
 import { EventStartTimeField } from '../events/EventStartTimeField';
 import { resolveSubmissionLanguage } from '../../../shared/adLanguage.js';
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { 
   Crown, 
@@ -53,16 +53,16 @@ import {
   MousePointerClick,
   Bell,
   Smartphone,
-  Globe,
   Maximize2, Minimize2, Languages, Loader2, LayoutDashboard } from 'lucide-react';
 import { QrCode, X } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { AdSubmission, AdChangeRequest, DanceEvent, UserProfile, getStyleLabel, ALL_DANCE_STYLES, DanceCategory, DanceStyle, AccountTier } from '../../types';
 import { EventCard } from '../events/EventCard';
 import { ProfileView } from '../profile/ProfileView';
+import { AdRequestsSection, type RequestLoadState } from './AdRequestsSection';
 import { 
   subscribeToAdSubmissions, 
-  subscribeToAdChangeRequests,
+  auth,
   saveAdSubmissionToFirestore, 
   deleteAdSubmissionFromFirestore, 
   saveEventToFirestore, 
@@ -79,11 +79,11 @@ import {
   subscribeToDailyAnalytics, reorderAdsStartingFrom20,
   db
 } from '../../lib/firebase';
-import { reviewAdChangeRequest } from '../../lib/adChangeRequests';
+import { loadAdChangeRequests, reviewAdChangeRequest } from '../../lib/adChangeRequests';
+import { reviewAdSubmission } from '../../lib/reviewAdSubmission';
 
 import { compressImage, uploadToCloudinary, deleteFromCloudinary } from '../../utils/cloudinary';
 import { sendBroadcastPushNotification, getPushSubscribersCount, playNotificationChime } from '../../lib/pushNotifications';
-import { isEventExpired } from '../../utils/dateUtils';
 
 type AdLanguageResolution = ReturnType<typeof resolveSubmissionLanguage>;
 
@@ -103,7 +103,7 @@ export const AdminPanel: React.FC = () => {
     lang, 
     setActiveTab, 
     user, 
-    addNewEvent, 
+    announcePublishedAd,
     events, 
     expiredEvents,
     deleteEvent, 
@@ -125,12 +125,17 @@ export const AdminPanel: React.FC = () => {
   } = useApp();
   const [submissions, setSubmissions] = useState<AdSubmission[]>([]);
   const [adChangeRequests, setAdChangeRequests] = useState<AdChangeRequest[]>([]);
-  const [submissionView, setSubmissionView] = useState<'new_ads' | 'changes'>('new_ads');
-  const [loading, setLoading] = useState(true);
-  const [manualRefreshing, setManualRefreshing] = useState(false);
+  const [showChanges, setShowChanges] = useState(false);
+  const [changesRequested, setChangesRequested] = useState(false);
+  const [submissionState, setSubmissionState] = useState<RequestLoadState>('loading');
+  const [changeState, setChangeState] = useState<RequestLoadState>('loading');
+  const adSubmissions = useMemo(() => submissions.filter(submission => !submission.renewalRequest), [submissions]);
+  const pendingAdCount = submissionState === 'ready' ? adSubmissions.filter(submission => submission.status === 'pending').length : null;
+  const adSubmissionCount = submissionState === 'ready' ? adSubmissions.length : null;
+  const [submissionRevision, setSubmissionRevision] = useState(0);
+  const [changeRevision, setChangeRevision] = useState(0);
   const [cleaningUp, setCleaningUp] = useState(false);
   const [selectedReceipt, setSelectedReceipt] = useState<string | null>(null);
-  const [filter, setFilter] = useState<'all' | 'pending' | 'approved' | 'rejected' | 'archived'>('pending');
   const [supportFilter, setSupportFilter] = useState<'all' | 'pending' | 'replied'>('pending');
   const [replyInputMap, setReplyInputMap] = useState<Record<string, string>>({});
   const [actionLoading, setActionLoading] = useState<string | null>(null);
@@ -166,12 +171,35 @@ export const AdminPanel: React.FC = () => {
     getPushSubscribersCount().then(count => setPushSubscribersCount(count));
   }, []);
 
-  useEffect(() => subscribeToAdChangeRequests(setAdChangeRequests), []);
+  useEffect(() => {
+    if (!changesRequested || !user?.isAdmin) return;
+    const controller = new AbortController();
+    setChangeState('loading');
+    const timeout = window.setTimeout(() => {
+      controller.abort();
+      setChangeState('error');
+    }, 12000);
+    loadAdChangeRequests(controller.signal).then(items => {
+      if (controller.signal.aborted) return;
+      setAdChangeRequests(items);
+      setChangeState('ready');
+    }).catch(error => {
+      if (controller.signal.aborted) return;
+      console.warn('Failed to load ad change requests:', error);
+      setChangeState('error');
+    }).finally(() => window.clearTimeout(timeout));
+    return () => {
+      controller.abort();
+      window.clearTimeout(timeout);
+    };
+  }, [changesRequested, changeRevision, user?.id, user?.isAdmin]);
 
   const handleReviewAdChange = async (request: AdChangeRequest, decision: 'approve' | 'reject') => {
+    if (actionLoading || request.status !== 'pending' || (decision === 'approve' && request.requestType === 'archive')) return;
     setActionLoading(`change-${request.id}`);
     try {
       await reviewAdChangeRequest(request.id, decision);
+      setChangeRevision(version => version + 1);
       alert(lang === 'ar'
         ? (decision === 'approve' ? 'تم اعتماد التغيير بنفس رقم الإعلان والفعالية الحاليين.' : 'تم رفض طلب التغيير.')
         : (decision === 'approve' ? 'Change approved without changing the ad or event numbers.' : 'Change request rejected.'));
@@ -1173,224 +1201,88 @@ export const AdminPanel: React.FC = () => {
   };
 
   useEffect(() => {
-    const loadLocal = (): AdSubmission[] => {
-      try {
-        const local = JSON.parse(localStorage.getItem('dwm_ad_submissions') || '[]');
-        return local as AdSubmission[];
-      } catch (e) {
-        return [];
+    if (!user?.isAdmin) return;
+    let disposed = false;
+    let unsubscribe: (() => void) | undefined;
+    let timeout: number | undefined;
+    const showError = () => {
+      window.clearTimeout(timeout);
+      timeout = undefined;
+      setSubmissions([]);
+      setSubmissionState('error');
+    };
+    const awaitServer = () => {
+      if (timeout !== undefined) return;
+      setSubmissions([]);
+      setSubmissionState('loading');
+      timeout = window.setTimeout(showError, 12000);
+    };
+
+    awaitServer();
+    auth.authStateReady().then(() => {
+      if (disposed) return;
+      if (!auth.currentUser) {
+        showError();
+        return;
       }
-    };
-
-    const mergeAndSet = (firebaseList: AdSubmission[]) => {
-      const localList = loadLocal();
-      const map = new Map<string, AdSubmission>();
-      localList.forEach(item => map.set(item.id, item));
-      firebaseList.forEach(item => map.set(item.id, item));
-      
-      const merged = Array.from(map.values());
-      merged.sort((a, b) => new Date(b.submittedAt).getTime() - new Date(a.submittedAt).getTime());
-      setSubmissions(merged);
-      setLoading(false);
-    };
-
-    const initialLocal = loadLocal();
-    if (initialLocal.length > 0) {
-      setSubmissions(initialLocal);
-      setLoading(false);
-    }
-
-    const unsubscribe = subscribeToAdSubmissions(
-      (list) => {
-        mergeAndSet(list);
-      },
-      user?.id,
-      true
-    );
-    return () => unsubscribe();
-  }, []);
-
-  const handleManualRefresh = () => {
-    if (manualRefreshing) return;
-    setManualRefreshing(true);
-    setLoading(true);
-    
-    const unsubscribe = subscribeToAdSubmissions(
-      (list) => {
-        const loadLocal = (): AdSubmission[] => {
-        try {
-          const local = JSON.parse(localStorage.getItem('dwm_ad_submissions') || '[]');
-          return local as AdSubmission[];
-        } catch (e) {
-          return [];
-        }
-      };
-
-      const localList = loadLocal();
-      const map = new Map<string, AdSubmission>();
-      localList.forEach(item => map.set(item.id, item));
-      list.forEach(item => map.set(item.id, item));
-      
-      const merged = Array.from(map.values());
-      merged.sort((a, b) => new Date(b.submittedAt).getTime() - new Date(a.submittedAt).getTime());
-      setSubmissions(merged);
-      setLoading(false);
-      setManualRefreshing(false);
+      unsubscribe = subscribeToAdSubmissions(list => {
+        window.clearTimeout(timeout);
+        timeout = undefined;
+        setSubmissions(list);
+        setSubmissionState('ready');
+      }, user.id, true, { onWaiting: awaitServer, onError: showError });
+    }).catch(error => {
+      if (disposed) return;
+      console.warn('Failed to start admin ad subscription:', error);
+      showError();
     });
 
-    // Fallback/Safety timeout to clear loading if Firestore has no updates or is offline
-    setTimeout(() => {
-      setLoading(false);
-      setManualRefreshing(false);
-      unsubscribe();
-    }, 2000);
-  };
+    return () => {
+      disposed = true;
+      window.clearTimeout(timeout);
+      unsubscribe?.();
+    };
+  }, [submissionRevision, user?.id, user?.isAdmin]);
 
-  const updateLocalStorageItem = (updatedSub: AdSubmission | null, deleteId?: string) => {
-    try {
-      let local: AdSubmission[] = JSON.parse(localStorage.getItem('dwm_ad_submissions') || '[]');
-      if (deleteId) {
-        local = local.filter(item => item.id !== deleteId);
-      } else if (updatedSub) {
-        const index = local.findIndex(item => item.id === updatedSub.id);
-        if (index >= 0) {
-          local[index] = updatedSub;
-        } else {
-          local.unshift(updatedSub);
-        }
-      }
-      localStorage.setItem('dwm_ad_submissions', JSON.stringify(local));
-      
-      // Update state immediately
-      setSubmissions(prev => {
-        if (deleteId) return prev.filter(item => item.id !== deleteId);
-        if (updatedSub) {
-          const exists = prev.some(item => item.id === updatedSub.id);
-          if (exists) return prev.map(item => item.id === updatedSub.id ? updatedSub : item);
-          return [updatedSub, ...prev];
-        }
-        return prev;
-      });
-    } catch (e) {}
+  const handleManualRefresh = () => {
+    if (!showChanges || submissionState === 'error') setSubmissionRevision(version => version + 1);
+    if (showChanges && (changeState === 'error' || submissionState === 'ready')) {
+      setChangeRevision(version => version + 1);
+    }
   };
 
   const handleApprove = async (sub: AdSubmission) => {
+    if (actionLoading || submissionState !== 'ready') return;
+    const position = submissionPositions[sub.id];
+    if (typeof position === 'number' && (!Number.isSafeInteger(position) || position < 1)) {
+      alert(lang === 'ar' ? 'أدخل ترتيبًا صحيحًا يبدأ من 1، أو اتركه فارغًا.' : 'Enter a whole-number position of 1 or higher, or leave it blank.');
+      return;
+    }
     setActionLoading(sub.id);
     try {
-      const positionValue = submissionPositions[sub.id] !== undefined && submissionPositions[sub.id] !== '' 
-        ? (Number(submissionPositions[sub.id]) || 999999) 
-        : (sub.eventData?.position || Number(adminPosition) || 999999);
+      const result = await reviewAdSubmission(sub.id, 'approve', Boolean(sub.renewalRequest), {
+        eventRef: events.reduce((maximum, { eventRef }) =>
+          typeof eventRef === 'number' && Number.isSafeInteger(eventRef) ? Math.max(maximum, eventRef) : maximum, 1000) + 1,
+        position: typeof position === 'number' ? position : undefined,
+        defaultPosition: Number(adminPosition) || 999999,
+      });
+      if (result.status !== 'approved') return;
+      const { event: publishedEvent, request } = result;
+      const newEventRef = publishedEvent.eventRef || '—';
+      announcePublishedAd(publishedEvent);
 
-      // 1. Create and publish the actual event
-      let maxRef = 1000;
-      const assignedRefs = events.map(e => e.eventRef).filter((r): r is number => typeof r === 'number');
-      if (assignedRefs.length > 0) {
-        maxRef = Math.max(...assignedRefs);
-      }
-      const newEventRef = maxRef + 1;
-      
-      const eventId = sub.eventData?.id || `ev_${sub.adType || 'vip'}_${Date.now()}`;
-      const promoDays = sub.pricing?.days || 30;
-      const expiresAtDate = new Date(Date.now() + promoDays * 86400000).toISOString();
-      
-      let safeEventDate = sub.eventData?.eventDate;
-      if (!safeEventDate || isNaN(new Date(safeEventDate).getTime()) || isEventExpired(safeEventDate)) {
-        safeEventDate = new Date(Date.now() + promoDays * 86400000).toISOString();
-      }
-
-      const mediaUrlToUse = (sub.mediaUrl || sub.eventData?.mediaUrl || 'https://images.unsplash.com/photo-1545224144-b38cd309ef69?auto=format&fit=crop&w=1200&q=80').trim();
-      let thumbUrlToUse = (sub.thumbnailUrl || sub.eventData?.thumbnailUrl || mediaUrlToUse).trim();
-      if (sub.mediaType === 'video' && mediaUrlToUse.includes('cloudinary.com')) {
-        thumbUrlToUse = mediaUrlToUse.replace(/\.[^.]+$/, '.jpg');
-      }
-
-      const publishedEvent: DanceEvent = {
-        id: eventId,
-        archiveSubmissionId: sub.id,
-        archiveExpiresAt: expiresAtDate,
-        titleAr: sub.eventData?.titleAr || sub.titleAr || 'إعلان جديد',
-        titleEn: sub.eventData?.titleEn || sub.titleEn || 'New Published Ad',
-        descriptionAr: sub.eventData?.descriptionAr || sub.descriptionAr || 'تفاصيل الإعلان والفعالية',
-        descriptionEn: sub.eventData?.descriptionEn || sub.descriptionEn || 'Ad & Event details',
-        category: sub.eventData?.category || sub.category || 'party',
-        styles: sub.eventData?.styles || sub.styles || ['Salsa'],
-        searchKeywords: sub.eventData?.searchKeywords || sub.searchKeywords || [],
-        mediaType: sub.mediaType || sub.eventData?.mediaType || 'image',
-        mediaUrl: mediaUrlToUse,
-        thumbnailUrl: thumbUrlToUse,
-        uploadDate: new Date().toISOString(),
-        createdSource: 'approved_submission',
-        eventDate: safeEventDate,
-        eventStartTime: sub.eventData?.eventDate === safeEventDate ? sub.eventData.eventStartTime || '' : '',
-        priceAr: sub.eventData?.priceAr?.trim() || '',
-        priceEn: sub.eventData?.priceEn?.trim() || '',
-        location: sub.eventData?.location || {
-          nameAr: 'القاهرة، مصر',
-          nameEn: 'Cairo, Egypt',
-          addressAr: 'القاهرة، مصر',
-          addressEn: 'Cairo, Egypt',
-          googleMapsUrl: '',
-          lat: 30.0444,
-          lng: 31.2357,
-          governorateAr: 'القاهرة',
-          governorateEn: 'Cairo',
-          areaAr: 'القاهرة',
-          areaEn: 'Cairo'
-        },
-        contact: sub.eventData?.contact || {
-          organizerName: sub.advertiserName || 'المعلن',
-          phone: sub.phone || '',
-          whatsapp: sub.phone || ''
-        },
-        eventRef: newEventRef,
-        likesCount: 0,
-        viewsCount: 0,
-        isFeatured: (sub.adType as string) === 'vip' || sub.eventData?.adType === 'vip',
-        isWeeklyPromo: positionValue === 1,
-        position: positionValue,
-        adType: sub.adType || sub.eventData?.adType || 'standard',
-        creatorId: sub.advertiserId || sub.eventData?.creatorId,
-        creatorName: sub.advertiserName || sub.eventData?.creatorName,
-        isEmpty: false,
-        // This flag is set only after the admin approves and publishes the submission.
-        seoIndexable: true,
-        createdSource: 'approved_submission'
-      };
-
-      // Persist the event first and verify success before approving the submission.
-      const eventSaved = await saveEventToFirestore(publishedEvent);
-      if (!eventSaved) {
-        throw new Error('Failed to publish event to Firestore; submission remains pending.');
-      }
-      // Keep local state in sync after the Firestore write succeeds.
-      addNewEvent(publishedEvent);
-
-      // 2. Update submission status in Firestore with expiration timestamp
-      const updated: AdSubmission = { 
-        ...sub,
-        eventRef: newEventRef,
-        status: 'approved',
-        userRead: false,
-        reviewedAt: new Date().toISOString(),
-        expiresAt: expiresAtDate,
-        eventData: publishedEvent
-      };
-      
-      updateLocalStorageItem(updated);
-      await saveAdSubmissionToFirestore(updated);
-      
       // Send personal notification to the user with the event code and attendance count (initially 0)
-      if (sub.advertiserId) {
+      if (request.advertiserId) {
         try {
           const { saveNotificationToFirestore } = await import('../../lib/firebase');
           await saveNotificationToFirestore({
-            id: `notif_appr_${Date.now()}_${sub.id}`,
-            userId: sub.advertiserId,
+            id: `notif_appr_${Date.now()}_${request.id}`,
+            userId: request.advertiserId,
             type: 'system',
             titleAr: 'تم تفعيل إعلانك بنجاح! 🎉',
             titleEn: 'Your Ad is Approved! 🎉',
-            messageAr: `تمت الموافقة على نشر إعلانك "${sub.titleAr}". كود الحدث (الرقم المرجعي) الخاص بك هو: ${newEventRef}. عدد الحضور الفعلي حالياً: 0. استخدم هذا الكود للبحث عن إعلانك أو لمشاركته مع الآخرين.`,
-            messageEn: `Your ad "${sub.titleEn}" has been published. Your Event Code is: ${newEventRef}. Actual attendees count: 0. Use this code to search or share your ad.`,
+            messageAr: `تمت الموافقة على نشر إعلانك "${request.titleAr}". كود الحدث (الرقم المرجعي) الخاص بك هو: ${newEventRef}. عدد الحضور الفعلي حالياً: 0. استخدم هذا الكود للبحث عن إعلانك أو لمشاركته مع الآخرين.`,
+            messageEn: `Your ad "${request.titleEn}" has been published. Your Event Code is: ${newEventRef}. Actual attendees count: 0. Use this code to search or share your ad.`,
             date: new Date().toISOString(),
             read: false
           });
@@ -1413,13 +1305,13 @@ export const AdminPanel: React.FC = () => {
 
         for (const adminId of adminIds) {
           await saveNotificationToFirestore({
-            id: `notif_appr_adm_${Date.now()}_${adminId}_${sub.id}`,
+            id: `notif_appr_adm_${Date.now()}_${adminId}_${request.id}`,
             userId: adminId,
             type: 'system',
             titleAr: 'تمت الموافقة على إعلان ونشره! 📢',
             titleEn: 'Ad Approved & Published! 📢',
-            messageAr: `تمت الموافقة على نشر إعلان "${sub.titleAr}". كود الحدث (الرقم المرجعي) الخاص به هو: ${newEventRef}. عدد الحضور الفعلي حالياً: 0. المعلن: ${sub.advertiserName || 'مستخدم'}.`,
-            messageEn: `The ad "${sub.titleEn}" has been approved. Event Code: ${newEventRef}. Actual attendees count: 0. Advertiser: ${sub.advertiserName || 'User'}.`,
+            messageAr: `تمت الموافقة على نشر إعلان "${request.titleAr}". كود الحدث (الرقم المرجعي) الخاص به هو: ${newEventRef}. عدد الحضور الفعلي حالياً: 0. المعلن: ${request.advertiserName || 'مستخدم'}.`,
+            messageEn: `The ad "${request.titleEn}" has been approved. Event Code: ${newEventRef}. Actual attendees count: 0. Advertiser: ${request.advertiserName || 'User'}.`,
             date: new Date().toISOString(),
             read: false
           });
@@ -1431,6 +1323,10 @@ export const AdminPanel: React.FC = () => {
       alert(lang === 'ar' ? `✅ تم قبول ونشر الإعلان "${publishedEvent.titleAr}" بنجاح!` : `✅ Ad "${publishedEvent.titleEn}" approved and published successfully!`);
     } catch (err) {
       console.error('Error approving ad:', err);
+      const missingEvent = err instanceof Error && err.message === 'RENEWAL_EVENT_NOT_FOUND';
+      alert(missingEvent
+        ? (lang === 'ar' ? 'تعذر اعتماد التجديد لأن الإعلان المرتبط غير موجود.' : 'The renewal could not be approved because its linked ad is missing.')
+        : (lang === 'ar' ? 'تعذر حفظ الموافقة. تحقّق من حالة الطلب وأعد المحاولة.' : 'Could not save the approval. Check the request status and retry.'));
     } finally {
       setActionLoading(null);
     }
@@ -1482,17 +1378,13 @@ export const AdminPanel: React.FC = () => {
   };
 
   const handleReject = async (sub: AdSubmission) => {
+    if (actionLoading || submissionState !== 'ready') return;
     setActionLoading(sub.id);
     try {
-      const updated: AdSubmission = {
-        ...sub,
-        status: 'rejected',
-        userRead: false,
-        reviewedAt: new Date().toISOString()
-      };
-      
-      await saveAdSubmissionToFirestore(updated);
-
+      await reviewAdSubmission(sub.id, 'reject', Boolean(sub.renewalRequest));
+    } catch (error) {
+      console.error('Error rejecting ad:', error);
+      alert(lang === 'ar' ? 'تعذر حفظ الرفض. تحقّق من حالة الطلب وأعد المحاولة.' : 'Could not save the rejection. Check the request status and retry.');
     } finally {
       setActionLoading(null);
     }
@@ -1547,7 +1439,12 @@ export const AdminPanel: React.FC = () => {
     const sub = submissions.find(s => s.id === id);
     const confirmed = await triggerConfirm(lang === 'ar' ? 'هل أنت متأكد من حذف هذا السجل وجميع البيانات المرتبطة به نهائياً؟' : 'Are you sure you want to delete this record and all associated data permanently?');
     if (confirmed) {
-      updateLocalStorageItem(null, id);
+      try {
+        const local: AdSubmission[] = JSON.parse(localStorage.getItem('dwm_ad_submissions') || '[]');
+        localStorage.setItem('dwm_ad_submissions', JSON.stringify(local.filter(item => item.id !== id)));
+      } catch {
+        // The existing browser cache is independent of the confirmed admin list.
+      }
       
       if (sub) {
         // Delete media from Cloudinary
@@ -1606,12 +1503,6 @@ export const AdminPanel: React.FC = () => {
     document.body.removeChild(a);
     URL.revokeObjectURL(url);
   };
-
-  const filteredSubmissions = submissions.filter(s => {
-    if (filter === 'all') return true;
-    return s.status === filter;
-  });
-
 
   const handleSendNotification = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -1895,16 +1786,21 @@ export const AdminPanel: React.FC = () => {
         {selectedReceipt && (
           <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/90 backdrop-blur-md">
             <motion.div
+              role="dialog"
+              aria-modal="true"
+              aria-labelledby="ad-request-receipt-title"
               initial={{ opacity: 0, scale: 0.8 }}
               animate={{ opacity: 1, scale: 1 }}
               exit={{ opacity: 0, scale: 0.8 }}
               className="relative max-w-2xl w-full max-h-[85vh] rounded-3xl overflow-hidden bg-neutral-900 border border-amber-500/40 p-3 shadow-2xl flex flex-col"
             >
               <div className="flex items-center justify-between pb-3 px-2 border-b border-white/10">
-                <span className="font-bold text-white text-sm">
+                <span id="ad-request-receipt-title" className="font-bold text-white text-sm">
                   {lang === 'ar' ? 'إيصال التحويل البنكي أو إنستاباي' : 'Bank Transfer Receipt'}
                 </span>
                 <button
+                  type="button"
+                  aria-label={lang === 'ar' ? 'إغلاق الإيصال' : 'Close receipt'}
                   onClick={() => setSelectedReceipt(null)}
                   className="p-1.5 rounded-full bg-neutral-800 text-white hover:bg-red-500 transition-colors"
                 >
@@ -1933,7 +1829,7 @@ export const AdminPanel: React.FC = () => {
               id: 'submissions',
               label: lang === 'ar' ? 'طلبات الإعلانات' : 'Ads Submissions',
               icon: Crown,
-              badge: submissions.filter(s => s.status === 'pending').length || null,
+              badge: pendingAdCount || null,
               badgeColor: 'bg-amber-500 text-neutral-950',
             },
             {
@@ -2066,7 +1962,7 @@ export const AdminPanel: React.FC = () => {
             <div>
               <div className="flex items-center gap-2">
                 <h2 className="text-base sm:text-lg font-black text-neutral-900 dark:text-white">
-                  {adminSection === 'submissions' && (lang === 'ar' ? 'مراجعة طلبات الإعلانات VIP' : 'VIP Ad Submissions')}
+                  {adminSection === 'submissions' && (lang === 'ar' ? 'إدارة طلبات الإعلانات' : 'Manage Ad Requests')}
                   {adminSection === 'database' && (lang === 'ar' ? 'مستكشف قاعدة البيانات المباشر' : 'Live Database Inspector')}
                   {adminSection === 'support' && (lang === 'ar' ? 'صندوق رسائل ومقترحات التطبيق' : 'Support Messages & Feedback')}
                   {adminSection === 'users' && (lang === 'ar' ? 'إدارة ومراقبة مستخدمي التطبيق' : 'App Users Management')}
@@ -2083,7 +1979,7 @@ export const AdminPanel: React.FC = () => {
                 </span>
               </div>
               <p className="text-xs text-neutral-500 dark:text-neutral-400 mt-0.5 line-clamp-1">
-                {adminSection === 'submissions' && (lang === 'ar' ? 'مراجعة وتفعيل الإعلانات الفاخرة وتتبع إيصالات التحويل البنكي.' : 'Manage premium ad campaigns, analyze bank receipts, and activate VIP slots.')}
+                {adminSection === 'submissions' && (lang === 'ar' ? 'راجع طلبات النشر والتعديل والتجديد لجميع أنواع الإعلانات.' : 'Review publication, change, and renewal requests for all ad types.')}
                 {adminSection === 'database' && (lang === 'ar' ? 'استعراض البيانات والفعاليات والإشعارات وحذف المخلفات بشكل مباشر.' : 'Real-time viewer of live Firestore collections, schemas, and events.')}
                 {adminSection === 'support' && (lang === 'ar' ? 'التواصل المباشر وحل المشاكل التقنية للأعضاء وإرسال الردود الرسمية.' : 'Read user feedback and inquiries directly and send notifications.')}
                 {adminSection === 'users' && (lang === 'ar' ? 'البحث عن الحسابات بالأرقام السرية أو الإيميل، تجميد أو حذف الأعضاء.' : 'Audit member profiles, passwords, registration dates, suspend or delete records.')}
@@ -2186,9 +2082,9 @@ export const AdminPanel: React.FC = () => {
               </div>
               <div className="flex items-baseline justify-center gap-1.5">
                 <span className="text-xl sm:text-2xl font-black text-amber-600 dark:text-amber-400 font-mono">
-                  {submissions.filter(s => s.status === 'pending').length}
+                  {pendingAdCount ?? '—'}
                 </span>
-                <span className="text-[10px] text-neutral-400 font-medium">/ {submissions.length}</span>
+                <span className="text-[10px] text-neutral-400 font-medium">/ {adSubmissionCount ?? '—'}</span>
               </div>
             </div>
 
@@ -2254,8 +2150,8 @@ export const AdminPanel: React.FC = () => {
                   </h4>
                   <p className="text-[11px] text-amber-800/80 dark:text-amber-300/80">
                     {lang === 'ar' 
-                      ? `${submissions.filter(s => s.status === 'pending').length} إعلان معلق • ${bookings.filter(b => b.status === 'pending').length} حجز تذاكر معلق • ${supportMessages.filter(m => !m.reply).length} رسالة دعم`
-                      : `${submissions.filter(s => s.status === 'pending').length} pending ads • ${bookings.filter(b => b.status === 'pending').length} pending bookings • ${supportMessages.filter(m => !m.reply).length} unreplied support`}
+                      ? `${pendingAdCount ?? '—'} إعلان معلق • ${bookings.filter(b => b.status === 'pending').length} حجز تذاكر معلق • ${supportMessages.filter(m => !m.reply).length} رسالة دعم`
+                      : `${pendingAdCount ?? '—'} pending ads • ${bookings.filter(b => b.status === 'pending').length} pending bookings • ${supportMessages.filter(m => !m.reply).length} unreplied support`}
                   </p>
                 </div>
               </div>
@@ -2322,12 +2218,12 @@ export const AdminPanel: React.FC = () => {
               {[
                 {
                   id: 'submissions',
-                  title: lang === 'ar' ? 'طلبات الإعلانات VIP' : 'VIP Ad Submissions',
+                  title: lang === 'ar' ? 'إدارة طلبات الإعلانات' : 'Manage Ad Requests',
                   desc: lang === 'ar' ? 'اعتماد الإعلانات وفحص الإيصالات' : 'Approve ads & check receipts',
                   icon: Crown,
                   color: 'amber',
-                  badge: submissions.filter(s => s.status === 'pending').length > 0 
-                    ? `${submissions.filter(s => s.status === 'pending').length} ${lang === 'ar' ? 'معلق' : 'Pending'}` 
+                  badge: pendingAdCount
+                    ? `${pendingAdCount} ${lang === 'ar' ? 'معلق' : 'Pending'}`
                     : null,
                   badgeType: 'amber'
                 },
@@ -3552,7 +3448,7 @@ export const AdminPanel: React.FC = () => {
             >
               <Table className="h-4 w-4" />
               <span className="font-mono">ad_submissions/</span>
-              <span className="px-1.5 py-0.2 rounded-full bg-black/30 text-[10px] font-mono">{submissions.length}</span>
+              <span className="px-1.5 py-0.2 rounded-full bg-black/30 text-[10px] font-mono">{submissionState === 'ready' ? submissions.length : '—'}</span>
             </button>
 
             <button
@@ -3789,7 +3685,7 @@ export const AdminPanel: React.FC = () => {
           {dbSubTab === 'submissions' && (
             <div className="space-y-3">
               <div className="flex items-center justify-between text-xs font-bold text-neutral-400 px-2">
-                <span>{lang === 'ar' ? `طلبات وفواتير إعلانات VIP (${submissions.length} وثيقة في Firestore)` : `Stored Ad Submissions (${submissions.length} docs in Firestore)`}</span>
+                <span>{lang === 'ar' ? `طلبات وفواتير الإعلانات (${submissionState === 'ready' ? submissions.length : '—'} وثيقة في Firestore)` : `Stored Ad Submissions (${submissionState === 'ready' ? submissions.length : '—'} docs in Firestore)`}</span>
                 <span className="font-mono text-[11px] text-blue-400 select-all">/databases/(default)/documents/ad_submissions</span>
               </div>
               <div className="grid grid-cols-1 gap-3">
@@ -3913,520 +3809,25 @@ export const AdminPanel: React.FC = () => {
       )}
 
       {adminSection === 'submissions' && (
-        <div>
-          {/* Filter Tabs */}
-          <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 mb-6">
-            <div className="flex items-center gap-2 p-1.5 rounded-2xl bg-neutral-950 border border-neutral-800 w-fit">
-              <button
-                onClick={() => setSubmissionView('new_ads')}
-                className={`px-3 py-2 rounded-xl text-xs font-bold ${submissionView === 'new_ads' ? 'bg-amber-500 text-neutral-950' : 'text-neutral-400'}`}
-              >
-                {lang === 'ar' ? 'طلبات الإعلانات الجديدة' : 'New ads'}
-              </button>
-              <button
-                onClick={() => setSubmissionView('changes')}
-                className={`px-3 py-2 rounded-xl text-xs font-bold ${submissionView === 'changes' ? 'bg-sky-500 text-white' : 'text-neutral-400'}`}
-              >
-                {lang === 'ar' ? `طلبات التعديل والتجديد (${adChangeRequests.filter(item => item.status === 'pending').length})` : `Changes (${adChangeRequests.filter(item => item.status === 'pending').length})`}
-              </button>
-            </div>
-            <div className="flex flex-wrap items-center gap-1.5 p-1.5 rounded-2xl bg-neutral-900 border border-neutral-800 text-xs font-bold w-full lg:w-auto">
-              <button
-                onClick={() => setFilter('pending')}
-                className={`px-4 py-2 rounded-xl transition-all flex items-center gap-1.5 cursor-pointer ${
-                  filter === 'pending' ? 'bg-amber-500 text-neutral-950 shadow-md font-black' : 'text-neutral-400 hover:text-white'
-                }`}
-              >
-                <Clock className="h-3.5 w-3.5" />
-                <span>{lang === 'ar' ? 'قيد المراجعة' : 'Pending'}</span>
-                <span className="ml-1 px-1.5 py-0.2 rounded-full bg-black/30 text-[10px]">
-                  {submissions.filter(s => s.status === 'pending').length}
-                </span>
-              </button>
-
-              <button
-                onClick={() => setFilter('approved')}
-                className={`px-4 py-2 rounded-xl transition-all flex items-center gap-1.5 cursor-pointer ${
-                  filter === 'approved' ? 'bg-emerald-500 text-neutral-950 shadow-md font-black' : 'text-neutral-400 hover:text-white'
-                }`}
-              >
-                <CheckCircle className="h-3.5 w-3.5" />
-                <span>{lang === 'ar' ? 'المفعلة (مقبول)' : 'Approved'}</span>
-                <span className="ml-1 px-1.5 py-0.2 rounded-full bg-black/30 text-[10px]">
-                  {submissions.filter(s => s.status === 'approved').length}
-                </span>
-              </button>
-
-              <button
-                onClick={() => setFilter('rejected')}
-                className={`px-4 py-2 rounded-xl transition-all flex items-center gap-1.5 cursor-pointer ${
-                  filter === 'rejected' ? 'bg-red-500 text-white shadow-md font-black' : 'text-neutral-400 hover:text-white'
-                }`}
-              >
-                <XCircle className="h-3.5 w-3.5" />
-                <span>{lang === 'ar' ? 'المرفوضة' : 'Rejected'}</span>
-                <span className="ml-1 px-1.5 py-0.2 rounded-full bg-black/30 text-[10px]">
-                  {submissions.filter(s => s.status === 'rejected').length}
-                </span>
-              </button>
-
-              <button
-                onClick={() => setFilter('archived')}
-                className={`px-4 py-2 rounded-xl transition-all flex items-center gap-1.5 cursor-pointer ${
-                  filter === 'archived' ? 'bg-amber-600 text-white shadow-md font-black' : 'text-neutral-400 hover:text-white'
-                }`}
-              >
-                <Clock className="h-3.5 w-3.5" />
-                <span>{lang === 'ar' ? 'الأرشيف (بحد أقصى شهر)' : 'Archived (Max 1 Mo)'}</span>
-                <span className="ml-1 px-1.5 py-0.2 rounded-full bg-black/30 text-[10px]">
-                  {submissions.filter(s => s.status === 'archived').length}
-                </span>
-              </button>
-
-              <button
-                onClick={() => setFilter('all')}
-                className={`px-4 py-2 rounded-xl transition-all flex items-center gap-1.5 cursor-pointer ${
-                  filter === 'all' ? 'bg-neutral-700 text-white shadow-md font-black' : 'text-neutral-400 hover:text-white'
-                }`}
-              >
-                <span>{lang === 'ar' ? 'الكل' : 'All'}</span>
-                <span className="ml-1 px-1.5 py-0.2 rounded-full bg-black/30 text-[10px]">
-                  {submissions.length}
-                </span>
-              </button>
-            </div>
-
-            <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 w-full lg:w-auto">
-              <button
-                onClick={handleAutoScanExpired}
-                className="flex items-center justify-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-gradient-to-r from-amber-500 to-amber-600 text-neutral-950 font-extrabold text-xs hover:from-amber-400 hover:to-amber-500 shadow-md gold-glow transition-all cursor-pointer w-full sm:w-auto"
-                title="Scan approved ads and move expired ones to archive with instant advertiser alert"
-              >
-                <Clock className="h-3.5 w-3.5 shrink-0" />
-                <span>{lang === 'ar' ? '⚡ فحص ونقل المنتهي للأرشيف وتنبيه المعلن' : '⚡ Auto-Archive Expired & Notify'}</span>
-              </button>
-
-              <button
-                onClick={handleManualRefresh}
-                disabled={manualRefreshing || loading}
-                title={lang === 'ar' ? 'تحديث ومزامنة البيانات من فليستور الآن' : 'Force refresh data from Firestore now'}
-                className="text-xs text-neutral-300 font-mono flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-neutral-900 border border-neutral-800/60 hover:bg-neutral-800 hover:border-amber-500/30 transition-all cursor-pointer shadow-md disabled:opacity-50"
-              >
-                <RefreshCw className={`h-3.5 w-3.5 text-amber-400 ${(loading || manualRefreshing) ? 'animate-spin' : ''}`} />
-                <span>
-                  {manualRefreshing 
-                    ? (lang === 'ar' ? 'جاري التحديث...' : 'Syncing...') 
-                    : (lang === 'ar' ? 'تحديث تلقائي لحظي' : 'Live Firebase Sync')}
-                </span>
-              </button>
-            </div>
-          </div>
-
-      {/* Change requests keep the original ad and event identifiers unchanged. */}
-      {submissionView === 'changes' ? (
-        <div className="space-y-4">
-          {adChangeRequests.filter(item => item.status === 'pending').length === 0 ? (
-            <div className="rounded-3xl border border-neutral-800 bg-neutral-900/60 p-12 text-center text-neutral-400">
-              <FileText className="h-12 w-12 mx-auto text-neutral-600 mb-3" />
-              <h3 className="text-lg font-bold text-white mb-1">{lang === 'ar' ? 'لا توجد طلبات تعديل أو تجديد معلقة' : 'No pending change requests'}</h3>
-            </div>
-          ) : adChangeRequests.filter(item => item.status === 'pending').map((request) => {
-            const current = submissions.find(sub => sub.id === request.targetId);
-            const proposed = request.proposedData || {};
-            const currentImage = current?.eventData?.mediaUrl || current?.mediaUrl;
-            const proposedImage = proposed.eventData?.mediaUrl || proposed.mediaUrl || currentImage;
-            return (
-              <div key={request.id} className="rounded-2xl border border-sky-500/30 bg-neutral-900 p-5 space-y-4">
-                <div className="flex flex-wrap justify-between gap-3">
-                  <div>
-                    <div className="text-sky-300 font-bold text-sm">{lang === 'ar' ? 'طلب تغيير إعلان' : 'Ad change request'} · {request.requestType}</div>
-                    <div className="text-xs text-neutral-400 mt-1">{current?.titleAr || request.targetId} — {current?.advertiserName || request.advertiserId}</div>
-                  </div>
-                  <div className="text-[11px] text-neutral-500">{new Date(request.submittedAt).toLocaleString(lang === 'ar' ? 'ar-EG' : 'en-US')}</div>
-                </div>
-                <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
-                  <div className="rounded-xl bg-neutral-950 border border-white/10 p-3">
-                    <div className="text-neutral-500 mb-2">{lang === 'ar' ? 'الحالي' : 'Current'}</div>
-                    <div className="font-bold text-white">{current?.titleAr || '-'}</div>
-                    <div className="text-amber-300 mt-1">{current?.eventData?.priceAr || '-'}</div>
-                    {currentImage && <img src={currentImage} alt="Current ad" className="mt-3 w-full h-32 object-cover rounded-lg" />}
-                  </div>
-                  <div className="rounded-xl bg-sky-950/30 border border-sky-500/20 p-3">
-                    <div className="text-sky-300 mb-2">{lang === 'ar' ? 'المطلوب بعد الموافقة' : 'Requested after approval'}</div>
-                    <div className="font-bold text-white">{proposed.titleAr || proposed.eventData?.titleAr || current?.titleAr || '-'}</div>
-                    <div className="text-amber-300 mt-1">{proposed.eventData?.priceAr || current?.eventData?.priceAr || '-'}</div>
-                    {proposedImage && <img src={proposedImage} alt="Requested ad" className="mt-3 w-full h-32 object-cover rounded-lg" />}
-                  </div>
-                </div>
-                <div className="flex flex-wrap gap-2 justify-end border-t border-white/10 pt-3">
-                  <button onClick={() => handleReviewAdChange(request, 'reject')} disabled={actionLoading === `change-${request.id}`} className="px-4 py-2 rounded-xl bg-red-500/15 text-red-300 border border-red-500/30 text-xs font-bold disabled:opacity-50">
-                    {lang === 'ar' ? 'رفض الطلب' : 'Reject'}
-                  </button>
-                  <button onClick={() => handleReviewAdChange(request, 'approve')} disabled={actionLoading === `change-${request.id}`} className="px-4 py-2 rounded-xl bg-emerald-500 text-neutral-950 text-xs font-black disabled:opacity-50">
-                    {lang === 'ar' ? 'قبول التغييرات' : 'Approve changes'}
-                  </button>
-                </div>
-              </div>
-            );
-          })}
-        </div>
-      ) : loading ? (
-        <div className="py-20 text-center text-neutral-400">
-          <RefreshCw className="h-8 w-8 animate-spin mx-auto text-amber-400 mb-3" />
-          <p className="text-sm font-bold">{lang === 'ar' ? 'جاري جلب الفواتير وطلبات الإعلانات من فايبر بيز...' : 'Loading submissions from Firebase...'}</p>
-        </div>
-      ) : filteredSubmissions.length === 0 ? (
-        <div className="rounded-3xl border border-neutral-800 bg-neutral-900/60 p-12 text-center text-neutral-400">
-          <FileText className="h-12 w-12 mx-auto text-neutral-600 mb-3" />
-          <h3 className="text-lg font-bold text-white mb-1">
-            {lang === 'ar' ? 'لا توجد طلبات في هذه القائمة' : 'No submissions found in this list'}
-          </h3>
-          <p className="text-xs text-neutral-500">
-            {lang === 'ar' ? 'عندما يرسل المدربون والمنظمون إعلانات ومراجعة فواتير، ستظهر هنا فوراً.' : 'When organizers submit ads and invoices, they will appear here instantly.'}
-          </p>
-        </div>
-      ) : (
-        <div className="space-y-4">
-          {filteredSubmissions.map((sub) => {
-            const displayAdType = sub.adType || (sub.pricing?.total === 0 ? 'free' : 'standard');
-            
-            const adLanguage = resolveSubmissionLanguage(sub);
-            const adLangMode = adLanguage.mode;
-
-            return (
-            <motion.div
-              key={sub.id}
-              initial={{ opacity: 0, y: 10 }}
-              animate={{ opacity: 1, y: 0 }}
-              className={`rounded-2xl border p-5 sm:p-6 transition-all ${
-                sub.status === 'pending'
-                  ? 'border-amber-500/40 bg-gradient-to-r from-neutral-900 to-amber-950/20 shadow-lg'
-                  : sub.status === 'approved'
-                  ? 'border-emerald-500/30 bg-neutral-900/80'
-                  : 'border-red-500/30 bg-neutral-900/50 opacity-80'
-              }`}
-            >
-              <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 border-b border-white/10 pb-4 mb-4">
-                <div className="flex flex-wrap items-center gap-2 sm:gap-3">
-                  <div className={`px-3 py-1 rounded-xl text-xs font-mono font-bold border ${
-                    sub.status === 'pending'
-                      ? 'bg-amber-500/20 text-amber-300 border-amber-500/40'
-                      : sub.status === 'approved'
-                      ? 'bg-emerald-500/20 text-emerald-300 border-emerald-500/40'
-                      : 'bg-red-500/20 text-red-300 border-red-500/40'
-                  }`}>
-                    {sub.invoiceNumber}
-                  </div>
-
-                  {sub.renewalRequest && (
-                    <span className="rounded-full border border-sky-400/40 bg-sky-500/15 px-2.5 py-1 text-[10px] font-black text-sky-200 shadow-sm">
-                      {lang === 'ar' ? 'طلب تجديد' : 'Renewal Request'}
-                    </span>
-                  )}
-                  
-                  <span className={`text-[10px] sm:text-xs px-2.5 py-1 rounded-full font-bold border flex items-center gap-1.5 shadow-sm ${
-                    displayAdType === 'vip' 
-                      ? 'bg-amber-500/10 text-amber-400 border-amber-500/40' 
-                      : displayAdType === 'free'
-                      ? 'bg-green-500/10 text-green-400 border-green-500/40'
-                      : 'bg-neutral-800/60 text-neutral-300 border-neutral-600'
-                  }`}>
-                    {displayAdType === 'vip' && <Crown className="h-3.5 w-3.5" />}
-                    {displayAdType === 'free' && <CheckCircle className="h-3.5 w-3.5" />}
-                    {displayAdType !== 'vip' && displayAdType !== 'free' && <FileText className="h-3.5 w-3.5" />}
-                    {displayAdType === 'vip' ? (lang === 'ar' ? 'إعلان VIP مميز' : 'VIP Ad') : displayAdType === 'free' ? (lang === 'ar' ? 'إعلان مجاني' : 'Free Ad') : (lang === 'ar' ? 'إعلان عادي' : 'Standard Ad')}
-                  </span>
-
-                  {/* Selected Language Badge */}
-                  <span className={`text-[10px] sm:text-xs px-2.5 py-1 rounded-full font-bold border flex items-center gap-1.5 shadow-sm ${
-                    adLangMode === 'both' 
-                      ? 'bg-sky-500/15 text-sky-300 border-sky-500/40' 
-                      : adLangMode === 'ar'
-                      ? 'bg-emerald-500/15 text-emerald-300 border-emerald-500/40'
-                      : adLangMode === 'en'
-                      ? 'bg-purple-500/15 text-purple-300 border-purple-500/40'
-                      : 'bg-neutral-800 text-neutral-300 border-neutral-600'
-                  }`}>
-                    <Globe className="h-3.5 w-3.5" />
-                    <span>{adLanguageLabel(adLanguage, lang)}</span>
-                  </span>
-
-                  <span className={`text-xs px-2.5 py-0.5 rounded-full font-bold uppercase ${
-                    sub.status === 'pending' ? 'bg-amber-500 text-neutral-950 animate-pulse' :
-                    sub.status === 'approved' ? 'bg-emerald-500 text-neutral-950' : 'bg-red-500 text-white'
-                  }`}>
-                    {sub.status === 'pending' ? (lang === 'ar' ? 'قيد المراجعة' : 'Pending') : 
-                     sub.status === 'approved' ? (lang === 'ar' ? 'مفعل ومقبول' : 'Approved') : 
-                     (lang === 'ar' ? 'مرفوض' : 'Rejected')}
-                  </span>
-                </div>
-                <div className="text-xs text-neutral-400 font-mono flex items-center gap-1.5">
-                  <Calendar className="h-3.5 w-3.5 text-amber-400" />
-                  <span>{new Date(sub.submittedAt).toLocaleString(lang === 'ar' ? 'ar-EG' : 'en-US')}</span>
-                </div>
-              </div>
-              {/* Public-facing preview: this uses the exact same card component seen by visitors. */}
-              <section className="mb-6 overflow-hidden rounded-3xl border border-sky-400/30 bg-sky-500/5 shadow-[0_18px_45px_rgba(0,0,0,0.18)]">
-                <div className="flex flex-col gap-2 border-b border-sky-400/20 bg-sky-500/10 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
-                  <div className="flex items-center gap-2 text-sm font-black text-sky-100">
-                    <Eye className="h-4 w-4 text-sky-300" />
-                    <span>{lang === 'ar' ? 'هكذا سيظهر الإعلان للجمهور' : 'Visitor-facing preview'}</span>
-                  </div>
-                  <span className="w-fit rounded-full border border-sky-300/30 bg-sky-300/10 px-2.5 py-1 text-[11px] font-bold text-sky-200">
-                    {lang === 'ar' ? 'قبل النشر' : 'Before publishing'}
-                  </span>
-                </div>
-                <div className="mx-auto max-w-2xl p-3 sm:p-5">
-                  <div className="pointer-events-none select-none" aria-label={lang === 'ar' ? 'معاينة للعرض فقط' : 'Read-only preview'}>
-                  <EventCard
-                    event={{
-                      id: `review-preview-${sub.id}`,
-                      titleAr: sub.eventData?.titleAr || sub.titleAr || 'إعلان جديد',
-                      titleEn: sub.eventData?.titleEn || sub.titleEn || 'New event',
-                      descriptionAr: sub.eventData?.descriptionAr || sub.descriptionAr || '',
-                      descriptionEn: sub.eventData?.descriptionEn || sub.descriptionEn || '',
-                      category: sub.eventData?.category || sub.category || 'party',
-                      styles: sub.eventData?.styles || sub.styles || [],
-                      searchKeywords: sub.eventData?.searchKeywords || sub.searchKeywords || [],
-                      mediaType: sub.mediaType || sub.eventData?.mediaType || 'image',
-                      mediaUrl: sub.mediaUrl || sub.eventData?.mediaUrl || '',
-                      thumbnailUrl: sub.thumbnailUrl || sub.eventData?.thumbnailUrl || sub.mediaUrl || sub.eventData?.mediaUrl || '',
-                      uploadDate: sub.submittedAt || new Date().toISOString(),
-                      eventDate: sub.eventData?.eventDate || new Date().toISOString(),
-                      eventStartTime: sub.eventData?.eventStartTime,
-                      priceAr: sub.eventData?.priceAr || '',
-                      priceEn: sub.eventData?.priceEn || '',
-                      location: sub.eventData?.location || { nameAr: '', nameEn: '', addressAr: '', addressEn: '', googleMapsUrl: '', lat: 0, lng: 0 },
-                      contact: sub.eventData?.contact || { organizerName: sub.advertiserName || '', phone: sub.phone || '', whatsapp: sub.phone || '' },
-                      likesCount: sub.eventData?.likesCount || 0,
-                      viewsCount: sub.eventData?.viewsCount || 0,
-                      showBookingButton: sub.eventData?.showBookingButton !== false,
-                      showViewsCount: sub.eventData?.showViewsCount !== false,
-                      isFeatured: displayAdType === 'vip',
-                      adType: displayAdType === 'free' ? 'standard' : displayAdType,
-                      position: sub.eventData?.position
-                    } as DanceEvent}
-                    index={0}
-                    overrideAdType={displayAdType === 'vip' ? 'vip' : 'standard'}
-                    hideAdminControls
-                    onOpenMap={(event) => {
-                      if (event.location?.googleMapsUrl) window.open(event.location.googleMapsUrl, '_blank', 'noopener,noreferrer');
-                    }}
-                    onOpenShare={() => {
-                      alert(lang === 'ar' ? 'رابط المشاركة يُنشأ بعد اعتماد الإعلان ونشره.' : 'The sharing link is created after approval and publishing.');
-                    }}
-                  />
-                  </div>
-                </div>
-              </section>
-
-              {/* Grid Info */}
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-5">
-                <div className="p-3 rounded-xl bg-neutral-950/60 border border-white/5 space-y-1">
-                  <span className="text-[11px] text-neutral-400 flex items-center gap-1 font-medium">
-                    <User className="h-3.5 w-3.5 text-amber-400" />
-                    <span>{lang === 'ar' ? 'اسم المعلن:' : 'Advertiser Name:'}</span>
-                  </span>
-                  <span className="text-sm font-bold text-white block">{sub.advertiserName}</span>
-                  <span className="text-xs font-mono text-neutral-400 block">{sub.phone}</span>
-                </div>
-
-                <div className="p-3 rounded-xl bg-neutral-950/60 border border-white/5 space-y-1.5">
-                  <span className="text-[11px] text-neutral-400 flex items-center justify-between font-medium">
-                    <span className="flex items-center gap-1">
-                      <Sparkles className="h-3.5 w-3.5 text-amber-400" />
-                      <span>{lang === 'ar' ? 'عنوان وتفاصيل الإعلان:' : 'Ad Title & Details:'}</span>
-                    </span>
-                    <span className={`text-[10px] px-2 py-0.5 rounded font-bold border ${
-                      adLangMode === 'both' ? 'bg-sky-500/10 text-sky-400 border-sky-500/30' :
-                      adLangMode === 'ar' ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/30' :
-                      adLangMode === 'en' ? 'bg-purple-500/10 text-purple-400 border-purple-500/30' :
-                      'bg-neutral-800 text-neutral-300 border-neutral-600'
-                    }`}>
-                      {adLanguageLabel(adLanguage, lang)}
-                    </span>
-                  </span>
-
-                  {adLangMode === 'both' ? (
-                    <div className="space-y-1">
-                      <div className="text-xs font-bold text-white flex items-center gap-1.5">
-                        <span className="text-[9px] px-1.5 py-0.2 rounded bg-neutral-800 text-amber-400 border border-amber-500/20 shrink-0">عربي</span>
-                        <span className="truncate">{sub.titleAr || sub.eventData?.titleAr || '—'}</span>
-                      </div>
-                      <div className="text-xs font-bold text-neutral-300 flex items-center gap-1.5">
-                        <span className="text-[9px] px-1.5 py-0.2 rounded bg-neutral-800 text-sky-400 border border-sky-500/20 shrink-0 font-mono">EN</span>
-                        <span className="truncate font-sans">{sub.titleEn || sub.eventData?.titleEn || '—'}</span>
-                      </div>
-                    </div>
-                  ) : adLangMode === 'ar' ? (
-                    <div className="text-sm font-bold text-white block truncate">
-                      {sub.titleAr || sub.eventData?.titleAr || sub.titleEn}
-                    </div>
-                  ) : adLangMode === 'en' ? (
-                    <div className="text-sm font-bold text-white block truncate font-sans">
-                      {sub.titleEn || sub.eventData?.titleEn || sub.titleAr}
-                    </div>
-                  ) : (
-                    <div className="text-sm font-bold text-white block truncate">
-                      {(lang === 'ar'
-                        ? sub.titleAr || sub.eventData?.titleAr || sub.titleEn || sub.eventData?.titleEn
-                        : sub.titleEn || sub.eventData?.titleEn || sub.titleAr || sub.eventData?.titleAr) || '—'}
-                    </div>
-                  )}
-
-                  <div className="flex items-center gap-2 mt-1 pt-1 border-t border-white/5">
-                    <span className={`text-[10px] font-bold px-2 py-0.5 rounded border ${
-                      displayAdType === 'vip' 
-                        ? 'bg-amber-500/10 text-amber-400 border-amber-500/30' 
-                        : displayAdType === 'free'
-                        ? 'bg-green-500/10 text-green-400 border-green-500/30'
-                        : 'bg-neutral-800 text-neutral-300 border-neutral-600'
-                    }`}>
-                      {displayAdType === 'vip' ? (lang === 'ar' ? 'VIP مميز' : 'VIP Ad') : displayAdType === 'free' ? (lang === 'ar' ? 'مجاني' : 'Free') : (lang === 'ar' ? 'عادي' : 'Standard')}
-                    </span>
-                    <span className="text-xs text-amber-300 font-medium block">
-                      {sub.pricing?.days || 3} {lang === 'ar' ? 'أيام ترويج' : 'Days Promo'}
-                    </span>
-                  </div>
-                </div>
-
-                {typeof sub.pricing?.total === 'number' && (
-                  <div className="p-3 rounded-xl bg-neutral-950/60 border border-white/5 space-y-1">
-                    <span className="text-[11px] text-neutral-400 flex items-center gap-1 font-medium">
-                      <DollarSign className="h-3.5 w-3.5 text-emerald-400" />
-                      <span>{lang === 'ar' ? 'المبلغ المطلوب:' : 'Total Amount:'}</span>
-                    </span>
-                    <span className="text-lg font-black text-emerald-400 block">
-                      {sub.pricing.total} {lang === 'ar' ? 'جنيه مصري' : 'EGP'}
-                    </span>
-                  </div>
-                )}
-              </div>
-
-              {/* Visual Ad Media Preview */}
-              {(sub.mediaUrl || sub.eventData?.mediaUrl) && (
-                <div className="mb-5 p-4 rounded-xl bg-neutral-950/60 border border-white/5">
-                  <span className="text-[11px] text-neutral-400 flex items-center gap-1 font-bold mb-2.5">
-                    <ImageIcon className="h-4 w-4 text-amber-400" />
-                    <span>{lang === 'ar' ? '🖼️ الصورة أو الفيديو الإعلاني المرفق:' : '🖼️ Attached Ad Image / Video:'}</span>
-                  </span>
-                  
-                  <div className="relative max-w-xs aspect-[16/10] rounded-2xl overflow-hidden bg-neutral-950 border border-white/10 group/media shadow-md">
-                    {(sub.mediaType === 'video' || sub.eventData?.mediaType === 'video') ? (
-                      <video 
-                        src={sub.mediaUrl || sub.eventData?.mediaUrl} 
-                        className="h-full w-full object-cover" 
-                        controls 
-                        muted 
-                        playsInline
-                      />
-                    ) : (
-                      <img 
-                        src={sub.mediaUrl || sub.eventData?.mediaUrl} 
-                        alt="Attached Ad Media" 
-                        className="h-full w-full object-cover" 
-                        onError={(e) => {
-                          (e.currentTarget as HTMLImageElement).src = 'https://images.unsplash.com/photo-1545224144-b38cd309ef69?auto=format&fit=crop&w=1200&q=80';
-                        }}
-                      />
-                    )}
-                    <div className="absolute inset-0 bg-black/40 opacity-0 group-hover/media:opacity-100 flex items-center justify-center transition-all pointer-events-none">
-                      <span className="px-3 py-1.5 rounded-full bg-neutral-900/95 text-amber-400 border border-amber-500/30 text-[10px] font-bold">
-                        {lang === 'ar' ? 'معاينة الإعلان الفني' : 'Media Preview'}
-                      </span>
-                    </div>
-                  </div>
-                </div>
-              )}
-
-              {/* Receipt Preview & Actions */}
-              <div className="flex flex-col gap-3 rounded-2xl border border-white/10 bg-black/20 p-3 sm:p-4 lg:flex-row lg:items-center lg:justify-between">
-                <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center lg:w-auto">
-                  {sub.receiptImage ? (
-                    <button
-                      onClick={() => setSelectedReceipt(sub.receiptImage || null)}
-                      className="flex items-center justify-center gap-2 px-3.5 py-2.5 rounded-xl bg-amber-500/15 text-amber-300 border border-amber-500/40 hover:bg-amber-500/25 transition-all text-xs font-bold cursor-pointer w-full sm:w-auto"
-                    >
-                      <ImageIcon className="h-4 w-4 shrink-0" />
-                      <span>{lang === 'ar' ? 'عرض إيصال التحويل البنكي' : 'View Transfer Receipt'}</span>
-                      <Eye className="h-3.5 w-3.5 ml-1 shrink-0" />
-                    </button>
-                  ) : (
-                    <span className="text-xs text-neutral-500 italic py-2 text-center sm:text-left">
-                      {lang === 'ar' ? 'لم يتم إرفاق صورة إيصال' : 'No receipt image attached'}
-                    </span>
-                  )}
-                </div>
-
-                {/* Admin Approval Buttons */}
-                <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center lg:w-auto lg:justify-end">
-                  {sub.status === 'pending' && (
-                    <>
-                      <div className="flex min-h-[46px] items-center gap-2 rounded-xl border border-white/10 bg-neutral-950/60 px-3">
-                        <label className="text-xs font-bold text-neutral-400">{lang === 'ar' ? 'رقم الإعلان:' : 'Position:'}</label>
-                        <input
-                          type="number"
-                          min="1"
-                          placeholder={String(adminPosition)}
-                          value={submissionPositions[sub.id] !== undefined ? submissionPositions[sub.id] : (sub.eventData?.position || '')}
-                          onChange={(e) => setSubmissionPositions({ ...submissionPositions, [sub.id]: e.target.value === '' ? '' : Number(e.target.value) })}
-                          className="w-16 rounded-lg bg-neutral-900 border border-neutral-700 py-2 px-2 text-xs text-white text-center focus:border-amber-500 outline-none"
-                        />
-                      </div>
-                      <motion.button
-                        whileHover={{ scale: 1.02 }}
-                        whileTap={{ scale: 0.98 }}
-                        disabled={actionLoading === sub.id}
-                        onClick={() => handleApprove(sub)}
-                        className="flex min-h-[46px] items-center justify-center gap-2 rounded-xl bg-emerald-500 px-5 py-3 text-sm font-black text-neutral-950 shadow-lg shadow-emerald-500/20 transition-all hover:bg-emerald-400 cursor-pointer disabled:opacity-50 disabled:cursor-wait w-full sm:w-auto"
-                      >
-                        <Check className="h-4 w-4 stroke-[3] shrink-0" />
-                        <span>{actionLoading === sub.id ? '...' : (lang === 'ar' ? 'قبول ونشر الإعلان فوراً' : 'Approve & Publish Ad')}</span>
-                      </motion.button>
-
-                      <motion.button
-                        whileHover={{ scale: 1.02 }}
-                        whileTap={{ scale: 0.98 }}
-                        disabled={actionLoading === sub.id}
-                        onClick={() => handleReject(sub)}
-                        className="flex min-h-[46px] items-center justify-center gap-2 rounded-xl border border-red-500/40 bg-red-600/15 px-5 py-3 text-sm font-bold text-red-200 transition-all hover:bg-red-600/25 cursor-pointer disabled:opacity-50 disabled:cursor-wait w-full sm:w-auto"
-                      >
-                        <XCircle className="h-4 w-4 shrink-0" />
-                        <span>{lang === 'ar' ? 'رفض' : 'Reject'}</span>
-                      </motion.button>
-                    </>
-                  )}
-
-                  {sub.status === 'approved' && (
-                    <motion.button
-                      whileHover={{ scale: 1.02 }}
-                      whileTap={{ scale: 0.98 }}
-                      disabled={actionLoading === sub.id}
-                      onClick={() => handleArchive(sub)}
-                      className="flex items-center justify-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-amber-500/20 text-amber-300 border border-amber-500/40 font-bold text-xs hover:bg-amber-500/30 transition-all cursor-pointer disabled:opacity-50 w-full sm:w-auto"
-                      title={lang === 'ar' ? 'نقل للأرشيف بحد أقصى شهر مع تنبيه المعلن' : 'Move to Archive (Max 1 Mo) & Alert Advertiser'}
-                    >
-                      <Clock className="h-4 w-4 shrink-0" />
-                      <span>{actionLoading === sub.id ? '...' : (lang === 'ar' ? '📦 نقل للأرشيف (انتهاء الصلاحية)' : '📦 Move to Archive')}</span>
-                    </motion.button>
-                  )}
-
-                  <button
-                    onClick={() => handleDelete(sub.id)}
-                    className="flex items-center justify-center p-2.5 rounded-xl bg-neutral-800 text-neutral-400 hover:bg-red-500 hover:text-white transition-colors cursor-pointer w-full sm:w-auto"
-                    title={lang === 'ar' ? 'حذف السجل' : 'Delete'}
-                  >
-                    <Trash2 className="h-4 w-4 shrink-0" />
-                    <span className="inline sm:hidden text-xs font-bold ml-1">{lang === 'ar' ? 'حذف السجل' : 'Delete Record'}</span>
-                  </button>
-                </div>
-              </div>
-            </motion.div>
-            );
-          })}
-        </div>
-      )}
-        </div>
+        <AdRequestsSection
+          lang={lang}
+          submissions={submissions}
+          changeRequests={adChangeRequests}
+          submissionState={submissionState}
+          changeState={changeState}
+          showChanges={showChanges}
+          onSelectView={view => {
+            setShowChanges(view);
+            if (view) setChangesRequested(true);
+          }}
+          onRefresh={handleManualRefresh}
+          activeDecision={actionLoading}
+          positions={submissionPositions}
+          onPositionChange={(id, value) => setSubmissionPositions(previous => ({ ...previous, [id]: value }))}
+          onReviewSubmission={(submission, decision) => decision === 'approve' ? handleApprove(submission) : handleReject(submission)}
+          onReviewChange={handleReviewAdChange}
+          onOpenReceipt={setSelectedReceipt}
+        />
       )}
 
       {adminSection === 'support' && (

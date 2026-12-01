@@ -26,7 +26,7 @@ import {
 } from 'firebase/auth';
 import firebaseConfig from '../../firebase-applet-config.json';
 import { isCampaignLanding, isCityEvePublicHost } from '../utils/seoUrl';
-import { DanceEvent, UserProfile, NotificationItem, AdSubmission, AdChangeRequest, SupportMessage, EventBooking, AccountTier } from '../types';
+import { DanceEvent, UserProfile, NotificationItem, AdSubmission, SupportMessage, EventBooking, AccountTier } from '../types';
 
 // Construct dynamic firebase configuration preferring env variables, falling back to local config json
 export const resolvedFirebaseConfig = {
@@ -478,7 +478,8 @@ export async function saveNotificationToFirestore(notif: NotificationItem): Prom
 export function subscribeToAdSubmissions(
   onUpdate: (submissions: AdSubmission[]) => void,
   userId?: string,
-  isAdmin?: boolean
+  isAdmin?: boolean,
+  serverOnly?: { onWaiting: () => void; onError: () => void }
 ): () => void {
   try {
     let q;
@@ -491,34 +492,29 @@ export function subscribeToAdSubmissions(
     }
     return onSnapshot(
       q,
+      { includeMetadataChanges: Boolean(serverOnly) },
       (snapshot) => {
+        if (serverOnly && snapshot.metadata.fromCache) {
+          serverOnly.onWaiting();
+          return;
+        }
+        if (serverOnly && snapshot.metadata.hasPendingWrites) return;
         const list: AdSubmission[] = [];
         snapshot.forEach((docSnap) => {
           const sub = docSnap.data() as AdSubmission;
-          list.push(sub);
+          list.push(serverOnly ? { ...sub, id: docSnap.id } : sub);
         });
-        list.sort((a, b) => new Date(b.submittedAt).getTime() - new Date(a.submittedAt).getTime());
+        list.sort((a, b) => (Date.parse(b.submittedAt || '') || 0) - (Date.parse(a.submittedAt || '') || 0));
         onUpdate(list);
       },
       (error) => {
         console.warn('Firestore ad submissions subscribe error:', error);
+        serverOnly?.onError();
       }
     );
   } catch (error) {
     console.warn('Failed to setup ad submissions subscription:', error);
-    return () => {};
-  }
-}
-
-export function subscribeToAdChangeRequests(onUpdate: (items: AdChangeRequest[]) => void): () => void {
-  try {
-    return onSnapshot(collection(db, 'ad_change_requests'), (snapshot) => {
-      const items = snapshot.docs.map(item => ({ id: item.id, ...item.data() } as AdChangeRequest));
-      items.sort((a, b) => new Date(b.submittedAt).getTime() - new Date(a.submittedAt).getTime());
-      onUpdate(items);
-    }, (error) => console.warn('Firestore ad change requests subscribe error:', error));
-  } catch (error) {
-    console.warn('Failed to setup ad change requests subscription:', error);
+    serverOnly?.onError();
     return () => {};
   }
 }
