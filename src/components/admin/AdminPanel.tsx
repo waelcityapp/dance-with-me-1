@@ -4240,9 +4240,10 @@ export const AdminPanel: React.FC = () => {
                     <span className={`text-[10px] px-2 py-0.5 rounded font-bold border ${
                       adLangMode === 'both' ? 'bg-sky-500/10 text-sky-400 border-sky-500/30' :
                       adLangMode === 'ar' ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/30' :
-                      'bg-purple-500/10 text-purple-400 border-purple-500/30'
+                      adLangMode === 'en' ? 'bg-purple-500/10 text-purple-400 border-purple-500/30' :
+                      'bg-neutral-800 text-neutral-300 border-neutral-600'
                     }`}>
-                      {adLangMode === 'both' ? (lang === 'ar' ? 'لغتين' : 'Both') : adLangMode === 'ar' ? (lang === 'ar' ? 'عربي فقط' : 'AR Only') : (lang === 'ar' ? 'إنجليزي فقط' : 'EN Only')}
+                      {adLanguageLabel(adLanguage, lang)}
                     </span>
                   </span>
 
@@ -4261,9 +4262,15 @@ export const AdminPanel: React.FC = () => {
                     <div className="text-sm font-bold text-white block truncate">
                       {sub.titleAr || sub.eventData?.titleAr || sub.titleEn}
                     </div>
-                  ) : (
+                  ) : adLangMode === 'en' ? (
                     <div className="text-sm font-bold text-white block truncate font-sans">
                       {sub.titleEn || sub.eventData?.titleEn || sub.titleAr}
+                    </div>
+                  ) : (
+                    <div className="text-sm font-bold text-white block truncate">
+                      {(lang === 'ar'
+                        ? sub.titleAr || sub.eventData?.titleAr || sub.titleEn || sub.eventData?.titleEn
+                        : sub.titleEn || sub.eventData?.titleEn || sub.titleAr || sub.eventData?.titleAr) || '—'}
                     </div>
                   )}
 

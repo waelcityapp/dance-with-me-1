@@ -755,7 +755,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                 >
                   {!isAdminView && (
                     <button
-                      onClick={onOpenCreateModal}
+                      onClick={() => onOpenCreateModal()}
                   className="flex flex-1 items-center justify-center gap-2 rounded-xl bg-amber-500 px-4 py-2.5 text-sm font-bold text-neutral-950 shadow-sm transition-all hover:bg-amber-400 sm:flex-none"
                     >
                       <PlusCircle className="h-4 w-4" />
@@ -1032,7 +1032,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
             )}
 
             <button
-              onClick={onOpenCreateModal}
+              onClick={() => onOpenCreateModal('vip')}
               className="flex items-center gap-2 rounded-xl bg-gradient-to-r from-amber-500 to-amber-600 px-4 py-2.5 text-xs font-extrabold text-neutral-950 hover:from-amber-400 hover:to-amber-500 shadow-md gold-glow transition-all shrink-0 cursor-pointer"
             >
               <PlusCircle className="h-4 w-4" />

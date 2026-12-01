@@ -28,7 +28,7 @@ export const AdViewsDetailsModal: React.FC<AdViewsDetailsModalProps> = ({
   const likesCount = liveEvent.likesCount || 0;
 
   const eventTitle = isAr ? event.titleAr : event.titleEn;
-  const venueTitle = isAr ? event.location.nameAr : event.location.nameEn;
+  const venueTitle = (isAr ? event.location?.nameAr : event.location?.nameEn) || '—';
 
   return (
     <AnimatePresence>

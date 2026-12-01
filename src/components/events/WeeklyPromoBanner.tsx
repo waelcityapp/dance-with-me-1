@@ -1,4 +1,5 @@
 import { recordAdReportAction, useAdReportVisit } from '../../lib/adReporting';
+import { useVisibleAdImpression } from '../../lib/adImpressions';
 import React, { useRef, useState, useEffect } from 'react';
 import { useApp } from '../../context/AppContext';
 import { DanceEvent, getStyleLabel } from '../../types';
@@ -31,19 +32,29 @@ export const WeeklyPromoBanner: React.FC<WeeklyPromoBannerProps> = ({ promoEvent
     setAdminSelectedUserId,
     appAssets,
     setSelectedViewsEvent,
-    recordEventView,
     openAdReport
   } = useApp();
 
-  // Auto record view for promo event
-  useEffect(() => {
-    if (promoEvent && promoEvent.id) {
-      recordEventView(promoEvent.id);
-    }
-  }, [promoEvent?.id]);
-  const reportCardRef = useAdReportVisit(promoEvent.id, !user?.isAdmin && !promoEvent.isPaused);
+  const canMeasureAd = !user?.isAdmin && !promoEvent.isPaused && !promoEvent.isEmpty;
+  const reportCardRef = useAdReportVisit(promoEvent.id, canMeasureAd);
+  useVisibleAdImpression(reportCardRef, promoEvent.id, canMeasureAd);
   const videoRef = useRef<HTMLVideoElement>(null);
   const playbackCountedRef = useRef(false);
+
+  const mediaUrl = promoEvent.mediaUrl?.trim() || '';
+  const thumbnailUrl = promoEvent.thumbnailUrl?.trim() || '';
+  const mediaPath = mediaUrl.split(/[?#]/, 1)[0];
+  const isImage = /^(data:image\/)|\/image\/upload\/|\.(?:jpe?g|png|webp|gif|avif|svg|bmp|heic|heif|ico)$/i.test(mediaPath);
+  const isVideo = !isImage && (promoEvent.mediaType === 'video'
+    || /^(data:video\/)|\/video\/upload\/|\.(?:mp4|m4v|mov|webm|ogv|ogg)$/i.test(mediaPath));
+  const drivePreviewUrl = !isImage && isGoogleDriveUrl(mediaUrl) ? (getGoogleDrivePreviewUrl(mediaUrl) || mediaUrl) : '';
+  const videoUrl = isVideo && !drivePreviewUrl ? getSafePlayableVideoUrl(mediaUrl) : '';
+  const imageUrl = mediaUrl || thumbnailUrl;
+  const location = promoEvent.location;
+  const organizerName = promoEvent.contact?.organizerName;
+  const phone = promoEvent.contact?.phone;
+  const whatsapp = promoEvent.contact?.whatsapp;
+  const viewsCount = promoEvent.verifiedViewsCount || 0;
 
   const viewerKey = getVideoViewerKey(user?.id);
   const [isMuted, setIsMuted] = useState(true);
@@ -116,7 +127,7 @@ export const WeeklyPromoBanner: React.FC<WeeklyPromoBannerProps> = ({ promoEvent
     }
   };
 
-  const isLiked = user?.likedEventIds.includes(promoEvent.id);
+  const isLiked = user?.likedEventIds?.includes(promoEvent.id);
   const expiryInfo = getDaysRemainingBeforeExpiry(promoEvent.eventDate);
 
   return (
@@ -295,7 +306,7 @@ export const WeeklyPromoBanner: React.FC<WeeklyPromoBannerProps> = ({ promoEvent
         </div>
       )}
       {/* Media Player Container (Video/Image) */}
-      <div className={`relative w-full overflow-hidden bg-neutral-950 transition-all duration-500 ${isGoogleDriveUrl(promoEvent.mediaUrl) || getSafePlayableVideoUrl(promoEvent.mediaUrl) ? aspectRatioClass : imageAspectRatioClass}`}>
+      <div className={`relative w-full overflow-hidden bg-neutral-950 transition-all duration-500 ${drivePreviewUrl || videoUrl ? aspectRatioClass : imageAspectRatioClass}`}>
         {/* Paused Overlay with 'X' mark */}
         {promoEvent.isPaused && (
           <div className="absolute inset-0 z-20 bg-neutral-950/80 backdrop-blur-[2px] flex flex-col items-center justify-center gap-2">
@@ -307,18 +318,18 @@ export const WeeklyPromoBanner: React.FC<WeeklyPromoBannerProps> = ({ promoEvent
             </span>
           </div>
         )}
-        {isGoogleDriveUrl(promoEvent.mediaUrl) ? (
+        {drivePreviewUrl ? (
           <iframe
-            src={getGoogleDrivePreviewUrl(promoEvent.mediaUrl) || promoEvent.mediaUrl}
+            src={drivePreviewUrl}
             className="h-full w-full border-0 bg-neutral-950"
             allow="encrypted-media; picture-in-picture"
             referrerPolicy="no-referrer"
           />
-        ) : getSafePlayableVideoUrl(promoEvent.mediaUrl) ? (
+        ) : videoUrl ? (
           <video
             ref={videoRef}
-            src={getSafePlayableVideoUrl(promoEvent.mediaUrl)}
-            poster={promoEvent.thumbnailUrl || undefined}
+            src={videoUrl}
+            poster={thumbnailUrl || undefined}
             playsInline
             muted={isMuted}
             loop={false}
@@ -338,14 +349,14 @@ export const WeeklyPromoBanner: React.FC<WeeklyPromoBannerProps> = ({ promoEvent
             }}
             className="h-full w-full object-contain"
           />
-        ) : (
+        ) : imageUrl && (
           <div 
             className="relative w-full cursor-pointer group/img overflow-hidden flex items-center justify-center bg-neutral-950"
             onClick={() => setIsLightboxOpen(true)}
             title={lang === 'ar' ? 'اضغط لعرض وتكبير الصورة بالكامل' : 'Click to view full image'}
           >
             <img
-              src={promoEvent.mediaUrl}
+              src={imageUrl}
               alt={lang === 'ar' ? promoEvent.titleAr : promoEvent.titleEn}
               onLoad={(e) => {
                 const image = e.currentTarget;
@@ -363,7 +374,7 @@ export const WeeklyPromoBanner: React.FC<WeeklyPromoBannerProps> = ({ promoEvent
           </div>
         )}
         {/* Play/Pause Button overlay */}
-        {getSafePlayableVideoUrl(promoEvent.mediaUrl) && (
+        {videoUrl && (
           <button
             onClick={(e) => {
               e.preventDefault();
@@ -384,7 +395,7 @@ export const WeeklyPromoBanner: React.FC<WeeklyPromoBannerProps> = ({ promoEvent
           </button>
         )}
         {/* Mute/Unmute Button overlay */}
-        {getSafePlayableVideoUrl(promoEvent.mediaUrl) && (
+        {videoUrl && (
           <button
             onClick={(e) => {
               e.preventDefault();
@@ -400,7 +411,7 @@ export const WeeklyPromoBanner: React.FC<WeeklyPromoBannerProps> = ({ promoEvent
           </button>
         )}
         {/* Fullscreen Button overlay */}
-        {getSafePlayableVideoUrl(promoEvent.mediaUrl) && (
+        {videoUrl && (
           <button
             onClick={(e) => {
               e.preventDefault();
@@ -413,7 +424,7 @@ export const WeeklyPromoBanner: React.FC<WeeklyPromoBannerProps> = ({ promoEvent
             <Maximize2 className="h-4.5 w-4.5" />
           </button>
         )}
-        {getSafePlayableVideoUrl(promoEvent.mediaUrl) && (
+        {videoUrl && (
           <div className="absolute inset-0 pointer-events-none bg-gradient-to-t from-neutral-950/70 via-neutral-950/10 to-transparent opacity-35" />
         )}
       </div>
@@ -466,20 +477,20 @@ export const WeeklyPromoBanner: React.FC<WeeklyPromoBannerProps> = ({ promoEvent
           </div>
 
           {/* Organizer Name */}
-          {promoEvent.contact?.organizerName && (
+          {organizerName && (
             <div className="flex items-center gap-3">
               <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-amber-500/15 dark:bg-amber-500/20 text-amber-600 dark:text-amber-400 shrink-0">
                 <UserCheck className="h-4.5 w-4.5" />
               </div>
               <div className="overflow-hidden">
                 <p className="text-[10px] font-mono text-neutral-500 dark:text-neutral-400 leading-none">{lang === 'ar' ? 'المنظم' : 'Organizer'}</p>
-                <p className="text-xs font-bold text-neutral-950 dark:text-white mt-1 truncate">{promoEvent.contact.organizerName}</p>
+                <p className="text-xs font-bold text-neutral-950 dark:text-white mt-1 truncate">{organizerName}</p>
               </div>
             </div>
           )}
 
           {/* Location with Area & Governorate */}
-          <div 
+          {location && <div
             onClick={() => onOpenMap(promoEvent)}
             className="flex items-start gap-3 cursor-pointer group rounded-xl hover:bg-neutral-100 dark:hover:bg-neutral-800/50 p-1 transition-colors sm:col-span-2"
           >
@@ -492,18 +503,18 @@ export const WeeklyPromoBanner: React.FC<WeeklyPromoBannerProps> = ({ promoEvent
                   {lang === 'ar' ? 'الموقع والعنوان' : 'Venue & Location'}
                 </p>
                 <p className="text-xs font-bold text-neutral-950 dark:text-white line-clamp-2 group-hover:text-amber-600 dark:group-hover:text-amber-400 mt-1 leading-snug">
-                  {lang === 'ar' ? promoEvent.location.nameAr : promoEvent.location.nameEn}
+                  {lang === 'ar' ? location.nameAr : location.nameEn}
                 </p>
-                {(promoEvent.location?.areaAr || promoEvent.location?.governorateAr || promoEvent.location?.areaEn || promoEvent.location?.governorateEn || promoEvent.location?.addressAr || promoEvent.location?.addressEn) && (
+                {(location.areaAr || location.governorateAr || location.areaEn || location.governorateEn || location.addressAr || location.addressEn) && (
                   <p className="text-[11px] text-neutral-600 dark:text-neutral-400 font-semibold mt-0.5">
                     📍 {lang === 'ar' 
-                      ? [promoEvent.location?.areaAr, promoEvent.location?.governorateAr].filter(Boolean).join(' - ') || promoEvent.location?.addressAr
-                      : [promoEvent.location?.areaEn, promoEvent.location?.governorateEn].filter(Boolean).join(' - ') || promoEvent.location?.addressEn
+                      ? [location.areaAr, location.governorateAr].filter(Boolean).join(' - ') || location.addressAr
+                      : [location.areaEn, location.governorateEn].filter(Boolean).join(' - ') || location.addressEn
                     }
                   </p>
                 )}
               </div>
-              {promoEvent.location?.googleMapsUrl && promoEvent.location.googleMapsUrl.trim().length > 0 && (
+              {location.googleMapsUrl?.trim() && (
                 <div className="shrink-0 self-start sm:self-auto">
                   <span className="text-xs sm:text-sm text-neutral-950 font-black bg-amber-400 border border-amber-500 px-3.5 py-2 rounded-xl tracking-wide font-sans shadow-md inline-flex items-center gap-1.5">
                     <MapPin className="h-4.5 w-4.5" />
@@ -512,7 +523,7 @@ export const WeeklyPromoBanner: React.FC<WeeklyPromoBannerProps> = ({ promoEvent
                 </div>
               )}
             </div>
-          </div>
+          </div>}
         </div>
 
 
@@ -545,11 +556,11 @@ export const WeeklyPromoBanner: React.FC<WeeklyPromoBannerProps> = ({ promoEvent
               )}
             </span>
             <span className="font-bold text-[11px] bg-white dark:bg-purple-500/10 text-neutral-950 dark:text-purple-300 px-2 py-1 rounded border border-purple-200 dark:border-purple-500/30">
-              {promoEvent.createdByAdmin === true || (!promoEvent.creatorId && (promoEvent.contact.organizerName === 'إدارة DWM للرقص' || promoEvent.contact.organizerName === 'الإدارة')) 
+              {promoEvent.createdByAdmin === true || (!promoEvent.creatorId && (organizerName === 'إدارة DWM للرقص' || organizerName === 'الإدارة'))
                 ? (lang === 'ar' ? 'تم إنشاء هذا الإعلان بواسطة الإدارة' : 'This ad was created by Management')
                 : (lang === 'ar' 
-                    ? `تم إنشاء هذا الإعلان بواسطة المستخدم (${promoEvent.creatorName || promoEvent.contact.organizerName})` 
-                    : `This ad was created by User (${promoEvent.creatorName || promoEvent.contact.organizerName})`)
+                    ? `تم إنشاء هذا الإعلان بواسطة المستخدم (${promoEvent.creatorName || organizerName || '—'})`
+                    : `This ad was created by User (${promoEvent.creatorName || organizerName || '—'})`)
               }
             </span>
           </div>
@@ -615,7 +626,7 @@ export const WeeklyPromoBanner: React.FC<WeeklyPromoBannerProps> = ({ promoEvent
                     <span className="text-[11px] sm:text-xs font-bold">
                       {lang === 'ar' ? 'عدد المشاهدات' : 'Views'}
                     </span>
-                    <span className="font-mono font-black">{promoEvent.viewsCount || 0}</span>
+                    <span className="font-mono font-black">{viewsCount}</span>
                     {!isViewsVisible && (
                       <span className="text-[9px] font-bold px-1 py-0.5 rounded bg-neutral-200 dark:bg-neutral-800 text-neutral-600 dark:text-neutral-400 leading-none">
                         {lang === 'ar' ? 'مخفي' : 'Hidden'}
@@ -629,13 +640,13 @@ export const WeeklyPromoBanner: React.FC<WeeklyPromoBannerProps> = ({ promoEvent
               return (
                 <div
                   className="flex h-10 items-center justify-center gap-1.5 rounded-xl px-2.5 sm:px-3 text-xs font-bold bg-blue-500/10 text-blue-600 dark:text-blue-400 border border-blue-500/20 shadow-2xs select-none shrink-0"
-                  title={lang === 'ar' ? `عدد المشاهدات: ${promoEvent.viewsCount || 0}` : `Views: ${promoEvent.viewsCount || 0}`}
+                  title={lang === 'ar' ? `عدد المشاهدات: ${viewsCount}` : `Views: ${viewsCount}`}
                 >
                   <Eye className="h-4 w-4 shrink-0 text-blue-500" />
                   <span className="text-[11px] sm:text-xs font-bold text-neutral-700 dark:text-neutral-300">
                     {lang === 'ar' ? 'عدد المشاهدات' : 'Views'}
                   </span>
-                  <span className="font-mono font-black text-blue-600 dark:text-blue-400">{promoEvent.viewsCount || 0}</span>
+                  <span className="font-mono font-black text-blue-600 dark:text-blue-400">{viewsCount}</span>
                 </div>
               );
             })()}
@@ -644,6 +655,7 @@ export const WeeklyPromoBanner: React.FC<WeeklyPromoBannerProps> = ({ promoEvent
             <div className="flex items-center gap-1.5 sm:gap-2 shrink-0 ms-auto">
               {/* Direct Call Button */}
               <button
+                disabled={!phone?.trim()}
                 onClick={(e) => {
                   e.preventDefault();
                   if (!user?.isAdmin) recordAdReportAction(promoEvent.id, 'phone');
@@ -651,7 +663,7 @@ export const WeeklyPromoBanner: React.FC<WeeklyPromoBannerProps> = ({ promoEvent
                     openGuestAlert('contact');
                     return;
                   }
-                  window.location.href = `tel:${promoEvent.contact.phone}`;
+                  window.location.href = `tel:${phone}`;
                 }}
                 className="flex h-10 w-10 items-center justify-center rounded-xl bg-neutral-100 dark:bg-neutral-900 text-neutral-700 dark:text-neutral-300 hover:bg-amber-500/20 hover:text-amber-600 dark:hover:text-amber-400 border border-neutral-200 dark:border-neutral-800 transition-all shrink-0 cursor-pointer font-bold"
                 title={lang === 'ar' ? 'اتصال مباشر' : 'Direct Call'}
@@ -661,6 +673,7 @@ export const WeeklyPromoBanner: React.FC<WeeklyPromoBannerProps> = ({ promoEvent
 
               {/* WhatsApp Button */}
               <button
+                disabled={!whatsapp?.trim()}
                 onClick={(e) => {
                   e.preventDefault();
                   if (!user?.isAdmin) recordAdReportAction(promoEvent.id, 'whatsapp');
@@ -668,7 +681,7 @@ export const WeeklyPromoBanner: React.FC<WeeklyPromoBannerProps> = ({ promoEvent
                     openGuestAlert('contact');
                     return;
                   }
-                  const url = `https://wa.me/${promoEvent.contact.whatsapp}?text=${encodeURIComponent(lang === 'ar' ? `مرحباً، أستفسر عن حجز تذاكر: ${promoEvent.titleAr}` : `Hello, inquiring about: ${promoEvent.titleEn}`)}`;
+                  const url = `https://wa.me/${whatsapp}?text=${encodeURIComponent(lang === 'ar' ? `مرحباً، أستفسر عن حجز تذاكر: ${promoEvent.titleAr}` : `Hello, inquiring about: ${promoEvent.titleEn}`)}`;
                   window.open(url, '_blank', 'noopener,noreferrer');
                 }}
                 className="flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-50 dark:bg-neutral-900 text-emerald-600 dark:text-emerald-400 hover:bg-emerald-600 hover:text-white border border-emerald-200 dark:border-neutral-800 transition-all shrink-0 cursor-pointer font-bold"
@@ -735,10 +748,10 @@ export const WeeklyPromoBanner: React.FC<WeeklyPromoBannerProps> = ({ promoEvent
 
       {/* Fullscreen Video Modal for ultimate player experience */}
       <FullscreenVideoModal
-        isOpen={isFullscreenVideoOpen}
+        isOpen={isFullscreenVideoOpen && Boolean(videoUrl)}
         onClose={() => setIsFullscreenVideoOpen(false)}
-        videoUrl={promoEvent.mediaUrl}
-        posterUrl={promoEvent.thumbnailUrl || undefined}
+        videoUrl={videoUrl}
+        posterUrl={thumbnailUrl || undefined}
         titleAr={promoEvent.titleAr}
         titleEn={promoEvent.titleEn}
         videoId={promoEvent.id}
@@ -755,9 +768,9 @@ export const WeeklyPromoBanner: React.FC<WeeklyPromoBannerProps> = ({ promoEvent
 
       {/* Event Image Fullscreen Lightbox Modal */}
       <EventImageLightboxModal
-        isOpen={isLightboxOpen}
+        isOpen={isLightboxOpen && Boolean(imageUrl) && !videoUrl && !drivePreviewUrl}
         onClose={() => setIsLightboxOpen(false)}
-        imageUrl={promoEvent.mediaUrl}
+        imageUrl={imageUrl}
         titleAr={promoEvent.titleAr}
         titleEn={promoEvent.titleEn}
       />
