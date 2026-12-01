@@ -1,3 +1,4 @@
+import { prepareLifecycleUpload, retainReplacedMedia } from '../../utils/cloudinary';
 import { EventStartTimeField } from './EventStartTimeField';
 import React, { useEffect, useState, useRef } from 'react';
 import { useApp } from '../../context/AppContext';
@@ -327,8 +328,6 @@ export const CreateEventPage: React.FC<CreateEventPageProps> = ({ onComplete, on
   }, [googleMapsUrl]);
   
   // Cloudinary configuration credentials from environment variables (safe and secure for git)
-  const cloudinaryCloudName = (import.meta as any).env.VITE_CLOUDINARY_CLOUD_NAME;
-  const cloudinaryUploadPreset = (import.meta as any).env.VITE_CLOUDINARY_UPLOAD_PRESET;
 
   const cameraInputRef = useRef<HTMLInputElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -446,19 +445,6 @@ export const CreateEventPage: React.FC<CreateEventPageProps> = ({ onComplete, on
           // The plan may change while an upload is in progress.
           if (isFreeAdRef.current && type === 'video') return;
           
-          // If editing an event and there's an old media URL on Cloudinary, delete it
-          if (editingEvent && editingEvent.mediaUrl && editingEvent.mediaUrl.includes('cloudinary.com') && editingEvent.mediaUrl !== finalUrl) {
-             try {
-               await fetch('/api/delete-media', {
-                 method: 'POST',
-                 headers: { 'Content-Type': 'application/json' },
-                 body: JSON.stringify({ url: editingEvent.mediaUrl, resourceType: editingEvent.mediaType })
-               });
-             } catch (err) {
-               console.error('Failed to delete old media:', err);
-             }
-          }
-          
           setMediaUrl(finalUrl);
           setPendingFile(null);
         } catch (err: any) {
@@ -499,10 +485,6 @@ export const CreateEventPage: React.FC<CreateEventPageProps> = ({ onComplete, on
     setUploadError(null);
     
     try {
-      if (!cloudinaryCloudName || !cloudinaryUploadPreset) {
-        throw new Error('Cloudinary configuration missing (VITE_CLOUDINARY_CLOUD_NAME or VITE_CLOUDINARY_UPLOAD_PRESET). Please use the manual URL input below.');
-      }
-      
       let fileToUpload = file;
       if (file.type.startsWith('image/')) {
         try {
@@ -510,14 +492,10 @@ export const CreateEventPage: React.FC<CreateEventPageProps> = ({ onComplete, on
         } catch (compressErr) {}
       }
 
-      const formData = new FormData();
-      formData.append('file', fileToUpload);
-      formData.append('upload_preset', cloudinaryUploadPreset);
-      const resourceType = file.type.startsWith('video/') ? 'video' : 'image';
-      
+      const { url, formData } = await prepareLifecycleUpload(fileToUpload, 'ad');
       return await new Promise<string>((resolve, reject) => {
         const xhr = new XMLHttpRequest();
-        xhr.open('POST', `https://api.cloudinary.com/v1_1/${cloudinaryCloudName}/${resourceType}/upload`, true);
+        xhr.open('POST', url, true);
         xhr.upload.onprogress = (p) => {
           if (p.lengthComputable) setUploadProgress(Math.round((p.loaded / p.total) * 100));
         };
@@ -666,6 +644,7 @@ export const CreateEventPage: React.FC<CreateEventPageProps> = ({ onComplete, on
         searchKeywords: normalizedSearchKeywords,
         mediaType,
         mediaUrl: finalMediaUrl,
+        retiredMediaUrls: retainReplacedMedia(editingEvent, finalMediaUrl),
         thumbnailUrl: finalThumbnailUrl,
         eventDate: new Date(eventDate).toISOString(),
         eventStartTime,
@@ -821,7 +800,6 @@ export const CreateEventPage: React.FC<CreateEventPageProps> = ({ onComplete, on
         styles={selectedStyles}
         mediaUrl={mediaUrl}
         pendingFile={pendingFile}
-        cloudinaryConfig={{ cloudName: cloudinaryCloudName, uploadPreset: cloudinaryUploadPreset }}
         adType={adType as 'vip' | 'standard' | 'free'}
         contentLangMode={contentLangMode}
         eventData={{

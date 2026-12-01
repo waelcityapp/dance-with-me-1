@@ -1,6 +1,6 @@
 import { randomBytes } from 'node:crypto';
 import { adReportRegion, adReportRegionLabels } from '../../../shared/adReportRegions.js';
-import { isEventExpired } from '../../../shared/eventExpiry.js';
+import { isPublishedAdExpired } from '../../../shared/eventExpiry.js';
 import {
   adReportActions, adReportSources, campaignIdentity, campaignLimits, campaignReportSource,
   isCampaignId, normalizeCampaign, shareSources,
@@ -27,8 +27,7 @@ function cairoDay(now) {
 }
 
 function isActive(event, now) {
-  return event && !event.isPaused && !event.isEmpty && !event.isArchived &&
-    !event.isExpiredBy15DaysRule && !isEventExpired(event.eventDate, now);
+  return event && !event.isPaused && !event.isEmpty && !isPublishedAdExpired(event, now);
 }
 
 function isPreviewRequest(headers) {

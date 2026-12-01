@@ -1,3 +1,4 @@
+import { isPublishedAdExpired } from '../../../shared/eventExpiry.js';
 import { getAdminDb, verifyRequestUser, admin } from '../firebaseAdmin.js';
 import { calculateConversion } from '../marketingMath.js';
 import { findActiveMarketerByCode, resolveBookingRule } from '../marketingRules.js';
@@ -82,8 +83,13 @@ export default async function handler(req, res) {
       await firestore.runTransaction(async (tx) => {
         const fresh = await tx.get(bookingRef);
         if (!fresh.exists) return;
-        await settleCommission(tx, firestore, fresh.data() || {}, 'reversed');
-        tx.delete(bookingRef);
+        const currentBooking = fresh.data() || {};
+        const commissionStatus = await settleCommission(tx, firestore, currentBooking, 'reversed');
+        if (currentBooking.receiptImage || currentBooking.receiptUrl) {
+          tx.update(bookingRef, { deletedFromBookingsAt: new Date().toISOString(), status: 'cancelled', commissionStatus });
+        } else {
+          tx.delete(bookingRef);
+        }
       });
       return reply(res, 200, { ok: true });
     }
@@ -91,9 +97,11 @@ export default async function handler(req, res) {
     const existing = await bookingRef.get();
     if (!existing.exists) {
       const eventId = cleanId(incoming.eventId, 'EVENT_ID');
-      const eventSnapshot = await firestore.collection('events').doc(eventId).get();
+      const eventRef = firestore.collection('events').doc(eventId);
+      const eventSnapshot = await eventRef.get();
       if (!eventSnapshot.exists) return reply(res, 404, { error: 'EVENT_NOT_FOUND' });
       const event = eventSnapshot.data() || {};
+      if (event.isPaused || isPublishedAdExpired(event)) return reply(res, 409, { error: 'EVENT_UNAVAILABLE' });
       const quantity = Math.max(1, Math.min(20, Math.trunc(Number(incoming.numberOfIndividuals || 1))));
       const unitPrice = eventUnitPrice(event);
       const nameOnlyBooking = !String(event.priceAr || event.priceEn || event.price || event.ticketPrice || '').trim();
@@ -143,6 +151,8 @@ export default async function handler(req, res) {
       await firestore.runTransaction(async (tx) => {
         const current = await tx.get(bookingRef);
         if (current.exists) return;
+        const latestEvent = (await tx.get(eventRef)).data();
+        if (!latestEvent || latestEvent.isPaused || isPublishedAdExpired(latestEvent)) throw new Error('EVENT_UNAVAILABLE');
         tx.create(bookingRef, booking);
         if (ledgerRef && marketer) {
           tx.create(ledgerRef, {
@@ -209,7 +219,7 @@ export default async function handler(req, res) {
     return reply(res, 403, { error: 'BOOKING_UPDATE_NOT_ALLOWED' });
   } catch (error) {
     const message = error instanceof Error ? error.message : 'UNKNOWN_ERROR';
-    const status = message === 'UNAUTHENTICATED' ? 401 : message.startsWith('INVALID_') ? 400 : 500;
+    const status = message === 'UNAUTHENTICATED' ? 401 : message.startsWith('INVALID_') ? 400 : message === 'EVENT_UNAVAILABLE' ? 409 : 500;
     return reply(res, status, { error: message });
   }
 }

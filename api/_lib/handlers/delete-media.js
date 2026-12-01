@@ -1,5 +1,8 @@
 import { createVerify } from 'crypto';
 import { v2 as cloudinary } from 'cloudinary';
+import { assetReferencePaths, cloudinarySettings, isOwnedAsset, loadAssetReferences, makeOwnedPublicId, parseCloudinaryAsset } from '../lifecycleMedia.js';
+
+import { getAdminDb } from '../firebaseAdmin.js';
 
 const projectId = process.env.FIREBASE_PROJECT_ID
   || process.env.VITE_FIREBASE_PROJECT_ID
@@ -90,30 +93,6 @@ function parseFirestoreFields(fields) {
   );
 }
 
-function extractPublicId(url) {
-  if (!url || typeof url !== 'string' || !url.includes('cloudinary.com')) return null;
-
-  const uploadIndex = url.indexOf('/upload/');
-  if (uploadIndex < 0) return null;
-
-  const path = url
-    .slice(uploadIndex + '/upload/'.length)
-    .split('?')[0]
-    .split('#')[0];
-
-  const segments = path.split('/').filter(Boolean);
-  const clean = segments.filter((segment) => {
-    if (/^v\d+$/.test(segment)) return false;
-    return !(
-      segment.includes(',') ||
-      (segment.includes('_') && /^(c_|w_|h_|f_|q_|l_|g_|b_|so_|e_)/.test(segment))
-    );
-  });
-
-  if (!clean.length) return null;
-  return clean.join('/').replace(/\.[^.]+$/, '');
-}
-
 async function verifyOwnerSubmission(req, submissionId, url, claims) {
   const token = (req.headers.authorization || '').slice('Bearer '.length);
   const firestoreUrl =
@@ -140,12 +119,14 @@ async function verifyOwnerSubmission(req, submissionId, url, claims) {
     submission.receiptImage,
     submission.eventData?.mediaUrl,
     submission.eventData?.thumbnailUrl,
-    submission.eventData?.receiptUrl
+    submission.eventData?.receiptUrl,
+    ...(Array.isArray(submission.retiredMediaUrls) ? submission.retiredMediaUrls : []),
   ].filter((item) => typeof item === 'string' && item.length > 0);
 
   if (
     submission.advertiserId !== claims.sub ||
-    submission.status === 'approved' ||
+    ['approved', 'archived'].includes(submission.status) ||
+    submission.eventData?.id || submission.eventRef != null ||
     !allowedUrls.includes(url)
   ) {
     return {
@@ -172,7 +153,25 @@ export default async function handler(req, res) {
     }
 
     const body = typeof req.body === 'string' ? JSON.parse(req.body) : (req.body || {});
-    const { url, resourceType = 'image', submissionId } = body;
+    if (body.action === 'sign-lifecycle-upload') {
+      if (!['ad', 'ad-receipt', 'booking-receipt'].includes(body.scope)) {
+        return res.status(400).json({ success: false, error: 'INVALID_UPLOAD_SCOPE' });
+      }
+      const config = cloudinarySettings();
+      if (!config.cloudName || !config.apiKey || !config.secret) {
+        return res.status(503).json({ success: false, error: 'CLOUDINARY_CONFIG_MISSING' });
+      }
+      const params = {
+        public_id: makeOwnedPublicId(body.scope, claims.sub, config.secret),
+        timestamp: Math.floor(Date.now() / 1000),
+        overwrite: false,
+      };
+      return res.json({
+        success: true, cloudName: config.cloudName,
+        fields: { ...params, api_key: config.apiKey, signature: cloudinary.utils.api_sign_request(params, config.secret) },
+      });
+    }
+    const { url, submissionId } = body;
 
     if (!url || typeof url !== 'string') {
       return res.status(400).json({ success: false, error: 'رابط الوسيط مطلوب' });
@@ -198,42 +197,25 @@ export default async function handler(req, res) {
       return res.json({ success: true, message: 'الرابط ليس من Cloudinary' });
     }
 
-    const protectedAssets = ['fbyjfjq8equle5pl7kwz', 'r5uj8nyeht88n4wqdihq'];
-    if (protectedAssets.some((asset) => url.includes(asset))) {
-      return res.json({ success: true, message: 'الوسيط الافتراضي محمي' });
+    const config = cloudinarySettings();
+    const asset = parseCloudinaryAsset(url, config.cloudName);
+    if (asset.kind === 'protected' || asset.kind === 'external') {
+      return res.json({ success: true, message: 'الوسيط غير تابع لنطاق الحذف' });
     }
-
-    const cloudName = process.env.CLOUDINARY_CLOUD_NAME
-      || process.env.VITE_CLOUDINARY_CLOUD_NAME;
-    const apiKey = process.env.CLOUDINARY_API_KEY;
-    const apiSecret = process.env.CLOUDINARY_API_SECRET;
-
-    if (!cloudName || !apiKey || !apiSecret) {
-      return res.status(500).json({
-        success: false,
-        error: 'مفاتيح Cloudinary الخاصة بالحذف غير موجودة في بيئة Vercel'
-      });
+    if (asset.kind !== 'cloudinary' || !config.apiKey || !config.secret) {
+      return res.status(422).json({ success: false, error: 'تعذر التحقق من معرّف الوسيط' });
     }
-
-    const publicId = extractPublicId(url);
-    if (!publicId) {
-      return res.status(422).json({
-        success: false,
-        error: 'تعذر استخراج public_id من رابط Cloudinary'
-      });
+    if (!isAdmin && asset.publicId.startsWith('cityeve-managed/')
+      && !['ad', 'ad-receipt'].some(scope => isOwnedAsset(asset, scope, claims.sub, config.secret))) {
+      return res.status(403).json({ success: false, error: 'تعذر التحقق من ملكية الوسيط' });
     }
-
-    cloudinary.config({
-      cloud_name: cloudName,
-      api_key: apiKey,
-      api_secret: apiSecret,
-      secure: true
-    });
-
-    const result = await cloudinary.uploader.destroy(publicId, {
-      resource_type: resourceType === 'video' ? 'video' : 'image',
-      invalidate: true
-    });
+    const paths = assetReferencePaths(await loadAssetReferences(getAdminDb(), config.cloudName), asset);
+    const ownPath = !isAdmin ? `ad_submissions/${submissionId}` : null;
+    if ([...paths].some(path => path !== ownPath)) {
+      return res.status(409).json({ success: false, error: 'يُستخدم هذا الوسيط في سجل آخر أو إعلان منشور' });
+    }
+    cloudinary.config({ cloud_name: config.cloudName, api_key: config.apiKey, api_secret: config.secret, secure: true });
+    const result = await cloudinary.uploader.destroy(asset.publicId, { resource_type: asset.type, invalidate: true });
 
     const confirmed = result?.result === 'ok' || result?.result === 'not found';
 

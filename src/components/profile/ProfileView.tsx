@@ -9,7 +9,7 @@ import { StaffManagementModal } from '../modals/StaffManagementModal';
 import { DanceEvent, AdSubmission, EventBooking, DanceStyle, ALL_DANCE_STYLES, AccountTier } from '../../types';
 import { subscribeToAdSubmissions, saveAdSubmissionToFirestore, saveNotificationToFirestore, deleteAdSubmissionFromFirestore, deleteSupportMessageFromFirestore, saveEventToFirestore } from '../../lib/firebase';
 import { GENDER_NEUTRAL_AVATARS, DEFAULT_NEUTRAL_AVATAR } from '../../utils/avatars';
-import { compressImage, uploadToCloudinary, deleteFromCloudinary } from '../../utils/cloudinary';
+import { compressImage, uploadToCloudinary, uploadLifecycleMedia, deleteFromCloudinary, retainReplacedMedia } from '../../utils/cloudinary';
 
 import { removeExpiredAdFromAccount } from '../../lib/adChangeRequests';
 import { getAdSubmissionReviewKind } from '../../lib/reviewAdSubmission';
@@ -86,7 +86,6 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
     deleteEvent,
     supportMessages,
     openSupportModal,
-    cleanUpDuplicateAds,
     isAdminUnlocked,
     bookings,
     deleteBooking,
@@ -110,7 +109,6 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
     const sub = findOwnedSubmission(event);
     return !isAdminView && sub && isAdExpired(sub, event) ? sub : undefined;
   };
-  const [cleaningUp, setCleaningUp] = useState(false);
 
   // Strictly filter adSubmissions to ONLY show ads belonging to the logged in user
   const myUserAdSubmissions = useMemo(() => {
@@ -123,30 +121,9 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
     });
   }, [adSubmissions, user]);
 
-  const handleCleanUpClutter = async () => {
-    setCleaningUp(true);
-    try {
-      const dbCount = await cleanUpDuplicateAds();
-      const seen = new Set<string>();
-      let localRemoved = 0;
-      setAdSubmissions(prev => {
-        return prev.filter(sub => {
-          const hasImg = sub.mediaUrl || (sub.eventData && (sub.eventData.mediaUrl || sub.eventData.thumbnailUrl));
-          const key = `${sub.titleAr?.trim()}_${sub.phone?.trim()}_${sub.amount || sub.pricing?.total}`;
-          if (!hasImg || seen.has(key)) {
-            localRemoved++;
-            return false;
-          }
-          seen.add(key);
-          return true;
-        });
-      });
-      alert(lang === 'ar' ? `تم فحص وتنظيف ${dbCount + localRemoved} من الإعلانات بدون صور والمكررة بنجاح لتقليل الزحمة!` : `Successfully cleaned up ${dbCount + localRemoved} imageless and duplicate ads!`);
-    } catch (e) {
-      console.error(e);
-    } finally {
-      setCleaningUp(false);
-    }
+  const handleCleanUpClutter = () => {
+    const count = myUserAdSubmissions.filter(sub => !sub.mediaUrl && !sub.eventData?.mediaUrl && !sub.eventData?.thumbnailUrl).length;
+    alert(lang === 'ar' ? `في حسابك ${count} طلب بدون وسائط.` : `Your account has ${count} submissions without media.`);
   };
 
   const deleteOwnedSubmissionMedia = async (sub: AdSubmission): Promise<{ ok: boolean; reason?: string }> => {
@@ -155,7 +132,8 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
       [sub.previousMediaUrl, sub.mediaType || 'image'],
       [sub.eventData?.mediaUrl, sub.eventData?.mediaType || sub.mediaType || 'image'],
       [sub.eventData?.thumbnailUrl, 'image'],
-      [sub.receiptImage, 'image']
+      [sub.receiptImage, 'image'],
+      ...(sub.retiredMediaUrls || []).map((url): [string, 'image'] => [url, 'image']),
     ];
     const seen = new Set<string>();
     let failureReason = '';
@@ -208,7 +186,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
       await handleRemoveArchivedSubmission(subToDelete);
       return;
     }
-    if (subToDelete.status === 'approved') {
+    if (subToDelete.status === 'approved' || findLinkedEvent(subToDelete)) {
       alert(lang === 'ar'
         ? 'لا يمكن حذف إعلان نشط من حساب المستخدم.'
         : 'An active ad cannot be deleted from the user account.');
@@ -250,15 +228,18 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
       : 'This will permanently delete your unpublished ads and their media. Continue?');
     if (!confirmed) return;
     try {
+      const removed = new Set<string>();
       for (const sub of myUserAdSubmissions) {
-        if (sub.status === 'approved' || sub.status === 'archived') continue;
+        if (sub.status === 'approved' || sub.status === 'archived' || findLinkedEvent(sub)) continue;
         const mediaResult = await deleteOwnedSubmissionMedia(sub);
         if (!mediaResult.ok) continue;
         const recordDeleted = await deleteAdSubmissionFromFirestore(sub.id);
-        if (!recordDeleted) console.warn('Ad record deletion was not confirmed:', sub.id);
+        if (recordDeleted) removed.add(sub.id);
+        else console.warn('Ad record deletion was not confirmed:', sub.id);
       }
-      setAdSubmissions(prev => prev.filter(sub => sub.status === 'approved' || sub.status === 'archived'));
-      localStorage.setItem('dwm_ad_submissions', '[]');
+      setAdSubmissions(prev => prev.filter(sub => !removed.has(sub.id)));
+      const cached: AdSubmission[] = JSON.parse(localStorage.getItem('dwm_ad_submissions') || '[]');
+      localStorage.setItem('dwm_ad_submissions', JSON.stringify(cached.filter(sub => !removed.has(sub.id))));
     } catch (err) {
       console.error('Error deleting all ads:', err);
     }
@@ -514,6 +495,8 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
   };
 
   const handleRenewAd = async (sub: AdSubmission) => {
+    const event = findLinkedEvent(sub);
+    if (sub.status === 'archived' || event?.isArchived || event?.archivePurgeStarted) return;
     setActionLoading(sub.id);
     try {
       const updated: AdSubmission = {
@@ -523,8 +506,8 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
         renewalCount: (sub.renewalCount || 0) + 1,
         submittedAt: new Date().toISOString()
       };
+      if (!await saveAdSubmissionToFirestore(updated)) throw new Error('RENEWAL_NOT_SAVED');
       updateLocalAndState(updated);
-      await saveAdSubmissionToFirestore(updated); if (updated.status === "approved" && updated.eventData && updated.eventData.id) { await saveEventToFirestore(updated.eventData as DanceEvent); }
 
       await saveNotificationToFirestore({
         id: `notif_renew_${Date.now()}`,
@@ -588,7 +571,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
       }
       
       setMediaUploadProgress(60);
-      const url = await uploadToCloudinary(fileToUpload);
+      const url = await uploadLifecycleMedia(fileToUpload, 'ad');
       
       if (url) {
         setEditMediaUrl(url);
@@ -627,6 +610,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
         titleEn: editTitleEn || sub.titleEn,
         mediaUrl: mediaChanged ? editMediaUrl : sub.mediaUrl,
         mediaType: editMediaType,
+        retiredMediaUrls: mediaChanged ? retainReplacedMedia({ ...sub, mediaUrl: oldMediaUrl }, editMediaUrl) : sub.retiredMediaUrls,
         previousMediaUrl: pendingMediaReview ? sub.previousMediaUrl : mediaChanged ? oldMediaUrl : sub.previousMediaUrl,
         ...(stageMediaReview ? { status: 'pending', renewalRequest: false, mediaChangeRequest: true, submittedAt: new Date().toISOString() } : {}),
         eventData: eventData ? {
@@ -697,15 +681,6 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
         updateEvent(updated.eventData as DanceEvent);
       }
       
-      // For unpublished ads, remove the old media after the new record is saved.
-      // For published ads, keep the old public media until an admin approves the change.
-      if (!stageMediaReview && mediaChanged && oldMediaUrl && sub.status !== 'approved') {
-        const oldMediaDeleted = await deleteFromCloudinary(oldMediaUrl, sub.mediaType, sub.id);
-        if (!oldMediaDeleted) {
-          console.warn('Old media was kept because Cloudinary did not confirm deletion.');
-        }
-      }
-
       await saveNotificationToFirestore({
         id: `notif_edit_${Date.now()}`,
         titleAr: '✏️ تم تعديل بيانات الإعلان رقم ' + sub.invoiceNumber,
@@ -1120,8 +1095,8 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
               </div>
               <p className="text-xs text-slate-600 dark:text-neutral-300 mt-1 leading-relaxed">
                 {lang === 'ar'
-                  ? 'يتم تحويل الإعلان بعد انتهاء فترته إلى الأرشيف بحد أقصى 30 يوماً مع تنبيهك هنا لتجديده أو تعديله قبل الحذف النهائي.'
-                  : 'Expired ads move to Archive for max 30 days. Renew or edit your promotions from here before final cleanup.'}
+                  ? 'يبقى الإعلان المنتهي في حسابك خلال مهلة التجديد، ثم يُنقل إلى الأرشيف لمدة 30 يومًا.'
+                  : 'Expired ads stay in your account during the renewal window, then move to the archive for 30 days.'}
               </p>
             </div>
           </div>
@@ -1129,12 +1104,11 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
           <div className="flex items-center gap-2 shrink-0 flex-wrap">
             <button
               onClick={handleCleanUpClutter}
-              disabled={cleaningUp}
               className="flex items-center gap-2 rounded-xl bg-slate-100 dark:bg-neutral-800 border border-red-500/30 px-3 py-2.5 text-xs font-bold text-red-300 hover:bg-red-500/20 hover:border-red-500 transition-all cursor-pointer shadow-md"
               title="حذف الإعلانات المكررة وبدون صور"
             >
-              <Trash2 className={`h-4 w-4 ${cleaningUp ? 'animate-spin' : ''}`} />
-              <span>{cleaningUp ? (lang === 'ar' ? 'جاري التنظيف...' : 'Cleaning...') : (lang === 'ar' ? '🧹 تنظيف الزحمة والمكرر' : '🧹 Clean Clutter')}</span>
+              <Info className="h-4 w-4" />
+              <span>{lang === 'ar' ? 'فحص الطلبات بدون وسائط' : 'Check submissions without media'}</span>
             </button>
 
             {myUserAdSubmissions.length > 0 && (
@@ -1165,7 +1139,10 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
         ) : (
           <div className="space-y-4">
             {myUserAdSubmissions.map((sub) => {
-              const isArchived = isAdExpired(sub, findLinkedEvent(sub));
+              const linkedEvent = findLinkedEvent(sub);
+              const isExpired = isAdExpired(sub, linkedEvent);
+              const isArchived = sub.status === 'archived' || linkedEvent?.isArchived === true;
+              const canRenew = !isArchived && !linkedEvent?.archivePurgeStarted && (isExpired || sub.status === 'approved');
               const isEditing = editingSubId === sub.id;
               const associatedEvent = events.find(e => e.id === sub.eventData?.id || e.id === sub.id);
 
@@ -1291,6 +1268,9 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                     </div>
                   </div>
 
+                  {isExpired && !isArchived && <p className="mb-4 text-sm text-amber-700 dark:text-amber-300">
+                    {lang === 'ar' ? 'انتهت صلاحية الإعلان. يمكنك طلب التجديد خلال المهلة.' : 'This ad has expired. You can request renewal during the renewal window.'}
+                  </p>}
                   {/* Archive Banner Notice if Archived */}
                   {isArchived && (
                     <div className="mb-5 p-4 rounded-2xl bg-amber-500/10 border border-amber-500/40 flex items-start gap-3">
@@ -1300,8 +1280,8 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                           {lang === 'ar' ? '⏳ تنبيه الأرشيف: تم انتهاء فترة إعلانك ونقله إلى قاعدة البيانات!' : '⏳ Archive Notice: Your promo ended & moved to DB Archive!'}
                         </span>
                         {lang === 'ar'
-                          ? 'يتم الاحتفاظ بالإعلان في الأرشيف بحد أقصى شهر (30 يوماً). يمكنك الآن الضغط على زر "🔄 تجديد الإعلان" لإعادة نشره، أو "✏️ تعديل الإعلان" لتغيير بياناته قبل الحذف النهائي.'
-                          : 'Kept in archive for max 30 days. Click "🔄 Renew Ad" to reactivate, or "✏️ Edit Ad" to update details before final cleanup.'}
+                          ? 'انتهت مهلة التجديد. يبقى الإعلان في الأرشيف لمدة 30 يومًا قبل الحذف إذا استوفى شروطه.'
+                          : 'The renewal window has ended. The ad stays archived for 30 days before eligible permanent cleanup.'}
                       </div>
                     </div>
                   )}
@@ -1697,7 +1677,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                   {/* Advertiser Actions: Renew, Edit & Delete */}
                   {!isEditing && (
                     <div className="flex flex-wrap items-center justify-end gap-3 pt-3 border-t border-slate-200 dark:border-white/10">
-                      {(isArchived || sub.status === 'approved') && (
+                      {canRenew && (
                         <motion.button
                           whileHover={{ scale: 1.03 }}
                           whileTap={{ scale: 0.97 }}

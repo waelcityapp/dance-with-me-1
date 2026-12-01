@@ -1,5 +1,5 @@
 import { useMemo, useState, type ReactNode } from 'react';
-import { Archive, Check, ChevronDown, FileText, Image as ImageIcon, RefreshCw, Trash2, X } from 'lucide-react';
+import { Check, ChevronDown, FileText, Image as ImageIcon, RefreshCw, Trash2, X } from 'lucide-react';
 import { resolveSubmissionLanguage } from '../../../shared/adLanguage.js';
 import { getSubcategoriesForCategory } from '../../data/categoriesConfig';
 import { getAdSubmissionReviewKind } from '../../lib/reviewAdSubmission';
@@ -29,8 +29,6 @@ interface Props {
   onReviewSubmission: (sub: AdSubmission, decision: Decision) => void;
   onReviewChange: (request: AdChangeRequest, decision: Decision) => void;
   onOpenReceipt: (url: string) => void;
-  onArchive: (submission: AdSubmission) => void;
-  onScanExpired: () => void;
   onDelete: (id: string) => void;
 }
 
@@ -54,7 +52,7 @@ const copy = {
     subcategory: 'القسم الفرعي', amount: 'المبلغ', days: 'المدة بالأيام', renewal: 'تجديد',
     edit: 'تعديل', renew: 'تجديد', republish: 'إعادة نشر', reactivate: 'إعادة تفعيل', archive: 'طلب أرشفة',
     archiveDeferred: 'اعتماد الأرشفة مؤجل.', current: 'الإعلان الحالي', proposed: 'التغيير المطلوب',
-    archiveAd: 'نقل إلى الأرشيف', scanExpired: 'فحص وأرشفة المنتهي', deleteRecord: 'حذف السجل', mediaEdit: 'تعديل وسائط',
+    deleteRecord: 'طلب حذف المستحق', mediaEdit: 'تعديل وسائط',
     vip: 'VIP', standard: 'عادي', free: 'مجاني', unknownType: 'نوع غير محدد', untitled: 'طلب بلا عنوان',
     missingPreview: 'لا يوجد محتوى مرفق للمعاينة.', parentMissing: 'تعذر عرض بيانات الإعلان الأصلي.', ticket: 'سعر التذكرة',
   },
@@ -68,7 +66,7 @@ const copy = {
     subcategory: 'Subcategory', amount: 'Amount', days: 'Duration in days', renewal: 'Renewal',
     edit: 'Edit', renew: 'Renew', republish: 'Republish', reactivate: 'Reactivate', archive: 'Archive request',
     archiveDeferred: 'Archive approval is deferred.', current: 'Current ad', proposed: 'Requested change',
-    archiveAd: 'Move to Archive', scanExpired: 'Scan and archive expired ads', deleteRecord: 'Delete Record', mediaEdit: 'Media edit',
+    deleteRecord: 'Queue eligible deletion', mediaEdit: 'Media edit',
     vip: 'VIP', standard: 'Standard', free: 'Free', unknownType: 'Unspecified type', untitled: 'Untitled request',
     missingPreview: 'No content attached for preview.', parentMissing: 'The original ad details could not be shown.', ticket: 'Ticket price',
   },
@@ -152,7 +150,7 @@ function AdPreview({ ad, lang }: { ad?: Partial<AdSubmission>; lang: Language })
 
 function RequestCard({ item, props }: { item: ReviewItem; props: Props }) {
   const [open, setOpen] = useState(false);
-  const { lang, activeDecision, positions, onPositionChange, onReviewSubmission, onReviewChange, onOpenReceipt, onArchive, onDelete } = props;
+  const { lang, activeDecision, positions, onPositionChange, onReviewSubmission, onReviewChange, onOpenReceipt, onDelete } = props;
   const labels = copy[lang];
   const { submission } = item;
   const change = item.kind === 'change' ? item.request : undefined;
@@ -238,11 +236,7 @@ function RequestCard({ item, props }: { item: ReviewItem; props: Props }) {
           {busy && <span role="status" className="basis-full text-xs text-slate-500 dark:text-neutral-400">{lang === 'ar' ? 'جاري حفظ القرار…' : 'Saving decision…'}</span>}
           {!canApprove && <p className="basis-full text-xs text-slate-500 dark:text-neutral-400">{change?.requestType === 'archive' ? labels.archiveDeferred : labels.parentMissing}</p>}
         </>}
-        {isSubmission && status === 'approved' && <button type="button" className={outlineStyle}
-          disabled={Boolean(activeDecision)} onClick={() => onArchive(item.submission)}>
-          <Archive className="size-4" aria-hidden="true" />{labels.archiveAd}
-        </button>}
-        {isSubmission && <button type="button" className={`${outlineStyle} text-rose-700 dark:text-rose-300`}
+        {isSubmission && status === 'archived' && <button type="button" className={`${outlineStyle} text-rose-700 dark:text-rose-300`}
           disabled={Boolean(activeDecision)} onClick={() => onDelete(item.submission.id)}>
           <Trash2 className="size-4" aria-hidden="true" />{labels.deleteRecord}
         </button>}
@@ -289,9 +283,6 @@ export function AdRequestsSection(props: Props) {
           </button>)}
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          {!showChanges && <button type="button" className={outlineStyle} disabled={state !== 'ready' || Boolean(activeDecision)} onClick={props.onScanExpired}>
-            <Archive className="size-4" aria-hidden="true" />{labels.scanExpired}
-          </button>}
           <button type="button" className={outlineStyle} disabled={state === 'loading' || Boolean(activeDecision)} onClick={onRefresh}>
             <RefreshCw className={`size-4 ${state === 'loading' ? 'animate-spin' : ''}`} aria-hidden="true" />
             {state === 'error' ? labels.retry : labels.refresh}

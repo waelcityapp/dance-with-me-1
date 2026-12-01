@@ -13,7 +13,8 @@ import {
   orderBy,
   where,
   limit,
-  increment
+  increment,
+  runTransaction
 } from 'firebase/firestore';
 import { 
   getAuth, 
@@ -166,39 +167,16 @@ export function isValidMediaUrl(url?: string): boolean {
   return true;
 }
 
-/**
- * Clean up imageless and duplicate ads/events from Firestore
- */
-export async function cleanUpImagelessAndDuplicateAds(): Promise<number> {
-  let deletedCount = 0;
-  try {
-    const eventsRef = collection(db, COLLECTIONS.EVENTS);
-    const evSnap = await getDocs(eventsRef);
-    for (const docSnap of evSnap.docs) {
-      const ev = docSnap.data() as DanceEvent;
-      const hasImage = isValidMediaUrl(ev.mediaUrl) || isValidMediaUrl(ev.thumbnailUrl);
-      if (!hasImage) {
-        console.warn('Deleting imageless event from DB:', ev.id, ev.titleAr);
-        await deleteDoc(docSnap.ref).catch(() => {});
-        deletedCount++;
-      }
-    }
-
-    const subRef = collection(db, COLLECTIONS.AD_SUBMISSIONS);
-    const subSnap = await getDocs(subRef);
-    for (const docSnap of subSnap.docs) {
-      const sub = docSnap.data() as AdSubmission;
-      const hasImage = isValidMediaUrl(sub.mediaUrl) || (sub.eventData && (isValidMediaUrl(sub.eventData.mediaUrl) || isValidMediaUrl(sub.eventData.thumbnailUrl)));
-      if (!hasImage) {
-        console.warn('Deleting imageless ad submission from DB:', sub.id, sub.titleAr);
-        await deleteDoc(docSnap.ref).catch(() => {});
-        deletedCount++;
-      }
-    }
-  } catch (err) {
-    console.error('Error during cleanup:', err);
-  }
-  return deletedCount;
+/** Count records requiring an eligibility review without modifying them. */
+export async function countImagelessAds(): Promise<number> {
+  const [events, submissions] = await Promise.all([
+    getDocs(collection(db, COLLECTIONS.EVENTS)),
+    getDocs(collection(db, COLLECTIONS.AD_SUBMISSIONS)),
+  ]);
+  const imageless = (record: { mediaUrl?: string; thumbnailUrl?: string; eventData?: Partial<DanceEvent> }) =>
+    ![record.mediaUrl, record.thumbnailUrl, record.eventData?.mediaUrl, record.eventData?.thumbnailUrl].some(isValidMediaUrl);
+  return events.docs.filter(item => imageless(item.data() as DanceEvent)).length
+    + submissions.docs.filter(item => imageless(item.data() as AdSubmission)).length;
 }
 
 /**
@@ -295,37 +273,6 @@ export async function incrementEventViewsInFirestore(eventId: string): Promise<v
     });
   } catch (error) {
     console.warn('Error incrementing event views:', error);
-  }
-}
-
-/**
- * Delete an event from Firestore
- */
-export async function deleteEventFromFirestore(eventId: string): Promise<boolean> {
-  try {
-    if (!eventId || typeof eventId !== 'string' || !eventId.trim()) {
-      return false;
-    }
-    const safeId = eventId.trim();
-    // 1. Find all bookings associated with this event and delete them
-    const bookingsRef = collection(db, COLLECTIONS.BOOKINGS);
-    const q = query(bookingsRef, where('eventId', '==', safeId));
-    const snapshot = await getDocs(q);
-    
-    // Create a batch or just delete them one by one
-    const deletePromises = snapshot.docs.map(docSnap => {
-      return deleteDoc(docSnap.ref);
-    });
-    await Promise.all(deletePromises);
-    console.log(`Deleted ${snapshot.docs.length} bookings associated with event ${safeId}`);
-
-    // 2. Delete the event itself
-    const docRef = doc(db, COLLECTIONS.EVENTS, safeId);
-    await deleteDoc(docRef);
-    return true;
-  } catch (error) {
-    console.error('Error deleting event from Firestore:', error);
-    return false;
   }
 }
 
@@ -541,15 +488,14 @@ export async function deleteAdSubmissionFromFirestore(submissionId: string): Pro
     if (!submissionId || typeof submissionId !== 'string' || !submissionId.trim()) return false;
     const safeSubId = submissionId.trim();
     const docRef = doc(db, COLLECTIONS.AD_SUBMISSIONS, safeSubId);
-    const snap = await getDoc(docRef);
-    if (snap.exists()) {
-      const data = snap.data();
-      if (data && data.eventData && data.eventData.id) {
-        await deleteEventFromFirestore(data.eventData.id);
-      }
-    }
-    await deleteDoc(docRef);
-    return true;
+    return await runTransaction(db, async transaction => {
+      const snap = await transaction.get(docRef);
+      if (!snap.exists()) return true;
+      const data = snap.data() as AdSubmission;
+      if (data.status === 'approved' || data.status === 'archived' || data.eventData?.id || data.eventRef != null) return false;
+      transaction.delete(docRef);
+      return true;
+    });
   } catch (error) {
     console.error('Error deleting ad submission from Firestore:', error);
     return false;

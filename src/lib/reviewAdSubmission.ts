@@ -1,3 +1,4 @@
+import { retainReplacedMedia } from '../utils/cloudinary';
 import { doc, runTransaction } from 'firebase/firestore';
 import { db, sanitizeForFirestore } from './firebase';
 import { isEventExpired } from '../utils/dateUtils';
@@ -44,6 +45,7 @@ function mediaEdit(request: AdSubmission, current: PublishedAd) {
       whatsapp: proposed.contact.whatsapp ?? current.contact?.whatsapp,
     } : undefined,
     mediaUrl,
+    retiredMediaUrls: retainReplacedMedia(current, mediaUrl),
     mediaType,
     thumbnailUrl: mediaType === 'video' && mediaUrl?.includes('cloudinary.com')
       ? mediaUrl.replace(/\.[^./?#]+(?=[?#]|$)/, '.jpg')
@@ -62,6 +64,7 @@ function buildPublishedAd(request: AdSubmission, eventId: string, eventRef: numb
     contentLangMode: request.contentLangMode || fields?.contentLangMode,
     archiveSubmissionId: request.id,
     archiveExpiresAt: expiresAt,
+    lifecycleDueAt: expiresAt,
     titleAr: fields?.titleAr || request.titleAr || 'إعلان جديد',
     titleEn: fields?.titleEn || request.titleEn || 'New Published Ad',
     descriptionAr: fields?.descriptionAr || request.descriptionAr || 'تفاصيل الإعلان والفعالية',
@@ -135,6 +138,7 @@ export async function reviewAdSubmission(
         && existing.eventRef != null && existing.eventRef === request.eventRef);
     if (existing && (!linked || existing.archivePurgeStarted)) throw new Error('AD_SUBMISSION_EVENT_MISMATCH');
     if (expected.kind !== 'new' && !existing) throw new Error('LINKED_AD_NOT_FOUND');
+    if (expected.kind === 'renewal' && existing?.isArchived) throw new Error('RENEWAL_WINDOW_CLOSED');
 
     if (existing && expected.kind !== 'renewal') {
       const changes = mediaEdit(request, existing);
@@ -159,9 +163,11 @@ export async function reviewAdSubmission(
       eventStartTime: existing.eventDate === eventDate ? existing.eventStartTime || '' : '',
       archiveSubmissionId: request.id,
       archiveExpiresAt: expiresAt,
+      lifecycleDueAt: expiresAt,
       archivedAt: undefined,
       isPaused: false,
       isArchived: false,
+      isExpiredBy15DaysRule: false,
       seoIndexable: true,
     } : buildPublishedAd(request, eventId, options.eventRef, position, eventDate, expiresAt, reviewedAt);
 
@@ -171,10 +177,12 @@ export async function reviewAdSubmission(
         eventStartTime: event.eventStartTime || '',
         archiveSubmissionId: request.id,
         archiveExpiresAt: expiresAt,
+        lifecycleDueAt: expiresAt,
         archivedAt: null,
         status: 'approved',
         isPaused: false,
         isArchived: false,
+        isExpiredBy15DaysRule: false,
         seoIndexable: true,
       });
     } else {

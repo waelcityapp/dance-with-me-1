@@ -1,3 +1,4 @@
+import { prepareLifecycleUpload, uploadLifecycleMedia } from '../../utils/cloudinary';
 import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { 
@@ -48,7 +49,6 @@ export interface EventPaymentCheckoutProps {
   styles?: any[];
   mediaUrl?: string;
   pendingFile?: File | null;
-  cloudinaryConfig?: { cloudName: string; uploadPreset: string };
   eventData?: any;
   adType?: 'vip' | 'standard' | 'free';
   contentLangMode?: 'both' | 'ar' | 'en' | null;
@@ -71,7 +71,6 @@ export const EventPaymentCheckout: React.FC<EventPaymentCheckoutProps> = ({
   styles = [],
   mediaUrl = '',
   pendingFile = null,
-  cloudinaryConfig,
   eventData,
   adType = 'standard',
   contentLangMode = 'both',
@@ -90,18 +89,10 @@ export const EventPaymentCheckout: React.FC<EventPaymentCheckoutProps> = ({
   const [uploadProgress, setUploadProgress] = useState<number>(0);
 
   const performMediaUpload = async (file: File): Promise<string> => {
-    if (!cloudinaryConfig || !cloudinaryConfig.cloudName || !cloudinaryConfig.uploadPreset) {
-      throw new Error('Cloudinary config missing (VITE_CLOUDINARY_CLOUD_NAME or VITE_CLOUDINARY_UPLOAD_PRESET). Please use the manual URL input.');
-    }
-    
-    const formData = new FormData();
-    formData.append('file', file);
-    formData.append('upload_preset', cloudinaryConfig.uploadPreset);
-    const resourceType = file.type.startsWith('video/') ? 'video' : 'image';
-    
+    const { url, formData } = await prepareLifecycleUpload(file, 'ad');
     return await new Promise<string>((resolve, reject) => {
       const xhr = new XMLHttpRequest();
-      xhr.open('POST', `https://api.cloudinary.com/v1_1/${cloudinaryConfig.cloudName}/${resourceType}/upload`, true);
+      xhr.open('POST', url, true);
       xhr.upload.onprogress = (p) => {
         if (p.lengthComputable) setUploadProgress(Math.round((p.loaded / p.total) * 100));
       };
@@ -236,6 +227,19 @@ export const EventPaymentCheckout: React.FC<EventPaymentCheckoutProps> = ({
 
     const advName = user?.name || (lang === 'ar' ? 'معلن DWM VIP' : 'DWM VIP Advertiser');
     const submissionId = `sub_${Date.now()}`;
+    let receiptForAd = receiptImage;
+    if (receiptImage?.startsWith('data:image/')) {
+      try {
+        const blob = await (await fetch(receiptImage)).blob();
+        receiptForAd = await uploadLifecycleMedia(new File([blob], 'ad-receipt', { type: blob.type }), 'ad-receipt');
+        if (!receiptForAd) throw new Error('RECEIPT_UPLOAD_FAILED');
+      } catch (error) {
+        console.error('Ad receipt upload failed:', error);
+        alert(lang === 'ar' ? 'تعذر حفظ إيصال الإعلان. حاول مرة أخرى.' : 'Could not save the ad receipt. Please try again.');
+        setIsSubmitting(false);
+        return;
+      }
+    }
     const invNum = invoiceNumber || `DWM-INV-${Math.floor(1000 + Math.random() * 9000)}`;
     
     const submissionData: AdSubmission = {
@@ -257,7 +261,7 @@ export const EventPaymentCheckout: React.FC<EventPaymentCheckoutProps> = ({
         videoSurcharge: pricing.videoSurcharge,
         total: pricing.total
       },
-      receiptImage: receiptImage || undefined,
+      receiptImage: receiptForAd || undefined,
       status: 'pending',
       submittedAt: new Date().toISOString(),
       termsAcceptance: {

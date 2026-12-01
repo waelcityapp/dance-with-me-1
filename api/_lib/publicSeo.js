@@ -1,5 +1,5 @@
 import { cairoEventStart } from '../../shared/eventStartTime.js';
-import { isEventExpired } from '../../shared/eventExpiry.js';
+import { isPublishedAdExpired } from '../../shared/eventExpiry.js';
 import { initializeApp, getApps } from 'firebase/app';
 import { getFirestore, collection, getDocs, doc, getDoc, query, where } from 'firebase/firestore';
 
@@ -46,7 +46,7 @@ export function isPublicEvent(event) {
 }
 
 export const isEndedEvent = (event, now) =>
-  Boolean(event.isExpiredBy15DaysRule || isEventExpired(event.eventDate, now));
+  isPublishedAdExpired(event, now);
 
 export async function listCurrentPublicEvents() {
   const events = await listPublicEvents();

@@ -19,6 +19,37 @@ export async function compressImage(file: File): Promise<File> {
   }
 }
 
+type LifecycleUploadScope = 'ad' | 'ad-receipt' | 'booking-receipt';
+
+/** Request an authenticated, unique public ID for an ad asset or a receipt. */
+export async function prepareLifecycleUpload(
+  file: File,
+  scope: LifecycleUploadScope,
+): Promise<{ url: string; formData: FormData }> {
+  const token = await auth.currentUser?.getIdToken();
+  if (!token) throw new Error('UNAUTHENTICATED');
+  const response = await fetch('/api/delete-media', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+    body: JSON.stringify({ action: 'sign-lifecycle-upload', scope }),
+  });
+  if (!response.ok) throw new Error('CLOUDINARY_UPLOAD_AUTHORIZATION_FAILED');
+  const { cloudName, fields }: { cloudName: string; fields: Record<string, string | number | boolean> } = await response.json();
+  const formData = new FormData();
+  formData.append('file', file);
+  for (const [key, value] of Object.entries(fields)) formData.append(key, String(value));
+  const resourceType = file.type.startsWith('video/') ? 'video' : 'image';
+  return { url: `https://api.cloudinary.com/v1_1/${cloudName}/${resourceType}/upload`, formData };
+}
+
+export async function uploadLifecycleMedia(file: File, scope: LifecycleUploadScope): Promise<string | null> {
+  const { url, formData } = await prepareLifecycleUpload(file, scope);
+  const response = await fetch(url, { method: 'POST', body: formData });
+  if (!response.ok) return null;
+  const { secure_url }: { secure_url?: string } = await response.json();
+  return secure_url || null;
+}
+
 /**
  * Uploads a file to Cloudinary and returns the secure URL
  */
@@ -56,6 +87,17 @@ export async function uploadToCloudinary(file: File): Promise<string | null> {
     console.error('Cloudinary upload error:', error);
     return null;
   }
+}
+
+export function retainReplacedMedia(
+  current: { mediaUrl?: string; thumbnailUrl?: string; retiredMediaUrls?: string[] },
+  nextUrl: string,
+): string[] | undefined {
+  if (!current.mediaUrl || current.mediaUrl === nextUrl) return current.retiredMediaUrls;
+  return [...new Set([
+    ...(current.retiredMediaUrls || []),
+    ...[current.mediaUrl, current.thumbnailUrl].filter((url): url is string => Boolean(url && url !== nextUrl)),
+  ])];
 }
 
 /**

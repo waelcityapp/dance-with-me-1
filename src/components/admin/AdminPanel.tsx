@@ -1,3 +1,4 @@
+import { prepareLifecycleUpload } from '../../utils/cloudinary';
 import { EventStartTimeField } from '../events/EventStartTimeField';
 import { resolveSubmissionLanguage } from '../../../shared/adLanguage.js';
 import React, { useState, useEffect } from 'react';
@@ -65,7 +66,6 @@ import {
   auth,
   subscribeToAdSubmissions, 
   saveAdSubmissionToFirestore, 
-  deleteAdSubmissionFromFirestore, 
   saveEventToFirestore, 
   saveNotificationToFirestore,
   deleteAllNotificationsFromFirestore,
@@ -85,7 +85,7 @@ import {
 
 import { compressImage, uploadToCloudinary, deleteFromCloudinary } from '../../utils/cloudinary';
 import { sendBroadcastPushNotification, getPushSubscribersCount, playNotificationChime } from '../../lib/pushNotifications';
-import { loadAdChangeRequests, reviewAdChangeRequest } from '../../lib/adChangeRequests';
+import { loadAdChangeRequests, reviewAdChangeRequest, queueAdCleanup, loadAdLifecycleInventory } from '../../lib/adChangeRequests';
 import { getAdSubmissionReviewKind, reviewAdSubmission } from '../../lib/reviewAdSubmission';
 
 type AdLanguageResolution = ReturnType<typeof resolveSubmissionLanguage>;
@@ -140,7 +140,6 @@ export const AdminPanel: React.FC = () => {
   const [cleaningUp, setCleaningUp] = useState(false);
   const [auditingEvents, setAuditingEvents] = useState(false);
   const [previewingOldEvents, setPreviewingOldEvents] = useState(false);
-  const [deletingUndatedEvents, setDeletingUndatedEvents] = useState(false);
   const [selectedReceipt, setSelectedReceipt] = useState<string | null>(null);
   const [supportFilter, setSupportFilter] = useState<'all' | 'pending' | 'replied'>('pending');
   const [replyInputMap, setReplyInputMap] = useState<Record<string, string>>({});
@@ -151,6 +150,7 @@ export const AdminPanel: React.FC = () => {
   const [selectedBookingReceipt, setSelectedBookingReceipt] = useState<string | null>(null);
   const [adminSection, setAdminSection] = useState<'submissions' | 'database' | 'support' | 'users' | 'security' | 'branding' | 'pricing' | 'analytics' | 'create_ad_admin' | 'bookings' | 'send_notifications' | null>(null);
   const [dbSubTab, setDbSubTab] = useState<'events' | 'submissions' | 'notifications' | 'schema'>('events');
+  const [inventoryGraceDays, setInventoryGraceDays] = useState<number | null>(null);
   const [selectedJsonDoc, setSelectedJsonDoc] = useState<{ id: string; title: string; data: any } | null>(null);
   const [qrEventDoc, setQrEventDoc] = useState<{ id: string; title: string } | null>(null);
   const [viewingAttendeesEvent, setViewingAttendeesEvent] = useState<DanceEvent | null>(null);
@@ -441,8 +441,6 @@ export const AdminPanel: React.FC = () => {
   const [previewAlert, setPreviewAlert] = useState<string | null>(null);
   const [previewLang, setPreviewLang] = useState<'ar' | 'en'>('ar');
 
-  const cloudinaryCloudName = (import.meta as any).env.VITE_CLOUDINARY_CLOUD_NAME;
-  const cloudinaryUploadPreset = (import.meta as any).env.VITE_CLOUDINARY_UPLOAD_PRESET;
 
   const adminCameraInputRef = React.useRef<HTMLInputElement>(null);
   const adminFileInputRef = React.useRef<HTMLInputElement>(null);
@@ -609,10 +607,6 @@ export const AdminPanel: React.FC = () => {
     setAdminUploadError(null);
     
     try {
-      if (!cloudinaryCloudName || !cloudinaryUploadPreset) {
-        throw new Error('Cloudinary configuration missing (VITE_CLOUDINARY_CLOUD_NAME or VITE_CLOUDINARY_UPLOAD_PRESET). Please use the manual URL input below.');
-      }
-      
       let fileToUpload = file;
       if (file.type.startsWith('image/')) {
         try {
@@ -622,16 +616,10 @@ export const AdminPanel: React.FC = () => {
         }
       }
 
-      const formData = new FormData();
-      formData.append('file', fileToUpload);
-      formData.append('upload_preset', cloudinaryUploadPreset);
-
-      const resourceType = file.type.startsWith('video/') ? 'video' : 'image';
-      
+      const { url, formData } = await prepareLifecycleUpload(fileToUpload, 'ad');
       return await new Promise<string>((resolve, reject) => {
         const xhr = new XMLHttpRequest();
-        xhr.open('POST', `https://api.cloudinary.com/v1_1/${cloudinaryCloudName}/${resourceType}/upload`, true);
-        
+        xhr.open('POST', url, true);
         xhr.upload.onprogress = (progressEvent) => {
           if (progressEvent.lengthComputable) {
             const percent = Math.round((progressEvent.loaded / progressEvent.total) * 100);
@@ -764,6 +752,7 @@ export const AdminPanel: React.FC = () => {
         id: newEventId,
         archiveSubmissionId: submissionId,
         archiveExpiresAt: expiresAt,
+        lifecycleDueAt: expiresAt,
         titleAr: (adminTitleAr || '').trim(),
         titleEn: (adminTitleEn || '').trim(),
         descriptionAr: (adminDescAr || '').trim(),
@@ -1095,7 +1084,7 @@ export const AdminPanel: React.FC = () => {
     setCleaningUp(true);
     try {
       const dbCount = await cleanUpDuplicateAds();
-      alert(lang === 'ar' ? `تم فحص وتنظيف ${dbCount} من الإعلانات المكررة وبدون صور بنجاح لتقليل الزحمة!` : `Successfully cleaned up ${dbCount} duplicate and imageless ads!`);
+      alert(lang === 'ar' ? `رُصد ${dbCount} سجل بدون وسائط للمراجعة. لم تُحذف سجلات.` : `Found ${dbCount} records without media for review. No records were deleted.`);
     } catch (e) {
       console.error(e);
     } finally {
@@ -1218,215 +1207,10 @@ export const AdminPanel: React.FC = () => {
     }
   };
 
-  // Permanently remove only event records with no clear creation/upload date.
-  const handleDeleteUndatedEvents = async () => {
-    setDeletingUndatedEvents(true);
-    try {
-      const { collection, getDocs, query, where } = await import('firebase/firestore');
-      const { deleteEventFromFirestore, deleteBookingFromFirestore } = await import('../../lib/firebase');
-      const protectedEventId = 'ev-adm-1784396981315';
-      const eventsSnapshot = await getDocs(collection(db, 'events'));
-      const candidates = eventsSnapshot.docs
-        .map((eventDoc) => ({ id: eventDoc.id, data: eventDoc.data() as any }))
-        .filter(({ id, data }) => {
-          if (id === protectedEventId) return false;
-          const dateValue = data.uploadDate || data.createdAt || data.created_at || '';
-          return !dateValue || Number.isNaN(new Date(dateValue).getTime());
-        });
 
-      if (candidates.length === 0) {
-        alert(lang === 'ar' ? 'لم يتم العثور على سجلات بلا تاريخ واضح.' : 'No undated records were found.');
-        return;
-      }
-
-      const confirmed = await triggerConfirm(
-        lang === 'ar'
-          ? 'سيتم حذف ' + candidates.length + ' سجلًا بلا تاريخ واضح نهائيًا، مع الحجوزات والوسائط المرتبطة. الإعلان الحالي سيبقى محفوظًا. هل تريد المتابعة؟'
-          : 'Permanently delete ' + candidates.length + ' undated records with their bookings and media? The current event will be preserved. Continue?'
-      );
-      if (!confirmed) return;
-
-      let deletedEvents = 0;
-      let deletedSubmissions = 0;
-      let skipped = 0;
-      const candidateIds = new Set(candidates.map((candidate) => candidate.id));
-
-      const deleteMediaList = async (items: Array<[string | undefined, 'image' | 'video']>) => {
-        const seen = new Set<string>();
-        for (const [url, resourceType] of items) {
-          if (!url || seen.has(url)) continue;
-          seen.add(url);
-          // Only Cloudinary assets need a remote deletion call.
-          if (!url.includes('res.cloudinary.com') && !url.includes('cloudinary.com')) continue;
-          if (!(await deleteFromCloudinary(url, resourceType))) return false;
-        }
-        return true;
-      };
-
-      for (const candidate of candidates) {
-        const bookingSnapshot = await getDocs(query(collection(db, 'bookings'), where('eventId', '==', candidate.id)));
-        const bookingMedia: Array<[string | undefined, 'image' | 'video']> = [];
-        bookingSnapshot.forEach((bookingDoc) => {
-          const booking = bookingDoc.data() as any;
-          bookingMedia.push([booking.receiptImage || booking.receiptUrl, 'image']);
-        });
-
-        const mediaOk = await deleteMediaList([
-          [candidate.data.mediaUrl, candidate.data.mediaType || 'image'],
-          [candidate.data.thumbnailUrl, 'image'],
-          ...bookingMedia
-        ]);
-
-        if (!mediaOk) {
-          skipped += 1;
-          continue;
-        }
-
-        await deleteEventFromFirestore(candidate.id);
-        for (const bookingDoc of bookingSnapshot.docs) {
-          await deleteBookingFromFirestore(bookingDoc.id);
-        }
-        deletedEvents += 1;
-      }
-
-      const submissionsSnapshot = await getDocs(collection(db, 'ad_submissions'));
-      for (const submissionDoc of submissionsSnapshot.docs) {
-        const submission = submissionDoc.data() as any;
-        const eventId = submission.eventData?.id;
-        if (!eventId || !candidateIds.has(eventId)) continue;
-
-        const mediaOk = await deleteMediaList([
-          [submission.mediaUrl, submission.mediaType || 'image'],
-          [submission.eventData?.mediaUrl, submission.eventData?.mediaType || submission.mediaType || 'image'],
-          [submission.eventData?.thumbnailUrl, 'image'],
-          [submission.receiptImage || submission.receiptUrl, 'image']
-        ]);
-        if (!mediaOk) {
-          skipped += 1;
-          continue;
-        }
-
-        await deleteAdSubmissionFromFirestore(submission.id || submissionDoc.id);
-        deletedSubmissions += 1;
-      }
-
-      alert(lang === 'ar'
-        ? 'اكتمل الحذف: ' + deletedEvents + ' فعالية و' + deletedSubmissions + ' سجل إعلان. تم الاحتفاظ بـ' + skipped + ' سجلًا لأن حذف وسائطه لم ينجح.'
-        : 'Deletion complete: ' + deletedEvents + ' events and ' + deletedSubmissions + ' ad records. Kept ' + skipped + ' records because their media could not be deleted.');
-    } catch (error) {
-      console.error('Undated event deletion failed:', error);
-      alert(lang === 'ar' ? 'حدث خطأ ولم تكتمل العملية.' : 'The deletion did not complete.');
-    } finally {
-      setDeletingUndatedEvents(false);
-    }
-  };
 
   // One-time cleanup: keep only explicitly approved/indexable events.
-  const handlePurgeUnverifiedAds = async () => {
-    // Read directly from Firestore so an old browser cache can never control a destructive action.
-    const { collection, getDocs } = await import('firebase/firestore');
-    const eventsSnapshot = await getDocs(collection(db, 'events'));
-    const currentEvents = eventsSnapshot.docs.map((eventDoc) => ({
-      id: eventDoc.id,
-      ...eventDoc.data()
-    })) as DanceEvent[];
 
-    const unverifiedEvents = currentEvents.filter((event) => event.seoIndexable !== true);
-    const verifiedEvents = currentEvents.filter((event) => event.seoIndexable === true).length;
-
-    // Safety stop: never allow a mass deletion when the verification marker is missing.
-    if (verifiedEvents === 0) {
-      alert(lang === 'ar'
-        ? 'تم إيقاف العملية لحمايتك: لم يجد النظام أي إعلان موثق داخل Firestore مباشرة. لم يتم حذف أي شيء.'
-        : 'Operation stopped for safety: no verified ads were found directly in Firestore. Nothing was deleted.');
-      return;
-    }
-
-    const confirmed = await triggerConfirm(
-      lang === 'ar'
-        ? `سيتم الإبقاء على ${verifiedEvents} إعلان موثق فقط، وحذف ${unverifiedEvents.length} إعلانًا غير موثق نهائيًا مع الحجوزات والوسائط المرتبطة. هل تريد المتابعة؟`
-        : `Only ${verifiedEvents} verified ads will remain. Permanently delete ${unverifiedEvents.length} unverified ads, related bookings, and media?`
-    );
-    if (!confirmed) return;
-
-    setCleaningUp(true);
-    let deletedEvents = 0;
-    let deletedSubmissions = 0;
-    let skipped = 0;
-
-    try {
-      const { query, where } = await import('firebase/firestore');
-      const { deleteEventFromFirestore, deleteBookingFromFirestore } = await import('../../lib/firebase');
-      const candidateIds = new Set(unverifiedEvents.map((event) => event.id));
-
-      const deleteMediaList = async (items: Array<[string | undefined, 'image' | 'video']>) => {
-        const seen = new Set<string>();
-        for (const [url, resourceType] of items) {
-          if (!url || seen.has(url)) continue;
-          seen.add(url);
-          // Only Cloudinary assets need a remote deletion call.
-          if (!url.includes('res.cloudinary.com') && !url.includes('cloudinary.com')) continue;
-          if (!(await deleteFromCloudinary(url, resourceType))) return false;
-        }
-        return true;
-      };
-
-      for (const event of unverifiedEvents) {
-        const bookingSnap = await getDocs(query(collection(db, 'bookings'), where('eventId', '==', event.id)));
-        const bookingMedia: Array<[string | undefined, 'image' | 'video']> = [];
-        bookingSnap.forEach((bookingDoc) => {
-          const booking = bookingDoc.data() as any;
-          bookingMedia.push([booking.receiptImage || booking.receiptUrl, 'image']);
-        });
-
-        const mediaOk = await deleteMediaList([
-          [event.mediaUrl, event.mediaType || 'image'],
-          [event.thumbnailUrl, 'image'],
-          ...bookingMedia
-        ]);
-
-        if (!mediaOk) {
-          skipped += 1;
-          continue;
-        }
-
-        await deleteEventFromFirestore(event.id);
-        for (const bookingDoc of bookingSnap.docs) {
-          await deleteBookingFromFirestore(bookingDoc.id);
-        }
-        deletedEvents += 1;
-      }
-
-      for (const submission of submissions) {
-        const submissionEventId = submission.eventData?.id;
-        const isUnverifiedSubmission = !submission.eventData?.seoIndexable || (submissionEventId && candidateIds.has(submissionEventId));
-        if (!isUnverifiedSubmission) continue;
-
-        const mediaOk = await deleteMediaList([
-          [submission.mediaUrl, submission.mediaType || 'image'],
-          [submission.eventData?.mediaUrl, submission.eventData?.mediaType || submission.mediaType || 'image'],
-          [submission.eventData?.thumbnailUrl, 'image'],
-          [submission.receiptImage, 'image']
-        ]);
-        if (!mediaOk) {
-          skipped += 1;
-          continue;
-        }
-
-        await deleteAdSubmissionFromFirestore(submission.id);
-        deletedSubmissions += 1;
-      }
-
-      alert(lang === 'ar'
-        ? `اكتمل التنظيف: حُذف ${deletedEvents} فعالية و${deletedSubmissions} سجل إعلان. تم الاحتفاظ بـ ${skipped} سجلًا لأن حذف وسائطه لم ينجح بعد.`
-        : `Cleanup complete: deleted ${deletedEvents} events and ${deletedSubmissions} ad records. Kept ${skipped} records because their media could not be deleted yet.`);
-    } catch (error) {
-      console.error('Unverified ads purge failed:', error);
-      alert(lang === 'ar' ? 'حدث خطأ. لم يتم إكمال التنظيف.' : 'Cleanup failed before completion.');
-    } finally {
-      setCleaningUp(false);
-    }
-  };
 
   const handleReorderAds = async () => {
     const confirmed = await triggerConfirm(lang === 'ar' ? 'هل أنت متأكد من إعادة ترتيب كل الإعلانات لتبدأ من 20 (مع الاحتفاظ بالبانر رقم 1)؟' : 'Are you sure you want to reorder all ads to start from 20 (keeping banner #1)?');
@@ -1693,51 +1477,6 @@ export const AdminPanel: React.FC = () => {
     }
   };
 
-  const handleArchive = async (sub: AdSubmission) => {
-    setActionLoading(sub.id);
-    try {
-      const { doc, runTransaction } = await import('firebase/firestore');
-      const { db } = await import('../../lib/firebase');
-      const archivedAt = new Date().toISOString();
-      await runTransaction(db, async transaction => {
-        const submission = doc(db, 'ad_submissions', sub.id);
-        if (sub.eventData?.id) {
-          const eventRef = doc(db, 'events', sub.eventData.id);
-          const event = (await transaction.get(eventRef)).data();
-          const linked = event?.archiveSubmissionId
-            ? event.archiveSubmissionId === sub.id
-            : event?.creatorId && event.creatorId === sub.advertiserId
-              && Number.isSafeInteger(event.eventRef) && event.eventRef === sub.eventRef;
-          if (linked && !event?.archivePurgeStarted) {
-            transaction.update(eventRef, {
-              archivedAt, isArchived: true, isPaused: true, seoIndexable: false,
-            });
-          }
-        }
-        transaction.update(submission, { status: 'archived', archivedAt });
-      });
-    } finally {
-      setActionLoading(null);
-    }
-  };
-
-  const handleAutoScanExpired = async () => {
-    const activeAds = submissions.filter(s => s.status === 'approved');
-    let archivedCount = 0;
-    for (const sub of activeAds) {
-      const expired = sub.expiresAt ? new Date(sub.expiresAt).getTime() <= Date.now() : false;
-      if (expired) {
-        await handleArchive(sub);
-        archivedCount++;
-      }
-    }
-    if (archivedCount > 0) {
-      alert(lang === 'ar' ? `تم نقل ${archivedCount} إعلان منقضي إلى الأرشيف وإرسال التنبيهات للمعلنين!` : `Successfully archived ${archivedCount} expired ads and notified advertisers!`);
-    } else {
-      alert(lang === 'ar' ? 'لا توجد إعلانات منتهية الصلاحية حالياً في قائمة المفعلة.' : 'No expired ads found in currently approved list.');
-    }
-  };
-
   const handleReject = async (sub: AdSubmission) => {
     if (actionLoading || submissionState !== 'ready') return;
     setActionLoading(sub.id);
@@ -1751,97 +1490,35 @@ export const AdminPanel: React.FC = () => {
     }
   };
 
-  const handlePurgeEventCompletely = async (eventId: string, eventTitle: string) => {
-    const confirmed = await triggerConfirm(
-      lang === 'ar' 
-        ? `هل أنت متأكد من حذف الفعالية "${eventTitle}" وكل حجوزاتها المتعلقة بها بالكامل لتوفير المساحة؟ هذا الإجراء لا يمكن التراجع عنه!`
-        : `Are you sure you want to completely delete the event "${eventTitle}" and ALL its related bookings to save space? This action cannot be undone!`
-    );
-
-    if (confirmed) {
-      setActionLoading(eventId);
-      try {
-        const { collection, query, where, getDocs, deleteDoc } = await import('firebase/firestore');
-        const { db } = await import('../../lib/firebase');
-
-        // 1. Delete all bookings
-        const bookingsCol = collection(db, 'bookings');
-        const bQuery = query(bookingsCol, where('eventId', '==', eventId));
-        const bSnap = await getDocs(bQuery);
-        for (const bDoc of bSnap.docs) {
-          await deleteDoc(bDoc.ref);
-        }
-
-        // 2. Clear out the event and its media (preserves the position slot)
-        deleteEvent(eventId);
-
-        // 3. Delete associated ad submission if any
-        const ev = events.find(e => e.id === eventId);
-        if (ev && ev.eventRef) {
-          const adsCol = collection(db, 'ad_submissions');
-          const adsQuery = query(adsCol, where('eventRef', '==', ev.eventRef));
-          const adsSnap = await getDocs(adsQuery);
-          for (const adDoc of adsSnap.docs) {
-            await deleteDoc(adDoc.ref);
-          }
-        }
-
-        alert(lang === 'ar' ? 'تم مسح الفعالية وكل المتعلقات بها بنجاح.' : 'Event and all related data purged successfully.');
-      } catch (err) {
-        console.error('Error purging event:', err);
-        alert(lang === 'ar' ? 'حدث خطأ أثناء مسح البيانات.' : 'Error purging data.');
-      } finally {
-        setActionLoading(null);
-      }
+  const queueCleanup = async (target: { submissionId: string } | { eventId: string }) => {
+    const confirmed = await triggerConfirm(lang === 'ar'
+      ? 'إرسال هذا الإعلان للتحقق من استحقاق الحذف؟ لن يُحذف إعلان نشط أو سجل غير مستحق.'
+      : 'Queue this ad for an eligibility check? Active or ineligible ads will be kept.');
+    if (!confirmed) return;
+    try {
+      await queueAdCleanup(target);
+      alert(lang === 'ar' ? 'تم إدراج الإعلان في دورة التحقق المجدولة.' : 'The ad is queued for the scheduled eligibility check.');
+    } catch (error) {
+      const disabled = error instanceof Error && error.message === 'ARCHIVE_WRITES_DISABLED';
+      alert(disabled
+        ? (lang === 'ar' ? 'الحذف الدائم غير مفعّل في هذه البيئة.' : 'Permanent cleanup is disabled in this environment.')
+        : (lang === 'ar' ? 'تعذر إدراج الإعلان. تحقق من الاستحقاق والارتباط.' : 'Could not queue this ad. Verify eligibility and linkage.'));
     }
   };
 
-  const handleDelete = async (id: string) => {
-    const sub = submissions.find(s => s.id === id);
-    const confirmed = await triggerConfirm(lang === 'ar' ? 'هل أنت متأكد من حذف هذا السجل وجميع البيانات المرتبطة به نهائياً؟' : 'Are you sure you want to delete this record and all associated data permanently?');
-    if (confirmed) {
-      try {
-        const cache: AdSubmission[] = JSON.parse(localStorage.getItem('dwm_ad_submissions') || '[]');
-        if (Array.isArray(cache)) {
-          localStorage.setItem('dwm_ad_submissions', JSON.stringify(cache.filter(item => item?.id !== id)));
-        }
-      } catch (error) {
-        console.warn('Could not update local submissions cache:', error);
-      }
-      
-      if (sub) {
-        // Delete media from Cloudinary
-        if (sub.mediaUrl) {
-          await deleteFromCloudinary(sub.mediaUrl, sub.mediaType || 'image').catch(console.error);
-        }
-        if (sub.receiptUrl) {
-          await deleteFromCloudinary(sub.receiptUrl, 'image').catch(console.error);
-        }
-        
-        // Delete associated Event if it exists
-        if (sub.eventData?.id) {
-          try {
-            const { deleteEventFromFirestore, deleteBookingFromFirestore } = await import('../../lib/firebase');
-            const eventId = sub.eventData.id;
-            await deleteEventFromFirestore(eventId);
-            
-            // Delete associated bookings
-            if (bookings) {
-              const associatedBookings = bookings.filter(b => b.eventId === eventId);
-              for (const bkg of associatedBookings) {
-                if (bkg.receiptUrl) {
-                  await deleteFromCloudinary(bkg.receiptUrl, 'image').catch(console.error);
-                }
-                await deleteBookingFromFirestore(bkg.id);
-              }
-            }
-          } catch (e) {
-            console.error('Failed to delete associated event or bookings', e);
-          }
-        }
-      }
-      
-      await deleteAdSubmissionFromFirestore(id);
+  const handleDelete = (id: string) => queueCleanup({ submissionId: id });
+
+  const openLifecycleInventory = async (cursor?: string) => {
+    const grace = cursor ? inventoryGraceDays : window.prompt(lang === 'ar'
+      ? 'أيام مهلة التجديد للمحاكاة فقط (1–30)'
+      : 'Renewal grace days for this read-only inventory (1–30)', '7');
+    if (grace === null || !/^\d{1,2}$/.test(String(grace)) || Number(grace) < 1 || Number(grace) > 30) return;
+    setInventoryGraceDays(Number(grace));
+    try {
+      const result = await loadAdLifecycleInventory(Number(grace), cursor);
+      setSelectedJsonDoc({ id: 'ad-lifecycle', title: lang === 'ar' ? 'جرد دورة حياة الإعلانات — قراءة فقط' : 'Ad lifecycle inventory — read only', data: result });
+    } catch {
+      alert(lang === 'ar' ? 'تعذر قراءة جرد الإعلانات.' : 'Could not read the ad inventory.');
     }
   };
 
@@ -2130,7 +1807,13 @@ export const AdminPanel: React.FC = () => {
               <div className="flex-1 overflow-auto p-4 bg-neutral-950 rounded-2xl my-3 border border-white/5 font-mono text-xs text-blue-300 leading-relaxed text-left" dir="ltr">
                 <pre className="whitespace-pre-wrap break-words">{JSON.stringify(selectedJsonDoc.data, null, 2)}</pre>
               </div>
-              <div className="flex justify-end pt-2">
+              <div className="flex flex-wrap justify-end gap-2 pt-2">
+                {selectedJsonDoc.id === 'ad-lifecycle' && typeof selectedJsonDoc.data?.nextCursor === 'string' && (
+                  <button type="button" onClick={() => openLifecycleInventory(selectedJsonDoc.data.nextCursor)}
+                    className="rounded-xl bg-neutral-700 px-4 py-2 text-xs font-bold text-white">
+                    {lang === 'ar' ? 'الصفحة التالية' : 'Next page'}
+                  </button>
+                )}
                 <button
                   onClick={() => {
                     navigator.clipboard.writeText(JSON.stringify(selectedJsonDoc.data, null, 2));
@@ -2416,18 +2099,10 @@ export const AdminPanel: React.FC = () => {
                   title="حذف الإعلانات المكررة وبدون صور لتقليل الزحمة"
                 >
                   <Trash2 className={`h-3.5 w-3.5 ${cleaningUp ? 'animate-spin' : ''}`} />
-                  <span>{cleaningUp ? (lang === 'ar' ? 'تنظيف الزحمة' : 'Clean Clutter') : (lang === 'ar' ? '🧹 تنظيف الزحمة' : '🧹 Clean Clutter')}</span>
+                  <span>{cleaningUp ? (lang === 'ar' ? 'جاري الفحص' : 'Checking') : (lang === 'ar' ? 'فحص السجلات بدون وسائط' : 'Check records without media')}</span>
                 </button>
 
-                <button
-                  onClick={handleDeleteUndatedEvents}
-                  disabled={deletingUndatedEvents || cleaningUp || previewingOldEvents}
-                  className="flex items-center gap-1.5 rounded-xl bg-red-950/80 hover:bg-red-900 border border-red-500/60 px-3 py-2 text-xs font-black text-red-200 transition-all cursor-pointer shadow-xs"
-                  title="Permanently delete only records without a clear creation date"
-                >
-                  <Trash2 className="h-3.5 w-3.5" />
-                  <span>{deletingUndatedEvents ? (lang === 'ar' ? 'جاري حذف بلا تاريخ...' : 'Deleting undated...') : (lang === 'ar' ? '⚠️ حذف بلا تاريخ واضح' : '⚠️ Delete Undated')}</span>
-                </button>
+
 
                 <button
                   onClick={handlePreviewOldEventsCleanup}
@@ -2449,15 +2124,7 @@ export const AdminPanel: React.FC = () => {
                   <span>{auditingEvents ? (lang === 'ar' ? 'جاري الفحص...' : 'Auditing...') : (lang === 'ar' ? '🔎 فحص آخر الفعاليات' : '🔎 Audit Recent Events')}</span>
                 </button>
 
-                <button
-                  onClick={handlePurgeUnverifiedAds}
-                  disabled={cleaningUp}
-                  className="flex items-center gap-1.5 rounded-xl bg-red-950/80 hover:bg-red-900 border border-red-500/60 px-3 py-2 text-xs font-black text-red-200 transition-all cursor-pointer shadow-xs"
-                  title="Keep only explicitly approved ads and permanently remove the rest"
-                >
-                  <Trash2 className={`h-3.5 w-3.5 ${cleaningUp ? 'animate-spin' : ''}`} />
-                  <span>{cleaningUp ? (lang === 'ar' ? 'جاري الحذف...' : 'Deleting...') : (lang === 'ar' ? '⚠️ حذف غير الموثق' : '⚠️ Purge Unverified')}</span>
-                </button>
+
 
                 <button
                   onClick={() => {
@@ -3174,7 +2841,7 @@ export const AdminPanel: React.FC = () => {
                               <button
                                 onClick={(e) => {
                                   e.stopPropagation();
-                                  handlePurgeEventCompletely(group.eventId, lang === 'ar' ? group.titleAr : group.titleEn);
+                                  queueCleanup({ eventId: group.eventId });
                                 }}
                                 className="p-2 bg-red-500/10 hover:bg-red-500 text-red-500 hover:text-white rounded-xl transition-all shrink-0"
                                 title={lang === 'ar' ? 'حذف الفعالية وكل الحجوزات المتعلقة بها نهائياً' : 'Purge event and all related data completely'}
@@ -4205,7 +3872,12 @@ export const AdminPanel: React.FC = () => {
       )}
 
       {adminSection === 'submissions' && (
-        <AdRequestsSection
+        <div className="space-y-3">
+          <button type="button" onClick={() => openLifecycleInventory()}
+            className="rounded-lg border border-slate-300 px-3 py-2 text-sm font-semibold dark:border-neutral-700">
+            {lang === 'ar' ? 'جرد الاستحقاق (قراءة فقط)' : 'Eligibility inventory (read only)'}
+          </button>
+          <AdRequestsSection
           lang={lang}
           submissions={submissions}
           changeRequests={adChangeRequests}
@@ -4223,10 +3895,9 @@ export const AdminPanel: React.FC = () => {
           onReviewSubmission={(submission, decision) => decision === 'approve' ? handleApprove(submission) : handleReject(submission)}
           onReviewChange={handleReviewAdChange}
           onOpenReceipt={setSelectedReceipt}
-          onArchive={handleArchive}
-          onScanExpired={handleAutoScanExpired}
           onDelete={handleDelete}
-        />
+          />
+        </div>
       )}
 
       {adminSection === 'support' && (

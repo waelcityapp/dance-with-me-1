@@ -1,3 +1,5 @@
+import { isPublishedAdExpired } from '../../shared/eventExpiry.js';
+import { queueAdCleanup } from '../lib/adChangeRequests';
 import { recordAdReportAction } from '../lib/adReporting';
 import React, { createContext, useContext, useState, useEffect, useMemo, useCallback } from 'react';
 import { onAuthStateChanged } from 'firebase/auth';
@@ -12,14 +14,12 @@ import {
   subscribeToNotifications,
   subscribeToSupportMessages,
   saveEventToFirestore,
-  deleteEventFromFirestore,
-  deleteAllBookingsForEvent,
   saveUserToFirestore,
   saveNotificationToFirestore,
   saveSupportMessageToFirestore,
   checkAndSeedEvents,
   isValidMediaUrl,
-  cleanUpImagelessAndDuplicateAds,
+  countImagelessAds,
   logoutWithFirebase,
   updateAppAssets,
   subscribeToAppAssets,
@@ -779,7 +779,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
     const unsubBookings = subscribeToBookings(
       (liveBookings) => {
-        setBookings(liveBookings || []);
+        setBookings((liveBookings || []).filter(booking => !booking.deletedFromBookingsAt));
       },
       user.id,
       user.isAdmin === true
@@ -812,13 +812,24 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setThemeState(newTheme);
   };
 
+  const [adVisibilityNow, setAdVisibilityNow] = useState(Date.now);
+  useEffect(() => {
+    const update = () => setAdVisibilityNow(Date.now());
+    const timer = window.setInterval(update, 60_000);
+    window.addEventListener('focus', update);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener('focus', update);
+    };
+  }, []);
+
   // Filter active vs expired by eventDate (end of event day) and filter out imageless/duplicate clutter
   const activeEvents = useMemo(() => {
     const seen = new Set<string>();
     const isAdminUser = user?.isAdmin;
     const filtered = events.filter(ev => {
       if (ev.isPaused && !isAdminUser) return false;
-      const expired = ev.isExpiredBy15DaysRule || isEventExpired(ev.eventDate);
+      const expired = isPublishedAdExpired(ev, adVisibilityNow);
       const hasImg = isValidMediaUrl(ev.mediaUrl) || isValidMediaUrl(ev.thumbnailUrl);
       const key = `${ev.titleAr?.trim()}_${ev.descriptionAr?.trim()}_${ev.eventDate}`;
       if (expired || !hasImg || seen.has(key)) return false;
@@ -844,14 +855,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     });
 
     return result;
-  }, [events, user]);
+  }, [events, user, adVisibilityNow]);
 
   const expiredEvents = useMemo(() => {
     const seen = new Set<string>();
     const isAdminUser = user?.isAdmin;
     const filtered = events.filter(ev => {
       if (ev.isPaused && !isAdminUser) return false;
-      const expired = ev.isExpiredBy15DaysRule || isEventExpired(ev.eventDate);
+      const expired = isPublishedAdExpired(ev, adVisibilityNow);
       const hasImg = isValidMediaUrl(ev.mediaUrl) || isValidMediaUrl(ev.thumbnailUrl);
       const key = `${ev.titleAr?.trim()}_${ev.descriptionAr?.trim()}_${ev.eventDate}`;
       if (!expired || !hasImg || seen.has(key)) return false;
@@ -877,22 +888,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       
       return new Date(b.uploadDate).getTime() - new Date(a.uploadDate).getTime();
     });
-  }, [events, user]);
+  }, [events, user, adVisibilityNow]);
 
-  const cleanUpDuplicateAds = async (): Promise<number> => {
-    const count = await cleanUpImagelessAndDuplicateAds();
-    setEvents(prev => {
-      const seen = new Set<string>();
-      return prev.filter(ev => {
-        const hasImg = isValidMediaUrl(ev.mediaUrl) || isValidMediaUrl(ev.thumbnailUrl);
-        const key = `${ev.titleAr?.trim()}_${ev.descriptionAr?.trim()}_${ev.eventDate}`;
-        if (!hasImg || seen.has(key)) return false;
-        seen.add(key);
-        return true;
-      });
-    });
-    return count;
-  };
+  const cleanUpDuplicateAds = countImagelessAds;
 
   const unreadCount = notifications.filter(n => !n.read).length;
 
@@ -1429,23 +1427,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const deleteEvent = async (eventId: string) => {
-    const evToDelete = events.find(e => e.id === eventId);
-    if (evToDelete && evToDelete.mediaUrl && evToDelete.mediaUrl.includes('cloudinary.com')) {
-       try {
-         await fetch('/api/delete-media', {
-           method: 'POST',
-           headers: { 'Content-Type': 'application/json' },
-           body: JSON.stringify({ url: evToDelete.mediaUrl, resourceType: evToDelete.mediaType })
-         });
-       } catch (err) {
-         console.error('Failed to delete media for deleted event:', err);
-       }
+    try {
+      await queueAdCleanup({ eventId });
+      alert(lang === 'ar' ? 'تم إدراج الإعلان في دورة التحقق المجدولة.' : 'The ad is queued for the scheduled eligibility check.');
+    } catch (error) {
+      const disabled = error instanceof Error && error.message === 'ARCHIVE_WRITES_DISABLED';
+      alert(disabled
+        ? (lang === 'ar' ? 'الحذف الدائم غير مفعّل في هذه البيئة.' : 'Permanent cleanup is disabled in this environment.')
+        : (lang === 'ar' ? 'تعذر إدراج الإعلان. تحقق من استحقاقه للحذف.' : 'Could not queue this ad. Verify that it is eligible for deletion.'));
     }
-    // Remove from state immediately and delete from Firestore completely
-    setEvents(prev => prev.filter(e => e.id !== eventId));
-    await deleteEventFromFirestore(eventId);
-    await deleteAllBookingsForEvent(eventId);
-    setBookings(prev => prev.filter(b => b.eventId !== eventId));
   };
 
   const togglePauseEvent = (eventId: string) => {

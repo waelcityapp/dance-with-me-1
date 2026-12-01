@@ -8,7 +8,7 @@ import {
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { DanceCategory, DanceStyle, ALL_DANCE_STYLES, getStyleLabel } from '../../types';
-import { compressImage, uploadToCloudinary, deleteFromCloudinary } from '../../utils/cloudinary';
+import { compressImage, uploadLifecycleMedia, retainReplacedMedia } from '../../utils/cloudinary';
 import { saveEventToFirestore, db } from '../../lib/firebase';
 import { doc, getDoc, updateDoc } from 'firebase/firestore';
 import { AdSubmission } from '../../types';
@@ -195,7 +195,7 @@ export const AdminEditEventPage: React.FC<AdminEditEventPageProps> = ({ onComple
       }
       
       setUploadProgress(60);
-      const url = await uploadToCloudinary(fileToUpload);
+      const url = await uploadLifecycleMedia(fileToUpload, 'ad');
       
       if (url) {
         setMediaUrl(url);
@@ -233,6 +233,7 @@ export const AdminEditEventPage: React.FC<AdminEditEventPageProps> = ({ onComple
         category,
         mediaType,
         mediaUrl,
+        retiredMediaUrls: retainReplacedMedia(editingEvent, mediaUrl),
         thumbnailUrl: mediaType === 'video' ? (mediaUrl.includes('cloudinary.com') ? mediaUrl.replace(/\.[^.]+$/, '.jpg') : mediaUrl) : mediaUrl,
         styles: selectedStyles,
         priceAr,
@@ -332,11 +333,6 @@ export const AdminEditEventPage: React.FC<AdminEditEventPageProps> = ({ onComple
         console.warn("Could not sync local ad submissions:", err);
       }
       
-      // Delete old media from Cloudinary if the URL changed and it was a Cloudinary URL
-      if (editingEvent.mediaUrl !== mediaUrl && editingEvent.mediaUrl.includes('cloudinary.com')) {
-        await deleteFromCloudinary(editingEvent.mediaUrl, editingEvent.mediaType);
-      }
-
       // Check if we need to clean up an empty placeholder at the new position
       // Actually, we can just do a cleanup pass
       

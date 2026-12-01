@@ -63,3 +63,26 @@ export async function removeExpiredAdFromAccount(targetId: string): Promise<stri
   }
   return body.removedFromAdvertiserAt;
 }
+
+async function lifecycleRequest<T>(body: Record<string, unknown>): Promise<T> {
+  const user = auth.currentUser;
+  if (!user) throw new Error('UNAUTHENTICATED');
+  const response = await fetch('/api/cleanup-archived-ads', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${await user.getIdToken()}` },
+    body: JSON.stringify(body),
+  });
+  const result: T & { error?: string } = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(result.error || 'AD_LIFECYCLE_UNAVAILABLE');
+  return result;
+}
+
+export async function queueAdCleanup(target: { submissionId: string } | { eventId: string }) {
+  await lifecycleRequest({ action: 'queue', ...target });
+}
+
+export async function loadAdLifecycleInventory(graceDays: number, cursor?: string) {
+  return lifecycleRequest<{ items: Record<string, unknown>[]; graceDays: number; nextCursor: string | null; readOnly: true }>({
+    action: 'inventory', graceDays, cursor,
+  });
+}

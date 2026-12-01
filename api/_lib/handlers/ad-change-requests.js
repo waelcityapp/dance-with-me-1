@@ -136,6 +136,7 @@ export default async function handler(req, res) {
         const resumesAd = ['renew', 'republish', 'reactivate'].includes(request.requestType);
         if (resumesAd && event) {
           const days = Number(currentAd.pricing?.days);
+          if (event.isArchived) throw new Error('RENEWAL_WINDOW_CLOSED');
           nextAd.expiresAt = new Date(Date.parse(now) + (Number.isInteger(days) && days > 0 && days <= 365 ? days : 30) * 86400000).toISOString();
         }
         tx.set(adRef, nextAd, { merge: true });
@@ -149,7 +150,7 @@ export default async function handler(req, res) {
             } : {}),
             ...(resumesAd && event ? {
               status: 'approved', archivedAt: null, isArchived: false, isPaused: false, seoIndexable: true,
-              archiveExpiresAt: nextAd.expiresAt,
+              archiveExpiresAt: nextAd.expiresAt, lifecycleDueAt: nextAd.expiresAt, isExpiredBy15DaysRule: false,
             } : {}),
             ...(!event ? { id: eventId, ...(eventNumber == null ? {} : { eventRef: eventNumber }) } : {}),
           }, { merge: true });
@@ -178,7 +179,13 @@ export default async function handler(req, res) {
       const [adSnapshot, limitSnapshot] = await Promise.all([tx.get(adRef), tx.get(limitRef)]);
       if (!adSnapshot.exists) throw new Error('AD_NOT_FOUND');
       if (adSnapshot.data()?.advertiserId !== actor.uid) throw new Error('FORBIDDEN');
-      if (adSnapshot.data()?.removedFromAdvertiserAt) throw new Error('AD_REMOVED');
+      const ad = adSnapshot.data();
+      if (ad?.removedFromAdvertiserAt) throw new Error('AD_REMOVED');
+      if (ad?.eventData?.id) {
+        const event = (await tx.get(firestore.collection('events').doc(safeId(ad.eventData.id, 'EVENT_ID')))).data();
+        if (!event || event.archivePurgeStarted) throw new Error('AD_REMOVED');
+        if (event.isArchived && ['renew', 'republish', 'reactivate'].includes(requestType)) throw new Error('RENEWAL_WINDOW_CLOSED');
+      }
       const used = Number(limitSnapshot.data()?.count || 0);
       if (used >= MAX_REQUESTS_PER_DAY) throw new Error('DAILY_CHANGE_LIMIT_REACHED');
 
@@ -205,7 +212,7 @@ export default async function handler(req, res) {
       : message === 'FORBIDDEN' ? 403
       : message === 'DAILY_CHANGE_LIMIT_REACHED' ? 429
       : ['AD_NOT_FOUND', 'CHANGE_REQUEST_NOT_FOUND'].includes(message) ? 404
-      : ['AD_NOT_EXPIRED', 'AD_REMOVED', 'CHANGE_REQUEST_ALREADY_REVIEWED'].includes(message) ? 409
+      : ['AD_NOT_EXPIRED', 'AD_REMOVED', 'CHANGE_REQUEST_ALREADY_REVIEWED', 'RENEWAL_WINDOW_CLOSED'].includes(message) ? 409
       : String(error?.code || '').startsWith('auth/') ? 401
       : message.startsWith('INVALID_') ? 400 : 500;
     return reply(res, status, { error: message });

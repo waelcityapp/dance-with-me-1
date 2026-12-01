@@ -6,7 +6,7 @@ import {
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { fetchMarketingQuote, validateMarketerCode } from '../../lib/marketerCodeApi';
-import { uploadToCloudinary } from '../../utils/cloudinary';
+import { uploadLifecycleMedia } from '../../utils/cloudinary';
 
 export const BookingModal: React.FC = () => {
   const { 
@@ -220,7 +220,7 @@ export const BookingModal: React.FC = () => {
     const response = await fetch(dataUrl);
     const blob = await response.blob();
     const file = new File([blob], 'booking-receipt.jpg', { type: blob.type || 'image/jpeg' });
-    const uploadedUrl = await uploadToCloudinary(file);
+    const uploadedUrl = await uploadLifecycleMedia(file, 'booking-receipt');
     if (!uploadedUrl) throw new Error('RECEIPT_UPLOAD_FAILED');
     return uploadedUrl;
   };

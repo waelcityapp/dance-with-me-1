@@ -104,9 +104,12 @@ export interface DanceEvent {
   mediaType: 'video' | 'image';
   mediaUrl: string;
   thumbnailUrl?: string;
+  retiredMediaUrls?: string[];
   uploadDate: string; // ISO string e.g. "2026-07-01T10:00:00Z"
   archiveSubmissionId?: string;
   archiveExpiresAt?: string;
+  lifecycleDueAt?: string;
+  archivePurgeStarted?: boolean;
   archivedAt?: string;
   isArchived?: boolean;
   eventDate: string;  // ISO string e.g. "2026-07-15T21:00:00Z"
@@ -207,6 +210,7 @@ export interface AdSubmission {
   mediaType: 'image' | 'video';
   mediaUrl: string;
   thumbnailUrl?: string;
+  retiredMediaUrls?: string[];
   amount?: number;
   pricing: {
     days: number;
@@ -266,6 +270,7 @@ export interface SupportMessage {
 }
 
 export interface EventBooking {
+  deletedFromBookingsAt?: string;
   id: string;
   eventId: string;
   bookingMode?: 'priced' | 'name_only';
