@@ -248,8 +248,8 @@ async function rejectSubmission(db, targetId, expectedSubmittedAt, reason, final
       const notification = db.collection('notifications').doc();
       tx.create(notification, { id: notification.id, userId: ad.advertiserId, relatedEventId: targetId, type: 'system',
         titleAr: 'تم رفض إعلانك', titleEn: 'Your ad was rejected',
-        messageAr: note ? 'تم رفض إعلانك. سبب الرفض: ' + note : 'تم رفض إعلانك.',
-        messageEn: note ? 'Your ad was rejected. Reason: ' + note : 'Your ad was rejected.',
+        messageAr: note ? 'تم رفض إعلانك. راجع حسابك لمعرفة السبب.' : 'تم رفض إعلانك.',
+        messageEn: note ? 'Your ad was rejected. Check your account for the reason.' : 'Your ad was rejected.',
         date: rejectedAt, read: false });
     }
     return { id: targetId };
