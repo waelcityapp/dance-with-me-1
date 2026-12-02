@@ -1,8 +1,9 @@
+import { isBookingForOccurrence, isCurrentEventBooking } from '../../../shared/bookingOccurrence.js';
 import { adSubmissionId, linkedAdSubmission } from '../../../shared/eventExpiry.js';
 import React, { useState, useEffect, useMemo } from 'react';
 import { useApp } from '../../context/AppContext';
-import { db } from '../../lib/firebase';
-import { collection, doc, getDoc, getDocs, onSnapshot, query, updateDoc, where, type QueryDocumentSnapshot } from 'firebase/firestore';
+import { checkInBooking, db } from '../../lib/firebase';
+import { collection, doc, getDoc, getDocs, onSnapshot, query, where, type QueryDocumentSnapshot } from 'firebase/firestore';
 import { EventBooking, DanceEvent, SecurityStaffSettings, AdSubmission } from '../../types';
 import { motion } from 'motion/react';
 import { 
@@ -185,7 +186,7 @@ export const VerificationView: React.FC = () => {
     return inputRefNumber.trim() !== '' && inputRefNumber.trim() === String(associatedEvent.eventRef);
   }, [associatedEvent?.eventRef, inputRefNumber]);
 
-  const isCanConfirm = staffAuthStatus.isAuthorized && isRefCodeValid;
+  const isCanConfirm = staffAuthStatus.isAuthorized && isRefCodeValid && isBookingForOccurrence(booking, associatedEvent);
   useEffect(() => {
     if (staffAuthStatus.isAuthorized && staffAuthStatus.staffPin) {
       sessionStorage.setItem('dwm_staff_pin', staffAuthStatus.staffPin);
@@ -207,6 +208,8 @@ export const VerificationView: React.FC = () => {
   const fetchBookingDetails = async (id: string) => {
     setLoading(true);
     setError(null);
+    setAssociatedEvent(null);
+    setLiveStaffSettings(null);
     try {
       if (!id || id.includes('/')) {
         setError(isArabic ? '❌ صيغة الباركود غير صالحة ولا يحتوي على بيانات تذكرة صحيحة.' : '❌ Invalid QR code format. Not a valid ticket.');
@@ -249,6 +252,10 @@ export const VerificationView: React.FC = () => {
           }
         }
 
+        if (foundEv && !isBookingForOccurrence(bookingData, foundEv)) {
+          setError(isArabic ? 'التذكرة تخص موعدًا سابقًا لهذه الفعالية.' : 'This ticket is for a previous occurrence of the event.');
+          return;
+        }
         if (foundEv) {
           // If staffSettings missing or staffList empty on foundEv, check ad_submissions doc too
           if (!foundEv.staffSettings || !foundEv.staffSettings.staffList?.length) {
@@ -299,18 +306,11 @@ export const VerificationView: React.FC = () => {
 
     setIsConfirming(true);
     try {
-      const bookingDocRef = doc(db, 'bookings', booking.id);
-      const attendedTime = new Date().toISOString();
-      
-      // Update in Firestore with staff scanner details
-      await updateDoc(bookingDocRef, {
-        attended: true,
-        attendedAt: attendedTime,
-        attendedByStaffName: staffAuthStatus.scannerName,
-        attendedByStaffPin: staffAuthStatus.staffPin || null,
-        attendedByGateNumber: staffAuthStatus.gateNumber || null
+      const result = await checkInBooking(booking.id, associatedEvent.id, associatedEvent.bookingOccurrenceId, {
+        eventReference: inputRefNumber.trim(),
+        staffPin: staffAuthStatus.staffPin || '',
       });
-
+      const attendedTime = result.attendedAt || new Date().toISOString();
       // Update local state
       setBooking(prev => prev ? { 
         ...prev, 
@@ -321,6 +321,7 @@ export const VerificationView: React.FC = () => {
         attendedByGateNumber: staffAuthStatus.gateNumber || undefined
       } : null);
       
+      if (result.alreadyCheckedIn) return;
       setSuccessMessage(
         isArabic
           ? '✅ تم تأكيد حضور العميل بنجاح! تم قفل التذكرة وحساب مستحقات الفاعلية.'
@@ -355,6 +356,7 @@ export const VerificationView: React.FC = () => {
         const bookingsSnapshot = await getDocs(bookingsQuery);
         bookingsSnapshot.forEach(docSnap => {
           const data = docSnap.data();
+          if (!isCurrentEventBooking(data, associatedEvent)) return;
           // Force the current booking being checked in to be true, regardless of what's in Firestore right now
           const isAttended = docSnap.id === booking.id ? true : !!data.attended;
           if (isAttended) {
@@ -406,6 +408,9 @@ export const VerificationView: React.FC = () => {
       }
     } catch (err) {
       console.error('Error confirming attendance:', err);
+      if (err instanceof Error && err.message === 'TICKET_OTHER_OCCURRENCE') {
+        setError(isArabic ? 'التذكرة تخص موعدًا سابقًا لهذه الفعالية.' : 'This ticket is for a previous occurrence of the event.');
+      }
       alert(
         isArabic
           ? '❌ حدث خطأ أثناء تأكيد الحضور، يرجى المحاولة مرة أخرى.'

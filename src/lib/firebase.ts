@@ -1,3 +1,4 @@
+import { defaultAdPricing } from '../../shared/adPricing.js';
 import { isValidMediaUrl, isAdPurgeLocked, verifiedAdExpiry, adLifecycleVersion, adRenewalDeadline } from '../../shared/eventExpiry.js';
 export { isValidMediaUrl };
 import { initializeApp, getApps } from 'firebase/app';
@@ -240,7 +241,7 @@ export async function saveEventToFirestore(event: DanceEvent, { publish = false,
       // Ordinary edits, pause and position controls must not restore a stale renewal or purge state.
       const {
         adSubmissionId, adExpiresAt, adDurationDays, adPurgeStarted, renewalRequestId, lifecycleVersion, lifecycleDueAt,
-        lifecycleLeaseUntil, lifecycleToken, lifecycleIssue,
+        lifecycleLeaseUntil, lifecycleToken, lifecycleIssue, bookingOccurrenceId, renewalFormSubmitted,
         archiveSubmissionId, archiveExpiresAt, archivePurgeStarted, archivedAt, isArchived, eventRef,
         eventDate, eventStartTime, eventEndDate, eventEndTime, endDate, ...editable
       } = event;
@@ -813,23 +814,7 @@ export function subscribeToAppAssets(onUpdate: (assets: any) => void): () => voi
 /**
  * Pricing Config Management
  */
-export const DEFAULT_PRICING_CONFIG = {
-  vip: {
-    basePrice: 100,
-    extraDayPrice: 20,
-    videoSurchargePercentage: 20,
-  },
-  standard: {
-    basePrice: 50,
-    extraDayPrice: 10,
-    videoSurchargePercentage: 10,
-  },
-  free: {
-    basePrice: 0,
-    extraDayPrice: 0,
-    videoSurchargePercentage: 0,
-  }
-};
+export const DEFAULT_PRICING_CONFIG = defaultAdPricing;
 
 export async function checkAndSeedPricingConfig(): Promise<any> {
   try {
@@ -995,6 +980,19 @@ export async function createBookingToFirestore(booking: EventBooking): Promise<E
     console.error('Error creating booking:', error);
     return null;
   }
+}
+
+export async function checkInBooking(bookingId: string, eventId: string, bookingOccurrenceId = '', scanner?: { eventReference: string; staffPin: string }) {
+  const user = auth.currentUser;
+  if (!user) throw new Error('UNAUTHENTICATED');
+  const response = await fetch('/api/bookings', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${await user.getIdToken()}` },
+    body: JSON.stringify({ action: 'check-in', bookingId, eventId, bookingOccurrenceId, ...(scanner ? { mode: 'scanner', ...scanner } : {}) }),
+  });
+  const result = await response.json();
+  if (!response.ok) throw new Error(result.error || 'CHECK_IN_FAILED');
+  return result as { alreadyCheckedIn: boolean; attendedAt?: string };
 }
 
 /**

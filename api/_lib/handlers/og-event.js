@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import { eventSupportsLanguage } from '../../../shared/adLanguage.js';
 import path from 'node:path';
 import { canOpenTrackedLink, sendUnavailableLink, trackedLinkAttribution } from '../adTrackingLinks.js';
 import { SITE_URL, LOGO, CATEGORIES, escapeHtml as esc, jsonLd, text, hasEnglish, readPublicEvent, listCurrentPublicEvents, isPublicEvent, isEndedEvent, adCacheSeconds, eventDetails } from '../publicSeo.js';
@@ -123,6 +124,17 @@ export default async function handler(req,res,getDb) {
           : (en ? 'Event unavailable | CityEve' : 'الإعلان غير متاح | CityEve');
         return send(res,ended ? 410 : 404,renderDocument({lang,title,index:false,alternates:false,app:false,body:`<main class="seo-page"><h1>${title}</h1><p>${en?'This event is unavailable. Explore the published events on CityEve.':'هذا الإعلان غير متاح. يمكنك تصفح الفعاليات المنشورة على CityEve.'}</p><a href="/${languageQuery(lang)}">${en?'Browse events':'تصفح الفعاليات'}</a></main>`}));
       }
+      if (!eventSupportsLanguage(event, lang)) {
+        const params = new URLSearchParams();
+        if (!en) params.set('lang', 'en');
+        for (const [key, value] of Object.entries(req.query)) {
+          if ((key.startsWith('utm_') || ['ce_campaign', 'ce_share', 'fbclid', 'gclid'].includes(key)) && typeof value === 'string') params.set(key, value);
+        }
+        const query = params.toString();
+        res.setHeader('Location', `/e/${encodeURIComponent(event.id)}${query ? `?${query}` : ''}`);
+        res.setHeader('Cache-Control', 'no-store');
+        return res.status(302).end();
+      }
       const d = eventDetails(event,lang);
       const dateLabel = event.eventStartTime && d.date.includes('T')
         ? new Intl.DateTimeFormat(en ? 'en-EG' : 'ar-EG', {
@@ -130,11 +142,11 @@ export default async function handler(req,res,getDb) {
         }).format(new Date(d.date))
         : d.date.slice(0, 10);
       const body = `<main class="seo-page"><a href="/${languageQuery(lang)}">CityEve</a><article><h1>${esc(d.name)}</h1><img class="seo-detail-image" src="${esc(d.image)}" alt="${esc(d.name)}" />${d.date?`<p><time datetime="${esc(d.date)}">${esc(dateLabel)}</time></p>`:''}<p>${esc([d.place,d.address,d.city].filter(Boolean).join(' — '))}</p><p class="seo-description">${esc(d.description)}</p>${d.organizer?`<p>${en?'Organizer':'المنظم'}: ${esc(d.organizer)}</p>`:''}</article>${directoryNav(lang)}</main>`;
-      return send(res,200,renderDocument({lang,title:d.name+' | CityEve',description:d.description.slice(0,220),url:d.url,image:d.image,structured:[d.structured],body,index:isPublicEvent(event)&&(!en||hasEnglish(event)),alternates:hasEnglish(event),app:true,fallbackVisible:isCrawler}),attribution ? 0 : adCacheSeconds([event]));
+      return send(res,200,renderDocument({lang,title:d.name+' | CityEve',description:d.description.slice(0,220),url:d.url,image:d.image,structured:[d.structured],body,index:isPublicEvent(event)&&(!en||hasEnglish(event)),alternates:hasEnglish(event)&&eventSupportsLanguage(event,'ar'),app:true,fallbackVisible:isCrawler}),attribution ? 0 : adCacheSeconds([event]));
     }
     const category = CATEGORIES.find(c=>c[0]===req.query.page);
     if (req.query.page !== 'home' && !category) return send(res,404,renderDocument({lang,title:'CityEve',index:false,alternates:false,app:false,body:'<main class="seo-page"><h1>404</h1><a href="/">CityEve</a></main>'}));
-    const events = (await listCurrentPublicEvents()).filter(e=>(!category || e.category===category[1]) && (!en || hasEnglish(e)));
+    const events = (await listCurrentPublicEvents()).filter(e=>(!category || e.category===category[1]) && eventSupportsLanguage(e,lang) && (!en || hasEnglish(e)));
     events.sort((a,b)=>text(a.eventDate).localeCompare(text(b.eventDate)));
     const title = category ? `${category[en?3:2]} | CityEve` : siteTitle(lang);
     const url = category ? categoryUrl(category[0],lang) : `${SITE_URL}/${languageQuery(lang)}`;

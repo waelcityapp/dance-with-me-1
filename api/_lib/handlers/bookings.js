@@ -1,4 +1,5 @@
-import { getPublishedAdState } from '../../../shared/eventExpiry.js';
+import { adSubmissionId, getPublishedAdState, isAdPurgeLocked, linkedAdSubmission } from '../../../shared/eventExpiry.js';
+import { bookingOccurrenceId, isBookingForOccurrence } from '../../../shared/bookingOccurrence.js';
 import { getAdminDb, verifyRequestUser, admin } from '../firebaseAdmin.js';
 import { calculateConversion } from '../marketingMath.js';
 import { findActiveMarketerByCode, resolveBookingRule } from '../marketingRules.js';
@@ -75,6 +76,51 @@ export default async function handler(req, res) {
     const incoming = req.body?.booking || {};
     const bookingId = cleanId(req.body?.bookingId || incoming.id, 'BOOKING_ID');
     const bookingRef = firestore.collection('bookings').doc(bookingId);
+    const ticketScope = firestore.collection('booking_ticket_scopes').doc(bookingId);
+
+    if (action === 'check-in') {
+      const eventId = cleanId(req.body?.eventId, 'EVENT_ID');
+      const eventRef = firestore.collection('events').doc(eventId);
+      const expectedOccurrence = text(req.body?.bookingOccurrenceId, 140);
+      const scanner = req.body?.mode === 'scanner';
+      const result = await firestore.runTransaction(async tx => {
+        const [ticket, event] = await tx.getAll(bookingRef, eventRef);
+        if (!ticket.exists || !event.exists) throw new Error('BOOKING_NOT_FOUND');
+        const booking = ticket.data();
+        const published = event.data();
+        if (!isAdmin && booking.userId !== actor.uid) throw new Error('FORBIDDEN');
+        if (booking.eventId !== eventId && booking.eventId !== adSubmissionId(published)) throw new Error('TICKET_OTHER_OCCURRENCE');
+        if (isAdPurgeLocked(published) || expectedOccurrence !== bookingOccurrenceId(published)
+          || !isBookingForOccurrence(booking, published)) throw new Error('TICKET_OTHER_OCCURRENCE');
+        if (expectedOccurrence) {
+          const binding = (await tx.get(ticketScope)).data();
+          if (binding?.eventId !== eventId || binding.userId !== booking.userId
+            || binding.bookingOccurrenceId !== expectedOccurrence) throw new Error('TICKET_OTHER_OCCURRENCE');
+        }
+        let staff;
+        if (scanner) {
+          if (text(req.body?.eventReference, 100) !== String(published.eventRef || '')) throw new Error('INVALID_EVENT_REFERENCE');
+          let list = published.staffSettings?.staffList;
+          const subId = adSubmissionId(published) || (booking.eventId !== eventId ? booking.eventId : null);
+          if (!list?.length && subId) {
+            const original = await tx.get(firestore.collection('ad_submissions').doc(subId));
+            if (linkedAdSubmission(published, eventId, original.data(), subId)) list = original.get('staffSettings.staffList');
+          }
+          const pin = text(req.body?.staffPin, 8);
+          staff = list?.length ? list.find(item => item.pin === pin && item.isActive) : pin === '0011' && { name: 'Security staff', pin };
+          if (!staff) throw new Error('INVALID_STAFF_PIN');
+        }
+        if (booking.status !== 'approved') throw new Error('BOOKING_NOT_APPROVED');
+        if (booking.attended) return { alreadyCheckedIn: true, attendedAt: booking.attendedAt };
+        const attendedAt = new Date().toISOString();
+        tx.update(bookingRef, { attended: true, attendedAt,
+          ...(staff ? { attendedByStaffName: text(staff.name, 150), attendedByStaffPin: staff.pin,
+            attendedByGateNumber: text(staff.gateNumber, 100) || null } : {}),
+        });
+        return { alreadyCheckedIn: false, attendedAt };
+      });
+      return reply(res, 200, result);
+    }
 
     if (action === 'delete') {
       const existing = await bookingRef.get();
@@ -88,6 +134,7 @@ export default async function handler(req, res) {
         if (currentBooking.receiptImage || currentBooking.receiptUrl) {
           tx.update(bookingRef, { deletedFromBookingsAt: new Date().toISOString(), status: 'cancelled', commissionStatus });
         } else {
+          tx.delete(ticketScope);
           tx.delete(bookingRef);
         }
       });
@@ -101,7 +148,9 @@ export default async function handler(req, res) {
       const eventSnapshot = await eventRef.get();
       if (!eventSnapshot.exists) return reply(res, 404, { error: 'EVENT_NOT_FOUND' });
       const event = eventSnapshot.data() || {};
-      if (getPublishedAdState(event) !== 'active') return reply(res, 409, { error: 'EVENT_UNAVAILABLE' });
+      if (getPublishedAdState(event) !== 'active' || event.showBookingButton === false) return reply(res, 409, { error: 'EVENT_UNAVAILABLE' });
+      const occurrence = bookingOccurrenceId(event);
+      if (occurrence !== bookingOccurrenceId(incoming)) return reply(res, 409, { error: 'EVENT_UNAVAILABLE' });
       const quantity = Math.max(1, Math.min(20, Math.trunc(Number(incoming.numberOfIndividuals || 1))));
       const unitPrice = eventUnitPrice(event);
       const nameOnlyBooking = !String(event.priceAr || event.priceEn || event.price || event.ticketPrice || '').trim();
@@ -122,6 +171,7 @@ export default async function handler(req, res) {
       const booking = {
         id: bookingId,
         eventId,
+        ...(occurrence ? { bookingOccurrenceId: occurrence } : {}),
         bookingMode: nameOnlyBooking ? 'name_only' : 'priced',
         eventTitleAr: text(event.titleAr || incoming.eventTitleAr),
         eventTitleEn: text(event.titleEn || incoming.eventTitleEn),
@@ -152,8 +202,10 @@ export default async function handler(req, res) {
         const current = await tx.get(bookingRef);
         if (current.exists) return;
         const latestEvent = (await tx.get(eventRef)).data();
-        if (getPublishedAdState(latestEvent) !== 'active') throw new Error('EVENT_UNAVAILABLE');
+        if (getPublishedAdState(latestEvent) !== 'active' || latestEvent.showBookingButton === false
+          || occurrence !== bookingOccurrenceId(latestEvent)) throw new Error('EVENT_UNAVAILABLE');
         tx.create(bookingRef, booking);
+        if (occurrence) tx.create(ticketScope, { eventId, userId: actor.uid, bookingOccurrenceId: occurrence });
         if (ledgerRef && marketer) {
           tx.create(ledgerRef, {
             id: ledgerRef.id,
@@ -219,7 +271,8 @@ export default async function handler(req, res) {
     return reply(res, 403, { error: 'BOOKING_UPDATE_NOT_ALLOWED' });
   } catch (error) {
     const message = error instanceof Error ? error.message : 'UNKNOWN_ERROR';
-    const status = message === 'UNAUTHENTICATED' ? 401 : message.startsWith('INVALID_') ? 400 : message === 'EVENT_UNAVAILABLE' ? 409 : 500;
+    const status = message === 'UNAUTHENTICATED' ? 401 : message === 'FORBIDDEN' ? 403 : message === 'BOOKING_NOT_FOUND' ? 404
+      : message.startsWith('INVALID_') ? 400 : ['EVENT_UNAVAILABLE', 'TICKET_OTHER_OCCURRENCE', 'BOOKING_NOT_APPROVED'].includes(message) ? 409 : 500;
     return reply(res, status, { error: message });
   }
 }

@@ -41,6 +41,11 @@ function explicitMode(value) {
   return value === 'ar' || value === 'en' || value === 'both' ? value : null;
 }
 
+export function eventSupportsLanguage(event, language) {
+  const mode = explicitMode(event?.contentLangMode);
+  return !mode || mode === 'both' || mode === language;
+}
+
 /** @param {unknown} value */
 function comparableText(value) {
   return typeof value === 'string' ? value.normalize('NFKC').trim().replace(/\s+/gu, ' ').toLowerCase() : '';

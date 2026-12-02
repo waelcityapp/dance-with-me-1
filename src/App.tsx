@@ -1,3 +1,4 @@
+import type { AdRenewalDraft } from './types';
 /**
  * @license
  * SPDX-License-Identifier: Apache-2.0
@@ -218,6 +219,7 @@ const AppContent: React.FC = () => {
   const [isPersonalNotifOpen, setIsPersonalNotifOpen] = useState(false);
   const [isInstallOpen, setIsInstallOpen] = useState(false);
   const [isWhyBookOpen, setIsWhyBookOpen] = useState(false);
+  const [adRenewalDraft, setAdRenewalDraft] = useState<AdRenewalDraft | null>(null);
   const [createAdInitialType, setCreateAdInitialType] = useState<'vip' | 'standard' | 'free' | null>(null);
   const authPageMode = window.location.pathname === '/register' ? 'register' : window.location.pathname === '/login' ? 'login' : null;
   const openLoginPage = () => window.location.assign('/login');
@@ -231,10 +233,26 @@ const AppContent: React.FC = () => {
       openGuestAlert('post_ad');
     } else {
       setEditingEvent(null);
+      setAdRenewalDraft(null);
       setCreateAdInitialType(type || null);
       setActiveTab('create_ad');
       window.scrollTo({ top: 0, behavior: 'smooth' });
     }
+  };
+
+  const openRenewal = (draft: AdRenewalDraft) => {
+    setEditingEvent(null);
+    setCreateAdInitialType(null);
+    setAdRenewalDraft(draft);
+    setActiveTab('create_ad');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const closeAdForm = () => {
+    setCreateAdInitialType(null);
+    setAdRenewalDraft(null);
+    setActiveTab(adRenewalDraft ? 'profile' : 'explore');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   const marketersModuleCard = marketersGridTarget ? createPortal(
@@ -374,6 +392,7 @@ const AppContent: React.FC = () => {
             {activeTab === 'profile' && (
               <ProfileView
                 onOpenCreateModal={handleOpenCreateAd}
+                onOpenRenewal={openRenewal}
                 onOpenAuth={openLoginPage}
                 onOpenMap={(ev) => setSelectedMapEvent(ev)}
                 onOpenShare={(ev) => setSelectedShareEvent(ev)}
@@ -381,18 +400,11 @@ const AppContent: React.FC = () => {
             )}
             {activeTab === 'create_ad' && (
               <CreateEventPage
-                key={createAdInitialType || 'create_ad'}
+                key={adRenewalDraft?.submission.id || createAdInitialType || 'create_ad'}
                 initialAdType={createAdInitialType}
-                onComplete={() => {
-                  setCreateAdInitialType(null);
-                  setActiveTab('explore');
-                  window.scrollTo({ top: 0, behavior: 'smooth' });
-                }}
-                onCancel={() => {
-                  setCreateAdInitialType(null);
-                  setActiveTab('explore');
-                  window.scrollTo({ top: 0, behavior: 'smooth' });
-                }}
+                renewal={adRenewalDraft}
+                onComplete={closeAdForm}
+                onCancel={closeAdForm}
               />
             )}
             {activeTab === 'admin' && (

@@ -1,11 +1,13 @@
 import { getAdminDb, verifyRequestUser } from '../firebaseAdmin.js';
 
 import {
-  adLifecycleVersion, adRenewalDeadline, canRequestAdRenewal, dateMillis, dayMs, isAdPurgeLocked, isPublishedAd, scheduledEventEnd, verifiedAdExpiry,
+  adLifecycleVersion, adRenewalDeadline, canRequestAdRenewal, dateMillis, dayMs, isAdPurgeLocked, isPublishedAd, verifiedAdExpiry,
 } from '../../../shared/eventExpiry.js';
 import { eventForAdSubmission, isRenewalRequest, pendingAdRenewal, validPendingRenewal } from '../adRenewal.js';
 import { reserveEventReference } from '../adReferences.js';
 import { validEventId } from '../adTrackingLinks.js';
+import { cloudinarySettings } from '../lifecycleMedia.js';
+import { isExclusiveAd, renewalExpiry, scheduleChanged, validateRenewalProposal } from '../renewalProposal.js';
 
 const MAX_REQUESTS_PER_DAY = 4;
 
@@ -39,13 +41,6 @@ function safeProposedData(data) {
   if (Object.keys(contact).length) eventChange.contact = contact;
   if (Object.keys(eventChange).length) change.eventData = eventChange;
   return change;
-}
-
-function approvedDuration(event, ad) {
-  const explicit = Number(event.adDurationDays);
-  const historical = (dateMillis(event.archiveExpiresAt) - dateMillis(event.uploadDate)) / dayMs;
-  const requested = Number(ad.pricing?.days);
-  return [explicit, historical, requested].find(days => Number.isInteger(days) && days >= 1 && days <= 365) || 30;
 }
 
 async function reviewRequest(db, requestId, decision, actor, reviewNote, clock) {
@@ -107,7 +102,7 @@ async function reviewRequest(db, requestId, decision, actor, reviewNote, clock) 
       if (decision === 'approve') throw new Error('INVALID_RENEWAL_REQUEST');
       if (event?.renewalRequestId === ref.id && Number.isFinite(expiry)) {
         tx.update(published.ref, {
-          renewalRequestId: null, lifecycleDueAt: new Date(adRenewalDeadline(expiry)).toISOString(),
+          renewalRequestId: null, renewalFormSubmitted: false, lifecycleDueAt: new Date(adRenewalDeadline(expiry)).toISOString(),
         });
       }
       tx.update(ref, review);
@@ -115,26 +110,40 @@ async function reviewRequest(db, requestId, decision, actor, reviewNote, clock) 
     }
 
     if (decision === 'approve') {
-      const days = approvedDuration(event, ad);
-      const expiresAt = new Date(now + days * dayMs).toISOString();
-      if (scheduledEventEnd(event) <= now) throw new Error('EVENT_ALREADY_ENDED');
-      const newExpiry = verifiedAdExpiry({ ...event, adExpiresAt: expiresAt });
-      if (!Number.isFinite(newExpiry) || newExpiry <= now) throw new Error('INVALID_AD_EXPIRY');
-      tx.update(published.ref, {
+      if (isExclusiveAd(event)) throw new Error('EXCLUSIVE_AD_ADMIN_ONLY');
+      const proposal = request.proposedData;
+      if (request.renewalDetails !== true) throw new Error('RENEWAL_DETAILS_REQUIRED');
+      const days = proposal.pricing.days;
+      const { expiresAt, nextExpiry } = renewalExpiry(event, proposal.eventData, days, now);
+      const newOccurrence = scheduleChanged(event, proposal.eventData);
+      const retiredMediaUrls = [...new Set([...(event.retiredMediaUrls || []),
+        ...[event.mediaUrl, event.thumbnailUrl].filter(url => url && ![proposal.mediaUrl, proposal.thumbnailUrl].includes(url)),
+      ])];
+      const publishedChanges = {
+        ...proposal.eventData,
+        ...(!newOccurrence ? pickFields(event, ['eventDate', 'eventStartTime', 'eventEndDate', 'eventEndTime', 'endDate']) : {}),
         adExpiresAt: expiresAt, adDurationDays: days, adSubmissionId: submission.id,
-        lifecycleVersion: adLifecycleVersion, lifecycleDueAt: new Date(adRenewalDeadline(newExpiry)).toISOString(),
-        lifecycleIssue: null, renewalRequestId: null, status: 'approved',
+        lifecycleVersion: adLifecycleVersion, lifecycleDueAt: new Date(adRenewalDeadline(nextExpiry)).toISOString(),
+        lifecycleIssue: null, renewalRequestId: null, renewalFormSubmitted: false, status: 'approved',
+        ...(newOccurrence ? { bookingOccurrenceId: ref.id } : {}),
+        price: '', ticketPrice: '', bookingSubtextAr: '', bookingSubtextEn: '',
+        isFeatured: proposal.adType === 'vip', retiredMediaUrls,
         isPaused: event.isArchived ? false : Boolean(event.isPaused),
         isArchived: false, archivedAt: null, isExpiredBy15DaysRule: false, seoIndexable: true,
-      });
+      };
+      tx.update(published.ref, publishedChanges);
+      const retiredReceiptUrls = [...new Set([...(ad.retiredReceiptUrls || []),
+        ...[ad.receiptImage, ad.receiptUrl].filter(url => url && url !== proposal.receiptImage),
+      ])];
       tx.update(submission.ref, {
+        ...proposal, eventData: { ...event, ...publishedChanges, id: published.id }, receiptUrl: '', retiredReceiptUrls,
         status: 'approved', expiresAt, reviewedAt: review.reviewedAt, userRead: false,
         renewalRequest: false, archivedAt: null, removedFromAdvertiserAt: null,
-        renewalCount: (Number(ad.renewalCount) || 0) + (request.legacySubmission ? 0 : 1),
+        renewalCount: (Number(ad.renewalCount) || 0) + 1,
       });
     } else {
       tx.update(published.ref, {
-        renewalRequestId: null, lifecycleDueAt: new Date(adRenewalDeadline(expiry)).toISOString(),
+        renewalRequestId: null, renewalFormSubmitted: false, lifecycleDueAt: new Date(adRenewalDeadline(expiry)).toISOString(),
       });
       if (ad.renewalRequest === true) tx.update(submission.ref, { status: 'approved', renewalRequest: false });
     }
@@ -143,7 +152,7 @@ async function reviewRequest(db, requestId, decision, actor, reviewNote, clock) 
   });
 }
 
-async function createRequest(db, targetId, requestType, proposedData, actor, clock) {
+async function createRequest(db, targetId, requestType, proposedData, actor, clock, getMediaConfig) {
   const adRef = db.collection('ad_submissions').doc(targetId);
   const requestRef = db.collection('ad_change_requests').doc();
   return db.runTransaction(async tx => {
@@ -158,26 +167,43 @@ async function createRequest(db, targetId, requestType, proposedData, actor, clo
     if (requestType === 'renew') {
       const expiry = verifiedAdExpiry(event, published?.id, ad, submission.id);
       if (!isPublishedAd(event) || !canRequestAdRenewal(expiry, clock())) throw new Error('RENEWAL_WINDOW_CLOSED');
+      if (isExclusiveAd(event)) throw new Error('EXCLUSIVE_AD_ADMIN_ONLY');
       const existing = await pendingAdRenewal(tx, db, published, submission, expiry);
+      const pricing = existing?.data.renewalDetails !== true ? await tx.get(db.collection('app_config').doc('pricing')) : null;
       const now = clock();
       if (!canRequestAdRenewal(expiry, now)) throw new Error('RENEWAL_WINDOW_CLOSED');
-      if (existing) {
-        if (existing.imported) tx.create(existing.ref, existing.data);
-        if (event.renewalRequestId !== existing.ref.id) tx.update(published.ref, {
-          renewalRequestId: existing.ref.id, lifecycleDueAt: null, lifecycleVersion: adLifecycleVersion,
-        });
-        return { id: existing.ref.id, alreadyPending: true };
+      if (existing?.data.renewalDetails === true) return { id: existing.ref.id, alreadyPending: true };
+      const proposal = validateRenewalProposal(proposedData, event, actor.uid, pricing?.data(), getMediaConfig(), now);
+      if (proposal.receiptImage && [ad.receiptImage, ad.receiptUrl, ...(ad.retiredReceiptUrls || [])].includes(proposal.receiptImage)) {
+        throw new Error('INVALID_RENEWAL_RECEIPT');
       }
+      const target = existing?.ref || requestRef;
       const submittedAt = new Date(now).toISOString();
-      tx.create(requestRef, {
-        id: requestRef.id, advertiserId: actor.uid, targetId, eventId: published.id,
-        requestType, status: 'pending', submittedAt, proposedData: {},
+      if (proposal.adType === 'free') {
+        const limit = db.collection('ad_change_rate_limits').doc(`free-renewal-${actor.uid}`);
+        const [recent, submissions] = await Promise.all([
+          tx.get(limit), tx.get(db.collection('ad_submissions').where('advertiserId', '==', actor.uid)
+            .select('submittedAt', 'adType', 'status')),
+        ]);
+        const cutoff = now - 7 * dayMs;
+        if (dateMillis(recent.get('submittedAt')) > cutoff || submissions.docs.some(item => item.id !== submission.id
+          && item.get('adType') === 'free' && item.get('status') !== 'rejected' && dateMillis(item.get('submittedAt')) > cutoff)) {
+          throw new Error('FREE_RENEWAL_LIMIT');
+        }
+        if (!canRequestAdRenewal(expiry, clock())) throw new Error('RENEWAL_WINDOW_CLOSED');
+        tx.set(limit, { advertiserId: actor.uid, targetId, submittedAt });
+      }
+      const reviewData = {
+        id: target.id, advertiserId: actor.uid, targetId, eventId: published.id,
+        requestType, status: 'pending', submittedAt, proposedData: proposal, renewalDetails: true,
         renewalDeadline: new Date(adRenewalDeadline(expiry)).toISOString(), lifecycleVersion: adLifecycleVersion,
-      });
+      };
+      if (existing && !existing.imported) tx.update(target, reviewData);
+      else tx.create(target, reviewData);
       tx.update(published.ref, {
-        renewalRequestId: requestRef.id, lifecycleDueAt: null, lifecycleVersion: adLifecycleVersion,
+        renewalRequestId: target.id, renewalFormSubmitted: true, lifecycleDueAt: null, lifecycleVersion: adLifecycleVersion,
       });
-      return { id: requestRef.id, alreadyPending: false };
+      return { id: target.id, alreadyPending: false };
     }
 
     if (ad.eventData?.id && !event) throw new Error('AD_NOT_FOUND');
@@ -196,7 +222,7 @@ async function createRequest(db, targetId, requestType, proposedData, actor, clo
   });
 }
 
-export function createAdChangeRequestsHandler({ getDb = getAdminDb, verifyUser = verifyRequestUser, clock = Date.now } = {}) {
+export function createAdChangeRequestsHandler({ getDb = getAdminDb, verifyUser = verifyRequestUser, clock = Date.now, getMediaConfig = cloudinarySettings } = {}) {
   return async function handler(req, res) {
     if (req.method !== 'POST') return reply(res, 405, { error: 'METHOD_NOT_ALLOWED' });
     try {
@@ -229,14 +255,14 @@ export function createAdChangeRequestsHandler({ getDb = getAdminDb, verifyUser =
       if (requestType === 'edit' && (!proposedData || typeof proposedData !== 'object' || Array.isArray(proposedData))) {
         return reply(res, 400, { error: 'INVALID_PROPOSED_DATA' });
       }
-      return reply(res, 200, { ok: true, ...await createRequest(db, safeId(targetId, 'TARGET_ID'), requestType, proposedData, actor, clock) });
+      return reply(res, 200, { ok: true, ...await createRequest(db, safeId(targetId, 'TARGET_ID'), requestType, proposedData, actor, clock, getMediaConfig) });
     } catch (error) {
       const message = error instanceof Error ? error.message : 'UNKNOWN_ERROR';
       const status = message === 'UNAUTHENTICATED' || String(error?.code || '').startsWith('auth/') ? 401
-        : message === 'FORBIDDEN' ? 403
-        : message === 'DAILY_CHANGE_LIMIT_REACHED' ? 429
+        : ['FORBIDDEN', 'EXCLUSIVE_AD_ADMIN_ONLY'].includes(message) ? 403
+        : ['DAILY_CHANGE_LIMIT_REACHED', 'FREE_RENEWAL_LIMIT'].includes(message) ? 429
         : ['AD_NOT_FOUND', 'CHANGE_REQUEST_NOT_FOUND'].includes(message) ? 404
-        : ['AD_REMOVED', 'CHANGE_REQUEST_ALREADY_REVIEWED', 'RENEWAL_WINDOW_CLOSED', 'INVALID_RENEWAL_REQUEST', 'EVENT_ALREADY_ENDED', 'AD_RENEWAL_PENDING'].includes(message) ? 409
+        : ['AD_REMOVED', 'CHANGE_REQUEST_ALREADY_REVIEWED', 'RENEWAL_WINDOW_CLOSED', 'INVALID_RENEWAL_REQUEST', 'RENEWAL_DETAILS_REQUIRED', 'RENEWAL_PRICE_CHANGED', 'AD_RENEWAL_PENDING'].includes(message) ? 409
         : message.startsWith('INVALID_') ? 400 : 500;
       return reply(res, status, { error: message });
     }

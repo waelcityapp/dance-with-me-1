@@ -46,6 +46,7 @@ test('Published pages, missing/private events, bot parity, bilingual sitemap and
   const originalNow=Date.now;
   Date.now=()=>Date.parse('2026-09-15T12:00:00Z');
   const past={...approved,id:'past',eventDate:'2026-09-14',adExpiresAt:'2026-10-01',titleAr:'فعالية قديمة'};
+  const englishOnly = {...approved,id:'only-english',contentLangMode:'en',titleAr:'',descriptionAr:''};
   const campaign = {
     id: 'a'.repeat(32), language: 'en', platform: 'facebook', medium: 'paid', name: 'event-campaign',
   };
@@ -62,8 +63,9 @@ test('Published pages, missing/private events, bot parity, bilingual sitemap and
   assert.equal(isEndedEvent({...approved,isExpiredBy15DaysRule:true},Date.now()),false);
   globalThis.fetch=async url=>{
     eventReads++;
-    if(String(url).endsWith(':runQuery')) return new Response(JSON.stringify([approved,past,{...approved,id:'unapproved',seoIndexable:false},{...approved,id:'arabic-only',titleEn:'',descriptionEn:''}].map(e=>({document:document(e)}))),{status:200});
+    if(String(url).endsWith(':runQuery')) return new Response(JSON.stringify([approved,past,englishOnly,{...approved,id:'unapproved',seoIndexable:false},{...approved,id:'arabic-only',titleEn:'',descriptionEn:''}].map(e=>({document:document(e)}))),{status:200});
     const id=String(url).split('/').pop();
+    if(id===englishOnly.id)return new Response(JSON.stringify(document(englishOnly)),{status:200});
     if(id==='past')return new Response(JSON.stringify(document(past)),{status:200});
     if(id==='missing')return new Response('{}',{status:404});
     return new Response(JSON.stringify(document({...approved,id,seoIndexable:id!=='unapproved',isPublished:id!=='unapproved'})),{status:200});
@@ -143,11 +145,18 @@ test('Published pages, missing/private events, bot parity, bilingual sitemap and
     assert.doesNotMatch(ended.html,/فعالية قديمة/);
     assert.match(ended.html,/noindex/);
     assert.doesNotMatch(ended.html,/type="module"/);
+    const otherLanguage = response();
+    await handler({ query: { event: englishOnly.id }, headers: {} }, otherLanguage);
+    assert.equal(otherLanguage.statusCode, 302);
+    assert.equal(otherLanguage.headers.Location, '/e/only-english?lang=en');
     const home=response();await handler({query:{page:'home'},headers:{}},home);
+    assert.doesNotMatch(home.html,/\/e\/only-english/);
     assert.doesNotMatch(home.html,/\/e\/past/);
     const category=response();await handler({query:{page:'parties',lang:'en'},headers:{}},category);
     assert.match(category.html,/Salsa night/);assert.match(category.html,/\/e\/published\?lang=en/);assert.doesNotMatch(category.html,/unapproved|\/e\/past|type="module"/);
     const map=response();await sitemap({},map);
+    assert.match(map.html,/\/e\/only-english\?lang=en<\/loc>/);
+    assert.doesNotMatch(map.html,/\/e\/only-english<\/loc>/);
     assert.doesNotMatch(map.html, /(?:utm_source|utm_medium|utm_campaign|ce_campaign)=|cityeve\.online\/r\//);
     const robots = await readFile(new URL('../public/robots.txt', import.meta.url), 'utf8');
     assert.match(robots, /^Sitemap: https:\/\/cityeve\.online\/sitemap\.xml$/m);

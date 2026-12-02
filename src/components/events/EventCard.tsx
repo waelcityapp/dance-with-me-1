@@ -19,13 +19,14 @@ interface EventCardProps {
   index?: number;
   onOpenMap: (event: DanceEvent) => void;
   onOpenShare: (event: DanceEvent) => void;
-  overrideAdType?: 'vip' | 'standard';
+  overrideAdType?: 'vip' | 'standard' | 'free';
   isFavoritesTab?: boolean;
   hideAdminControls?: boolean;
   isHighlighted?: boolean;
+  isAdPreview?: boolean;
 }
 
-export const EventCard: React.FC<EventCardProps> = ({ event, index, onOpenMap, onOpenShare, overrideAdType, isFavoritesTab, hideAdminControls, isHighlighted }) => {
+export const EventCard: React.FC<EventCardProps> = ({ event, index, onOpenMap, onOpenShare, overrideAdType, isFavoritesTab, hideAdminControls, isHighlighted, isAdPreview }) => {
   const { 
     lang, 
     toggleLikeEvent, 
@@ -51,12 +52,12 @@ export const EventCard: React.FC<EventCardProps> = ({ event, index, onOpenMap, o
 
   // Auto record view when event is mounted / displayed
   useEffect(() => {
-    if (event.id && active) {
+    if (event.id && active && !isAdPreview) {
       recordEventView(event.id);
     }
-  }, [event.id, active]);
+  }, [event.id, active, isAdPreview]);
 
-  const reportCardRef = useAdReportVisit(event.id, !user?.isAdmin && active);
+  const reportCardRef = useAdReportVisit(event.id, !user?.isAdmin && active && !isAdPreview);
   const videoRef = useRef<HTMLVideoElement>(null);
   const playbackCountedRef = useRef(false);
 

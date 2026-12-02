@@ -1,3 +1,4 @@
+import { isBookingForOccurrence } from '../../../shared/bookingOccurrence.js';
 import { EventStartTimeField } from '../events/EventStartTimeField';
 import React, { useState, useEffect, useMemo } from 'react';
 import { useApp } from '../../context/AppContext';
@@ -11,7 +12,7 @@ import { subscribeToAdSubmissions, saveAdSubmissionToFirestore, saveNotification
 import { GENDER_NEUTRAL_AVATARS, DEFAULT_NEUTRAL_AVATAR } from '../../utils/avatars';
 import { compressImage, uploadToCloudinary, uploadLifecycleMedia, deleteFromCloudinary, retainReplacedMedia } from '../../utils/cloudinary';
 
-import { submitAdChangeRequest } from '../../lib/adChangeRequests';
+import type { AdRenewalDraft } from '../../types';
 import { getAdSubmissionReviewKind } from '../../lib/reviewAdSubmission';
 
 import {
@@ -26,13 +27,14 @@ export const getSubBookings = (sub: AdSubmission, allBookings: EventBooking[], a
   if (!event) return [];
   const reference = String(event.eventRef ?? '');
   const uniqueReference = reference && allEvents.filter(item => !item.isEmpty && String(item.eventRef) === reference).length === 1;
-  return allBookings.filter(booking => booking.status !== 'rejected' && booking.status !== 'cancelled'
+  return allBookings.filter(booking => isBookingForOccurrence(booking, event) && booking.status !== 'rejected' && booking.status !== 'cancelled'
     && (booking.eventId === event.id
       || (uniqueReference && (!booking.eventId || booking.eventId === reference) && String(booking.refNumber) === reference)));
 };
 
 interface ProfileViewProps {
   onOpenCreateModal: (initialType?: 'vip' | 'standard' | 'free') => void;
+  onOpenRenewal?: (draft: AdRenewalDraft) => void;
   onOpenAuth: () => void;
   onOpenMap: (event: DanceEvent) => void;
   onOpenShare: (event: DanceEvent) => void;
@@ -42,6 +44,7 @@ interface ProfileViewProps {
 
 export const ProfileView: React.FC<ProfileViewProps> = ({
   onOpenCreateModal,
+  onOpenRenewal,
   onOpenAuth,
   onOpenMap,
   onOpenShare,
@@ -278,6 +281,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
     const isArchivedBooking = (booking: EventBooking) => {
       if (booking.status === 'rejected' || booking.status === 'cancelled') return true;
       const matchedEvent = events.find(event => event.id === booking.eventId);
+      if (matchedEvent && !isBookingForOccurrence(booking, matchedEvent)) return true;
       const eventDate = booking.eventDate || matchedEvent?.eventDate;
       if (!eventDate) return false;
       const eventTime = new Date(eventDate).getTime();
@@ -402,21 +406,6 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
       localStorage.setItem('dwm_ad_submissions', JSON.stringify(local));
       setAdSubmissions(current => current.map(sub => sub.id === updated.id ? updated : sub));
     } catch (e) {}
-  };
-
-  const handleRenewAd = async (sub: AdSubmission) => {
-    setActionLoading(sub.id);
-    try {
-      await submitAdChangeRequest(sub.id, 'renew');
-      alert(lang === 'ar' ? 'تم إرسال طلب التجديد إلى الإدارة.' : 'Your renewal request was sent for review.');
-    } catch (error) {
-      const closed = error instanceof Error && error.message === 'RENEWAL_WINDOW_CLOSED';
-      alert(closed
-        ? (lang === 'ar' ? 'مهلة طلب التجديد مغلقة لهذا الإعلان.' : 'The renewal window is closed for this ad.')
-        : (lang === 'ar' ? 'تعذّر تقديم طلب التجديد.' : 'Could not submit the renewal request.'));
-    } finally {
-      setActionLoading(null);
-    }
   };
 
   const handleStartEdit = (sub: AdSubmission) => {
@@ -613,7 +602,6 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
   }
 
   const likedEvents = events.filter(ev => (user.likedEventIds || []).includes(ev.id));
-  const bookedEvents = events.filter(ev => (user.bookedEventIds || []).includes(ev.id));
   const mySupportMessages = supportMessages.filter(m => user && m.userId === user.id);
 
   return (
@@ -849,7 +837,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
           >
             <Ticket className="h-4 w-4" />
             <span>{lang === 'ar' ? 'تذاكري وحجوزاتي' : 'Bookings'}</span>
-            <span className={`ml-1 rounded-full px-2 py-0.5 text-[10px] ${activeSection === 'booked' || activeSection === 'overview' ? 'bg-slate-100/80 dark:bg-neutral-950/20' : 'bg-slate-100 dark:bg-neutral-800'}`}>{bookedEvents.length}</span>
+            <span className={`ml-1 rounded-full px-2 py-0.5 text-[10px] ${activeSection === 'booked' || activeSection === 'overview' ? 'bg-slate-100/80 dark:bg-neutral-950/20' : 'bg-slate-100 dark:bg-neutral-800'}`}>{activeBookings.length}</span>
           </button>
           
           <button
@@ -949,7 +937,9 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
               const state = getAdSubmissionState(sub, linkedEvent, renewalNow);
               const isExpired = state === 'expired';
               const renewalPending = Boolean(linkedEvent?.renewalRequestId);
-              const canRenew = !isAdminView && renewal.phase === 'renewal' && !renewalPending && !isAdPurgeLocked(linkedEvent);
+              const canRenew = !isAdminView && Boolean(onOpenRenewal && linkedEvent)
+                && renewal.phase === 'renewal' && !linkedEvent?.renewalFormSubmitted && !isAdPurgeLocked(linkedEvent)
+                && linkedEvent?.isWeeklyPromo !== true && Number(linkedEvent?.position) !== 1;
               const canDiscard = !isAdminView && !linkedEvent && !sub.eventData?.id && sub.eventRef == null
                 && !['approved', 'archived'].includes(sub.status);
               const statusText = eventsVerified || ['pending', 'rejected'].includes(state) ? adStateLabel(state, lang)
@@ -1029,13 +1019,16 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                           <p className="text-lg font-bold tabular-nums">{formatRenewalCountdown(renewal.deadline, renewalNow, lang)}</p>
                           <p>{lang === 'ar' ? 'بعد انتهاء مهلة التجديد، سيتم حذف الإعلان وجميع بياناته ووسائطه نهائيًا، ولن يمكن استعادته'
                             : 'After the renewal window ends, the ad and all its data and media will be permanently deleted and cannot be restored.'}</p>
-                          {canRenew && <button type="button" disabled={actionLoading === sub.id} onClick={() => handleRenewAd(sub)}
-                            className="min-h-10 w-full rounded-lg bg-amber-600 px-4 py-2 font-bold text-white disabled:opacity-50 sm:w-auto">
-                            {lang === 'ar' ? 'طلب تجديد الإعلان' : 'Request ad renewal'}
-                          </button>}
                         </> : <p>{renewal.phase === 'unknown'
                           ? (lang === 'ar' ? 'تعذّر التحقق من مهلة هذا الإعلان.' : 'The renewal deadline for this ad could not be verified.')
                           : (lang === 'ar' ? 'انتهت مهلة طلب التجديد.' : 'The renewal window has ended.')}</p>}
+                        {canRenew && linkedEvent && <button type="button"
+                          onClick={() => onOpenRenewal?.({ submission: sub, event: linkedEvent })}
+                          className="min-h-10 w-full rounded-lg bg-amber-600 px-4 py-2 font-bold text-white sm:w-auto">
+                          {renewalPending
+                            ? (lang === 'ar' ? 'استكمال طلب التجديد' : 'Complete renewal request')
+                            : (lang === 'ar' ? 'طلب تجديد الإعلان' : 'Request ad renewal')}
+                        </button>}
                       </section>
                     )}
 

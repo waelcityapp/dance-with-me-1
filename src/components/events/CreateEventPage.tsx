@@ -1,4 +1,9 @@
-import { scheduledEventEnd } from '../../../shared/eventExpiry.js';
+import { resolveSubmissionLanguage } from '../../../shared/adLanguage.js';
+import { cairoEventStart } from '../../../shared/eventStartTime.js';
+import type { AdRenewalDraft } from '../../types';
+import { adCategories as AD_CATEGORIES } from '../../../shared/adCategories.js';
+import { maxAdDays, minAdDays, quoteAd } from '../../../shared/adPricing.js';
+import { dateMillis, recordedEventDate, scheduledEventEnd } from '../../../shared/eventExpiry.js';
 import { prepareLifecycleUpload, retainReplacedMedia } from '../../utils/cloudinary';
 import { EventEndFields, EventStartTimeField } from './EventStartTimeField';
 import React, { useEffect, useState, useRef } from 'react';
@@ -91,17 +96,10 @@ interface CreateEventPageProps {
   onComplete: () => void;
   onCancel?: () => void;
   initialAdType?: 'vip' | 'standard' | 'free' | null;
+  renewal?: AdRenewalDraft | null;
 }
 
 type AdCategory = Exclude<DanceCategory, 'all'>;
-const AD_CATEGORIES: Array<{ id: AdCategory; ar: string; en: string; subcategories: Array<{ id: string; ar: string; en: string; supportsDanceStyles?: boolean }> }> = [
-  { id: 'party', ar: 'حفلة وسهرة', en: 'Party & Social', subcategories: [{ id: 'latin-party', ar: 'حفلات لاتيني', en: 'Latin Parties', supportsDanceStyles: true }, { id: 'oriental-western-party', ar: 'حفلات شرقي وغربي', en: 'Oriental & Western Parties' }, { id: 'opera-party', ar: 'حفلات الأوبرا', en: 'Opera Events' }, { id: 'theater-show', ar: 'مسرحيات وعروض', en: 'Theatre & Shows' }, { id: 'other-party', ar: 'حفلات متنوعة', en: 'Other Parties' }] },
-  { id: 'course', ar: 'دورة وكورس', en: 'Course & Workshop', subcategories: [{ id: 'latin-dance-course', ar: 'دورات رقص لاتيني', en: 'Latin Dance Courses', supportsDanceStyles: true }, { id: 'dance-workshop', ar: 'ورش رقص', en: 'Dance Workshops' }, { id: 'private-training', ar: 'تدريب خاص', en: 'Private Training' }, { id: 'other-course', ar: 'دورات متنوعة', en: 'Other Courses' }] },
-  { id: 'trip', ar: 'رحلة ومعسكر', en: 'Trip & Camp', subcategories: [{ id: 'day-trip', ar: 'رحلة يوم واحد', en: 'Day Trip' }, { id: 'dance-camp', ar: 'معسكر رقص', en: 'Dance Camp' }, { id: 'travel-trip', ar: 'رحلة سفر', en: 'Travel Trip' }] },
-  { id: 'exhibition', ar: 'معارض ومؤتمرات', en: 'Exhibitions & Conferences', subcategories: [{ id: 'exhibition', ar: 'معرض', en: 'Exhibition' }, { id: 'conference', ar: 'مؤتمر', en: 'Conference' }, { id: 'cultural-event', ar: 'فعالية ثقافية', en: 'Cultural Event' }] },
-  { id: 'services', ar: 'خدمات الفعاليات', en: 'Event Services', subcategories: [{ id: 'venue-service', ar: 'أماكن واستوديوهات', en: 'Venues & Studios' }, { id: 'media-service', ar: 'تصوير وإعلام', en: 'Media & Photography' }, { id: 'performer-service', ar: 'فنانين ودي جي', en: 'Performers & DJs' }, { id: 'other-service', ar: 'خدمات أخرى', en: 'Other Services' }] },
-  { id: 'jobs', ar: 'وظائف وفرص عمل', en: 'Jobs & Opportunities', subcategories: [{ id: 'dance-job', ar: 'راقصين ومدربين', en: 'Dancers & Instructors' }, { id: 'event-staff-job', ar: 'طاقم تنظيم فعاليات', en: 'Event Staff' }, { id: 'media-job', ar: 'إعلام وتصوير', en: 'Media & Photography' }, { id: 'other-job', ar: 'فرص أخرى', en: 'Other Opportunities' }] }
-];
 
 const CREATE_AD_DRAFT_KEY = 'cityeve:create-ad-draft:v1';
 type CreateAdDraft = Record<string, any>;
@@ -134,21 +132,49 @@ const readCreateAdDraft = (): CreateAdDraft | null => {
   } catch (e) { return null; }
 };
 
-export const CreateEventPage: React.FC<CreateEventPageProps> = ({ onComplete, onCancel, initialAdType = null }) => {
+function previousAdValues({ submission, event }: AdRenewalDraft): CreateAdDraft {
+  const location = event.location;
+  const contact = event.contact;
+  const end = event.eventEndDate || event.endDate || '';
+  const timestamp = Date.parse(end);
+  const endParts = Number.isFinite(timestamp) ? new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Africa/Cairo', year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+  }).formatToParts(timestamp) : [];
+  const part = (type: string) => endParts.find(value => value.type === type)?.value;
+  const usesEndTimestamp = Boolean(part('year') && end.includes('T'));
+  return {
+    adType: event.adType || submission.adType || (event.isFeatured ? 'vip' : 'standard'),
+    contentLangMode: event.contentLangMode || resolveSubmissionLanguage(submission).mode,
+    titleAr: event.titleAr, titleEn: event.titleEn, descAr: event.descriptionAr, descEn: event.descriptionEn,
+    category: event.category, subcategory: event.subcategory || submission.subcategory,
+    mediaType: event.mediaType, mediaUrl: event.mediaUrl,
+    priceAr: event.priceAr, priceEn: event.priceEn, eventDate: recordedEventDate(event).slice(0, 10),
+    eventStartTime: event.eventStartTime, eventEndDate: usesEndTimestamp ? `${part('year')}-${part('month')}-${part('day')}` : end.slice(0, 10),
+    eventEndTime: event.eventEndTime || (usesEndTimestamp ? `${part('hour')}:${part('minute')}` : ''),
+    phone: contact?.phone || submission.phone, whatsapp: contact?.whatsapp, organizerName: contact?.organizerName,
+    locationNameAr: location?.nameAr, locationNameEn: location?.nameEn, addressAr: location?.addressAr, addressEn: location?.addressEn,
+    governorateAr: location?.governorateAr, governorateEn: location?.governorateEn, areaAr: location?.areaAr, areaEn: location?.areaEn,
+    googleMapsUrl: location?.googleMapsUrl, selectedStyles: event.styles, searchKeywordsText: event.searchKeywords?.join(', '),
+    showViewsCount: event.showViewsCount !== false,
+    subscriptionDays: Math.min(maxAdDays, Math.max(minAdDays, event.adDurationDays || submission.pricing?.days || minAdDays)),
+  };
+}
+
+export const CreateEventPage: React.FC<CreateEventPageProps> = ({ onComplete, onCancel, initialAdType = null, renewal }) => {
   const { lang, user, addNewEvent, updateEvent, editingEvent, setEditingEvent, isAdminUnlocked, pricingConfig, loadPricingConfig } = useApp();
-  const [savedDraft] = useState<CreateAdDraft | null>(() => editingEvent ? null : readCreateAdDraft());
-  const hasRestoredDraft = Boolean(savedDraft);
+  const [savedDraft] = useState<CreateAdDraft | null>(() => renewal ? previousAdValues(renewal) : editingEvent ? null : readCreateAdDraft());
+  const hasRestoredDraft = !renewal && Boolean(savedDraft);
 
   const [adType, setAdType] = useState<'vip' | 'standard' | 'free' | null>(savedDraft?.adType || initialAdType || (editingEvent ? ((editingEvent.adType as any) || 'vip') : null));
   const isFreeAd = adType === 'free';
-  const isSingleLanguageFreeAd = isFreeAd && !editingEvent;
+  const isSingleLanguageFreeAd = isFreeAd && !editingEvent && !renewal;
   const isFreeAdRef = useRef(isFreeAd);
   isFreeAdRef.current = isFreeAd;
   const [isEditingAdType, setIsEditingAdType] = useState(false);
   const [contentLangMode, setContentLangMode] = useState<'both' | 'ar' | 'en' | null>(() => {
     const freeAdSelected = savedDraft?.adType === 'free' || initialAdType === 'free';
     const savedMode = savedDraft?.contentLangMode || (editingEvent ? 'both' : null);
-    return freeAdSelected && !editingEvent && savedMode === 'both' ? 'ar' : savedMode;
+    return freeAdSelected && !editingEvent && !renewal && savedMode === 'both' ? 'ar' : savedMode;
   });
   const [isEditingLangMode, setIsEditingLangMode] = useState(false);
   const [isLoadingPricing, setIsLoadingPricing] = useState(false);
@@ -234,6 +260,9 @@ export const CreateEventPage: React.FC<CreateEventPageProps> = ({ onComplete, on
   
   const [createTab, setCreateTab] = useState<'form' | 'preview'>(savedDraft?.createTab === 'preview' ? 'preview' : 'form');
   const [previewLang, setPreviewLang] = useState<'ar' | 'en'>(() => isSingleLanguageFreeAd ? (contentLangMode === 'en' ? 'en' : 'ar') : (savedDraft?.previewLang === 'en' ? 'en' : 'ar'));
+  useEffect(() => {
+    if (renewal && (contentLangMode === 'ar' || contentLangMode === 'en')) setPreviewLang(contentLangMode);
+  }, [renewal, contentLangMode]);
   const [previewAlert, setPreviewAlert] = useState<string | null>(null);
   const [classificationError, setClassificationError] = useState<string | null>(null);
   useEffect(() => {
@@ -247,10 +276,10 @@ export const CreateEventPage: React.FC<CreateEventPageProps> = ({ onComplete, on
     }
   }, [isSingleLanguageFreeAd, contentLangMode, previewLang]);
 
-  const adTitleAr = isSingleLanguageFreeAd && contentLangMode !== 'ar' ? '' : titleAr;
-  const adTitleEn = isSingleLanguageFreeAd && contentLangMode !== 'en' ? '' : titleEn;
-  const adDescriptionAr = isSingleLanguageFreeAd && contentLangMode !== 'ar' ? '' : descAr;
-  const adDescriptionEn = isSingleLanguageFreeAd && contentLangMode !== 'en' ? '' : descEn;
+  const adTitleAr = contentLangMode === 'en' ? '' : titleAr;
+  const adTitleEn = contentLangMode === 'ar' ? '' : titleEn;
+  const adDescriptionAr = contentLangMode === 'en' ? '' : descAr;
+  const adDescriptionEn = contentLangMode === 'ar' ? '' : descEn;
 
   // Apply free-ad limits to restored drafts and when changing the selected plan.
   useEffect(() => {
@@ -294,11 +323,12 @@ export const CreateEventPage: React.FC<CreateEventPageProps> = ({ onComplete, on
       return false;
     }
     if (!category) { setClassificationError(lang === 'ar' ? 'اختر القسم الرئيسي أولًا.' : 'Please select a main category first.'); return false; }
-    if (!subcategory) { setClassificationError(lang === 'ar' ? 'اختر التصنيف الفرعي قبل المتابعة.' : 'Please select a subcategory before continuing.'); return false; }
+    if (!selectedSubcategory) { setClassificationError(lang === 'ar' ? 'اختر التصنيف الفرعي قبل المتابعة.' : 'Please select a subcategory before continuing.'); return false; }
     return true;
   };
 
   React.useEffect(() => {
+    if (renewal) void loadPricingConfig();
     if (initialAdType) {
       setAdType(initialAdType);
       if (initialAdType === 'free') {
@@ -306,7 +336,7 @@ export const CreateEventPage: React.FC<CreateEventPageProps> = ({ onComplete, on
       }
       loadPricingConfig();
     }
-  }, [initialAdType]);
+  }, [initialAdType, renewal]);
 
 
   // Link violation detection
@@ -527,52 +557,43 @@ export const CreateEventPage: React.FC<CreateEventPageProps> = ({ onComplete, on
   const [paymentMethod, setPaymentMethod] = useState<'instapay' | 'wallet' | 'card'>(savedDraft?.paymentMethod || 'instapay');
 
   useEffect(() => {
-    if (editingEvent) return;
+    if (editingEvent || renewal) return;
     const draft = { adType, contentLangMode, step, titleAr, titleEn, descAr, descEn, category, subcategory, mediaType, mediaUrl, priceAr, priceEn, eventDate, eventStartTime, eventEndDate, eventEndTime, phone, whatsapp, organizerName, locationNameAr, locationNameEn, addressAr, addressEn, governorateAr, governorateEn, areaAr, areaEn, googleMapsUrl, selectedStyles, searchKeywordsText, position, adNumber, showViewsCount, createTab, previewLang, subscriptionDays, agreedToTerms, paymentMethod };
     const hasContent = hasCreateAdDraftContent(draft);
     try { if (hasContent) localStorage.setItem(CREATE_AD_DRAFT_KEY, JSON.stringify(draft)); else localStorage.removeItem(CREATE_AD_DRAFT_KEY); } catch (e) {}
-  }, [editingEvent, adType, contentLangMode, step, titleAr, titleEn, descAr, descEn, category, subcategory, mediaType, mediaUrl, priceAr, priceEn, eventDate, eventStartTime, eventEndDate, eventEndTime, phone, whatsapp, organizerName, locationNameAr, locationNameEn, addressAr, addressEn, governorateAr, governorateEn, areaAr, areaEn, googleMapsUrl, selectedStyles, searchKeywordsText, position, adNumber, showViewsCount, createTab, previewLang, subscriptionDays, agreedToTerms, paymentMethod]);
+  }, [editingEvent, renewal, adType, contentLangMode, step, titleAr, titleEn, descAr, descEn, category, subcategory, mediaType, mediaUrl, priceAr, priceEn, eventDate, eventStartTime, eventEndDate, eventEndTime, phone, whatsapp, organizerName, locationNameAr, locationNameEn, addressAr, addressEn, governorateAr, governorateEn, areaAr, areaEn, googleMapsUrl, selectedStyles, searchKeywordsText, position, adNumber, showViewsCount, createTab, previewLang, subscriptionDays, agreedToTerms, paymentMethod]);
 
-  // Calculate Subscription Pricing
-  const getPriceBreakdown = () => {
-    const defaultPricing = { basePrice: 100, extraDayPrice: 20, videoSurchargePercentage: 20 };
-    let config = pricingConfig?.[adType as keyof typeof pricingConfig];
-    if (!config) {
-      if (adType === 'free') {
-        config = { basePrice: 0, extraDayPrice: 0, videoSurchargePercentage: 0 };
-      } else {
-        config = pricingConfig?.vip || defaultPricing;
-      }
-    }
-    const days = Math.max(7, subscriptionDays || 7);
-    const basePrice = config?.basePrice !== undefined ? Number(config.basePrice) : (adType === 'free' ? 0 : 100);
-    const extraDayRate = config?.extraDayPrice !== undefined ? Number(config.extraDayPrice) : (adType === 'free' ? 0 : 20);
-    const videoSurchargePercentage = config?.videoSurchargePercentage !== undefined ? Number(config.videoSurchargePercentage) : (adType === 'free' ? 0 : 20);
-    const extraDays = days - 7;
-    const extraPrice = extraDays * extraDayRate;
-    const subtotal = basePrice + extraPrice;
-    const videoSurcharge = mediaType === 'video' ? Math.round(subtotal * (videoSurchargePercentage / 100)) : 0;
-    const total = subtotal + videoSurcharge;
-    return {
-      days,
-      basePrice,
-      extraDayRate,
-      videoSurchargePercentage,
-      extraDays,
-      extraPrice,
-      subtotal,
-      videoSurcharge,
-      total
-    };
-  };
-
-  const pricing = getPriceBreakdown();
+  const days = isFreeAd ? minAdDays : Math.min(maxAdDays, Math.max(minAdDays, subscriptionDays || minAdDays));
+  const currentQuote = quoteAd(pricingConfig, adType, days, mediaType);
+  const pricing = currentQuote || quoteAd({}, 'free', minAdDays, 'image')!;
 
   const handleProceedToPayment = (e?: React.FormEvent | React.MouseEvent) => {
     if (e && e.preventDefault) e.preventDefault();
     if (hasUrlViolation || mapsUrlError || !validateClassification()) return;
-    if (!titleAr) setTitleAr(lang === 'ar' ? 'سهرة سالسا وباتشاتا ملكية جديدة' : 'Royal Salsa & Bachata Night');
-    if (!titleEn) setTitleEn('Royal Salsa & Bachata Night');
+    if (renewal) {
+      const requiredAr = contentLangMode !== 'en';
+      const requiredEn = contentLangMode !== 'ar';
+      if (!currentQuote || !contentLangMode || (requiredAr && (!titleAr.trim() || !descAr.trim())) || (requiredEn && (!titleEn.trim() || !descEn.trim()))) {
+        alert(lang === 'ar' ? 'استكمل العنوان والوصف بكل لغة اخترتها وتحقق من السعر.' : 'Complete the title and description in each selected language and check the price.');
+        return;
+      }
+      const now = Date.now();
+      const end = scheduledEventEnd({ eventDate, eventStartTime, eventEndDate, eventEndTime });
+      const start = dateMillis(cairoEventStart(eventDate, eventStartTime || '00:00'));
+      if (!Number.isFinite(end) || end <= now || (eventStartTime && !(start < end))
+        || (scheduledEventEnd(renewal.event) <= now && start <= now)) {
+        alert(lang === 'ar' ? 'أدخل موعد فعالية صالحًا. إذا انتهت الفعالية السابقة، اختر بداية جديدة في المستقبل.' : 'Enter a valid schedule. If the former event ended, choose a new start in the future.');
+        setCreateTab('form');
+        return;
+      }
+      if (!pendingFile && !mediaUrl) {
+        alert(lang === 'ar' ? 'اختر صورة أو فيديو للإعلان.' : 'Choose an image or video for the ad.');
+        return;
+      }
+    } else {
+      if (!titleAr) setTitleAr(lang === 'ar' ? 'سهرة سالسا وباتشاتا ملكية جديدة' : 'Royal Salsa & Bachata Night');
+      if (!titleEn) setTitleEn('Royal Salsa & Bachata Night');
+    }
     setStep('payment');
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
@@ -715,10 +736,10 @@ export const CreateEventPage: React.FC<CreateEventPageProps> = ({ onComplete, on
           await addNewEvent({
           seoIndexable: true,
           createdSource: 'admin',
-          titleAr: adTitleAr || (isSingleLanguageFreeAd ? '' : 'سهرة سالسا وباتشاتا ملكية جديدة'),
-          titleEn: adTitleEn || (isSingleLanguageFreeAd ? '' : 'Royal Salsa & Bachata Night'),
-          descriptionAr: adDescriptionAr || (isSingleLanguageFreeAd ? '' : 'انضموا إلينا في سهرة لاتينية فاخرة بمشاركة نخبة المدربين والمحترفين في الوطن العربي.'),
-          descriptionEn: adDescriptionEn || (isSingleLanguageFreeAd ? '' : 'Join us for an exclusive Latin night with top instructors and professionals from across the region.'),
+          titleAr: adTitleAr || ((renewal || isSingleLanguageFreeAd) ? '' : 'سهرة سالسا وباتشاتا ملكية جديدة'),
+          titleEn: adTitleEn || ((renewal || isSingleLanguageFreeAd) ? '' : 'Royal Salsa & Bachata Night'),
+          descriptionAr: adDescriptionAr || ((renewal || isSingleLanguageFreeAd) ? '' : 'انضموا إلينا في سهرة لاتينية فاخرة بمشاركة نخبة المدربين والمحترفين في الوطن العربي.'),
+          descriptionEn: adDescriptionEn || ((renewal || isSingleLanguageFreeAd) ? '' : 'Join us for an exclusive Latin night with top instructors and professionals from across the region.'),
           category: category as AdCategory,
           subcategory,
           styles: selectedStyles,
@@ -798,11 +819,12 @@ export const CreateEventPage: React.FC<CreateEventPageProps> = ({ onComplete, on
         lang={lang}
         user={user}
         pricing={pricing}
+        renewalTargetId={renewal?.submission.id}
         titleAr={titleAr}
         titleEn={titleEn}
         mediaType={mediaType}
         expirationNotice={formatExpirationNotice()}
-        initialPhone={phone}
+        initialPhone={phone || renewal?.submission.phone}
         category={category}
         subcategory={subcategory}
         styles={selectedStyles}
@@ -811,10 +833,10 @@ export const CreateEventPage: React.FC<CreateEventPageProps> = ({ onComplete, on
         adType={adType as 'vip' | 'standard' | 'free'}
         contentLangMode={contentLangMode}
         eventData={{
-          titleAr: adTitleAr || (isSingleLanguageFreeAd ? '' : 'سهرة سالسا وباتشاتا ملكية جديدة'),
-          titleEn: adTitleEn || (isSingleLanguageFreeAd ? '' : 'Royal Salsa & Bachata Night'),
-          descriptionAr: adDescriptionAr || (isSingleLanguageFreeAd ? '' : 'انضموا إلينا في سهرة لاتينية فاخرة بمشاركة نخبة المدربين والمحترفين في الوطن العربي.'),
-          descriptionEn: adDescriptionEn || (isSingleLanguageFreeAd ? '' : 'Join us for an exclusive Latin night with top instructors and professionals from across the region.'),
+          titleAr: adTitleAr || ((renewal || isSingleLanguageFreeAd) ? '' : 'سهرة سالسا وباتشاتا ملكية جديدة'),
+          titleEn: adTitleEn || ((renewal || isSingleLanguageFreeAd) ? '' : 'Royal Salsa & Bachata Night'),
+          descriptionAr: adDescriptionAr || ((renewal || isSingleLanguageFreeAd) ? '' : 'انضموا إلينا في سهرة لاتينية فاخرة بمشاركة نخبة المدربين والمحترفين في الوطن العربي.'),
+          descriptionEn: adDescriptionEn || ((renewal || isSingleLanguageFreeAd) ? '' : 'Join us for an exclusive Latin night with top instructors and professionals from across the region.'),
           category: category as AdCategory,
           subcategory,
           styles: selectedStyles,
@@ -848,20 +870,22 @@ export const CreateEventPage: React.FC<CreateEventPageProps> = ({ onComplete, on
           isFeatured: false,
           isWeeklyPromo: false,
           showViewsCount,
-          adType
+          adType: adType || undefined
         }}
         onBack={() => {
+          if (renewal) void loadPricingConfig();
           setStep('form');
           window.scrollTo({ top: 0, behavior: 'smooth' });
         }}
         onReviewTerms={() => setShowTermsModal(true)}
-        onSuccessComplete={handleFinalPublish}
+        onSuccessComplete={renewal ? onComplete : handleFinalPublish}
       />
     );
   }
 
   return (
     <div className="w-full max-w-3xl mx-auto pt-2 pb-36 sm:pb-44" dir={lang === 'ar' ? 'rtl' : 'ltr'}>
+      {renewal && <h1 className="text-xl font-bold text-neutral-900 dark:text-white">{lang === 'ar' ? 'تجديد الإعلان' : 'Renew ad'}</h1>}
       {/* Top Welcome Header Card */}
       <motion.div 
         initial={{ opacity: 0, y: -10 }}
@@ -886,9 +910,9 @@ export const CreateEventPage: React.FC<CreateEventPageProps> = ({ onComplete, on
                 <span>✨</span>
               </h2>
               <p className="text-xs sm:text-sm text-amber-100/90 dark:text-neutral-300 mt-1.5 leading-relaxed max-w-xl font-medium">
-                {lang === 'ar'
-                  ? 'أنت الآن في صفحة إضافة إعلان جديد في منصة CityEve. قم بملء البيانات التالية لنشر فعاليتك أو دورتك التدريبية.'
-                  : 'You are now creating a new ad on CityEve. Fill in the fields below to publish your event or workshop.'}
+                {renewal
+                  ? (lang === 'ar' ? 'راجع بيانات الإعلان وعدّلها قبل إرسال التجديد إلى الإدارة.' : 'Review and edit your previous ad before sending the renewal for approval.')
+                  : (lang === 'ar' ? 'أدخل بيانات إعلانك لإرساله إلى الإدارة.' : 'Enter your ad details to submit it for review.')}
               </p>
             </div>
           </div>
@@ -899,7 +923,7 @@ export const CreateEventPage: React.FC<CreateEventPageProps> = ({ onComplete, on
             className="flex items-center gap-2 rounded-xl bg-white/10 hover:bg-white/20 text-white border border-white/20 px-4 py-2.5 text-xs font-bold transition-all self-end sm:self-center shrink-0 shadow-md backdrop-blur-sm"
           >
             <ArrowLeft className={`h-4 w-4 ${lang === 'ar' ? 'rotate-180' : ''}`} />
-            <span>{lang === 'ar' ? 'عودة للرئيسية' : 'Back to Explore'}</span>
+            <span>{renewal ? (lang === 'ar' ? 'رجوع لإعلاناتي' : 'Back to My Ads') : (lang === 'ar' ? 'عودة للرئيسية' : 'Back to Explore')}</span>
           </button>
         </div>
       </motion.div>
@@ -1103,7 +1127,7 @@ export const CreateEventPage: React.FC<CreateEventPageProps> = ({ onComplete, on
                     {adType === 'vip' 
                       ? (lang === 'ar' ? 'إعلان VIP مميز' : 'VIP Featured') 
                       : adType === 'standard' 
-                      ? (lang === 'ar' ? 'إعلان عادي' : 'Standard Ad') 
+                      ? (lang === 'ar' ? (renewal ? 'إعلان مميز' : 'إعلان عادي') : 'Standard Ad')
                       : (lang === 'ar' ? 'إعلان مجاني' : 'Free Ad')}
                   </span>
                 </div>
@@ -1264,7 +1288,7 @@ export const CreateEventPage: React.FC<CreateEventPageProps> = ({ onComplete, on
                 <span className="text-[10px] font-black text-neutral-500 uppercase tracking-wider px-2 font-mono">
                   {lang === 'ar' ? 'لغة المعاينة:' : 'Preview Lang:'}
                 </span>
-                {(!isSingleLanguageFreeAd || contentLangMode === 'ar') && <button
+                {((!isSingleLanguageFreeAd && !renewal) || contentLangMode !== 'en') && <button
                   type="button"
                   onClick={() => {
                     setPreviewLang('ar');
@@ -1278,7 +1302,7 @@ export const CreateEventPage: React.FC<CreateEventPageProps> = ({ onComplete, on
                 >
                   العربية (AR)
                 </button>}
-                {(!isSingleLanguageFreeAd || contentLangMode === 'en') && <button
+                {((!isSingleLanguageFreeAd && !renewal) || contentLangMode !== 'ar') && <button
                   type="button"
                   onClick={() => {
                     setPreviewLang('en');
@@ -1331,6 +1355,7 @@ export const CreateEventPage: React.FC<CreateEventPageProps> = ({ onComplete, on
                 
                 <div className="pt-4">
                   <EventCard
+                    isAdPreview
                     event={{
                       id: 'user-preview-id',
                       titleAr: adTitleAr.trim() || (isSingleLanguageFreeAd ? '' : (lang === 'ar' ? 'سهرة سالسا فخمة في الزمالك' : 'Luxury Salsa Night in Zamalek')),
@@ -2100,8 +2125,8 @@ export const CreateEventPage: React.FC<CreateEventPageProps> = ({ onComplete, on
                 </span>
                 <p className="text-neutral-800 dark:text-neutral-300 leading-relaxed font-medium">
                   {lang === 'ar' 
-                    ? `ينتهي ظهور هذا الإعلان في مساء يوم الحدث الموافق (${formatExpirationNotice()}) أو بانتهاء مدة الاشتراك المحجوزة أيهما أقرب.`
-                    : `This ad will expire on the evening of the event date (${formatExpirationNotice()}) or at the end of your booked subscription duration.`}
+                    ? `ينتهي عرض الإعلان عند حلول أقرب الموعدين: انتهاء الفعالية (${formatExpirationNotice()}) أو بانتهاء مدة الاشتراك المحجوزة أيهما أقرب.`
+                    : `This ad ends when the event finishes (${formatExpirationNotice()}) or the publication period expires, whichever comes first.`}
                 </p>
               </div>
             </div>
@@ -2399,8 +2424,9 @@ export const CreateEventPage: React.FC<CreateEventPageProps> = ({ onComplete, on
                   <button
                     type="button"
                     onClick={() => {
-                      setSubscriptionDays(subscriptionDays + 1);
+                      setSubscriptionDays(Math.min(maxAdDays, subscriptionDays + 1));
                     }}
+                    disabled={subscriptionDays >= maxAdDays}
                     className="h-10 w-10 rounded-xl bg-gradient-to-r from-[#5B0813] via-[#78101F] to-[#5B0813] text-amber-300 hover:brightness-110 dark:bg-amber-500/20 dark:hover:bg-amber-500/30 dark:text-amber-300 dark:border dark:border-amber-500/30 flex items-center justify-center transition-colors disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
                   >
                     <Plus className="h-4 w-4" />

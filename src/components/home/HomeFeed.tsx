@@ -1,3 +1,4 @@
+import { adDisplayTier } from '../../../shared/adPricing.js';
 import { requestedEventId } from '../../utils/seoUrl';
 import React, { useState, useEffect, useMemo } from 'react';
 import { useApp } from '../../context/AppContext';
@@ -325,6 +326,8 @@ export const HomeFeed: React.FC<HomeFeedProps> = ({ onOpenMap, onOpenShare, onOp
       if (normalizedSearchQuery && b.searchScore !== a.searchScore) {
         return b.searchScore - a.searchScore;
       }
+      const tier = adDisplayTier(a.ev) - adDisplayTier(b.ev);
+      if (tier) return tier;
       const posA = a.ev.position != null && a.ev.position > 0 ? a.ev.position : 999999;
       const posB = b.ev.position != null && b.ev.position > 0 ? b.ev.position : 999999;
       if (posA !== posB) return posA - posB;

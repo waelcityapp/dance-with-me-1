@@ -160,13 +160,15 @@ function RequestCard({ item, props }: { item: ReviewItem; props: Props }) {
   const id = change?.id || submission?.id || '';
   const status = itemStatus(item);
   const busy = activeDecision === (change ? `change-${id}` : id);
-  const receipt = submission?.receiptImage || submission?.receiptUrl;
+  const isRenewal = Boolean(change && change.requestType !== 'edit');
+  const selected = isRenewal ? proposed : submission || proposed;
+  const receipt = selected?.receiptImage || selected?.receiptUrl;
   const submissionKind = submission && getAdSubmissionReviewKind(submission);
   const isSubmission = item.kind === 'submission';
-  const amount = submission?.pricing?.total ?? submission?.amount;
+  const amount = selected?.pricing?.total ?? selected?.amount;
   const day = new Date(itemDate(item) || '');
-  const title = localizedTitle(submission, lang) || localizedTitle(proposed, lang) || labels.untitled;
-  const canApprove = Boolean(submission);
+  const title = localizedTitle(selected, lang) || localizedTitle(submission, lang) || labels.untitled;
+  const canApprove = Boolean(submission && (!isRenewal || change?.renewalDetails));
   const decide = (decision: Decision) => {
     if (change) onReviewChange(change, decision);
     else if (submission) onReviewSubmission(submission, decision);
@@ -178,7 +180,7 @@ function RequestCard({ item, props }: { item: ReviewItem; props: Props }) {
         <div className="min-w-0">
           <h3 className="break-words text-base font-bold text-slate-900 dark:text-white" dir="auto">{title}</h3>
           <p className="mt-1 break-all text-xs text-slate-500 dark:text-neutral-400">
-            {[submission?.invoiceNumber || id, !Number.isNaN(day.getTime()) ? day.toLocaleString(lang === 'ar' ? 'ar-EG' : 'en-GB', { timeZone: 'Africa/Cairo' }) : ''].filter(Boolean).join(' · ')}
+            {[selected?.invoiceNumber || id, !Number.isNaN(day.getTime()) ? day.toLocaleString(lang === 'ar' ? 'ar-EG' : 'en-GB', { timeZone: 'Africa/Cairo' }) : ''].filter(Boolean).join(' · ')}
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
@@ -195,9 +197,12 @@ function RequestCard({ item, props }: { item: ReviewItem; props: Props }) {
       </header>
       <dl className="grid grid-cols-2 gap-3 border-t border-slate-100 pt-4 sm:grid-cols-3 lg:grid-cols-4 dark:border-neutral-800">
         <Field label={labels.advertiser}>{submission?.advertiserName || change?.advertiserId}</Field>
-        <ClassificationFields ad={submission || proposed} lang={lang} />
+        <ClassificationFields ad={selected} lang={lang} />
         {typeof amount === 'number' && <Field label={labels.amount}>{new Intl.NumberFormat(lang === 'ar' ? 'ar-EG' : 'en-EG', { style: 'currency', currency: 'EGP' }).format(amount)}</Field>}
-        {submission?.pricing?.days ? <Field label={labels.days}>{submission.pricing.days}</Field> : null}
+        {selected?.pricing?.days ? <Field label={labels.days}>{selected.pricing.days}</Field> : null}
+        {isRenewal && change?.renewalDetails && <Field label={lang === 'ar' ? 'الموعد المقترح' : 'Proposed schedule'}>
+          {[proposed?.eventData?.eventDate?.slice(0, 10), proposed?.eventData?.eventStartTime, proposed?.eventData?.eventEndDate, proposed?.eventData?.eventEndTime].filter(Boolean).join(' · ')}
+        </Field>}
       </dl>
       <details onToggle={e => setOpen(e.currentTarget.open)} className="group rounded-xl bg-slate-50 dark:bg-neutral-950">
         <summary className="flex min-h-10 cursor-pointer list-none items-center justify-between gap-2 rounded-xl px-3 py-2 text-sm font-semibold text-slate-700 focus-visible:outline-2 focus-visible:outline-amber-600 dark:text-neutral-200 [&::-webkit-details-marker]:hidden">
@@ -219,6 +224,9 @@ function RequestCard({ item, props }: { item: ReviewItem; props: Props }) {
             : <AdPreview ad={submission} lang={lang} />}
         </div>}
       </details>
+      {isRenewal && status === 'pending' && !change?.renewalDetails && <p className="text-sm text-amber-700 dark:text-amber-300">
+        {lang === 'ar' ? 'طلب قديم. يلزم استكمال النموذج قبل الاعتماد.' : 'Legacy request. The renewal form must be completed before approval.'}
+      </p>}
       {(isSubmission || receipt || status === 'pending') && <footer className="flex flex-wrap items-end gap-2">
         {receipt && <button type="button" className={outlineStyle} onClick={() => onOpenReceipt(receipt)}>
           <ImageIcon className="size-4" aria-hidden="true" />{labels.receipt}
@@ -239,7 +247,7 @@ function RequestCard({ item, props }: { item: ReviewItem; props: Props }) {
             </button>}
           </div>
           {busy && <span role="status" className="basis-full text-xs text-slate-500 dark:text-neutral-400">{lang === 'ar' ? 'جاري حفظ القرار…' : 'Saving decision…'}</span>}
-          {!canApprove && <p className="basis-full text-xs text-slate-500 dark:text-neutral-400">{labels.parentMissing}</p>}
+          {!submission && <p className="basis-full text-xs text-slate-500 dark:text-neutral-400">{labels.parentMissing}</p>}
         </>}
 
       </footer>}

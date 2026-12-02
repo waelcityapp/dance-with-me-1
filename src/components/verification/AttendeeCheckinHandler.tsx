@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { useApp } from '../../context/AppContext';
-import { updateDoc, doc } from 'firebase/firestore';
-import { db } from '../../lib/firebase';
+import { checkInBooking } from '../../lib/firebase';
+import { bookingOccurrenceId, isCurrentEventBooking } from '../../../shared/bookingOccurrence.js';
 import { Loader2, CheckCircle, XCircle, Calendar, MapPin, ArrowRight } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { DanceEvent } from '../../types';
@@ -9,6 +9,7 @@ import { DanceEvent } from '../../types';
 export const AttendeeCheckinHandler: React.FC = () => {
   const { user, bookings, events, lang, openGuestAlert } = useApp();
   const [isProcessing, setIsProcessing] = useState(false);
+  const [qrOccurrence, setQrOccurrence] = useState('');
   const [pendingEventId, setPendingEventId] = useState<string | null>(null);
   
   const [result, setResult] = useState<'success' | 'error' | 'already_checked_in' | null>(null);
@@ -21,6 +22,7 @@ export const AttendeeCheckinHandler: React.FC = () => {
     
     if (eventId) {
       setPendingEventId(eventId);
+      setQrOccurrence(urlParams.get('occurrence') || '');
       // Keep the URL so if they refresh, they see it, but we can clear it once processed.
     }
   }, []);
@@ -28,7 +30,7 @@ export const AttendeeCheckinHandler: React.FC = () => {
   useEffect(() => {
     if (pendingEventId && !isProcessing && !result) {
       if (!user) {
-        openGuestAlert('view_tickets');
+        openGuestAlert('scan_qr');
         return;
       }
       
@@ -38,7 +40,12 @@ export const AttendeeCheckinHandler: React.FC = () => {
           const ev = events.find(e => e.id === pendingEventId);
           if (ev) setCheckedEvent(ev);
 
-          const myBooking = bookings.find(b => b.eventId === pendingEventId && b.userId === user.id);
+          const myBooking = ev && bookings.find(b => isCurrentEventBooking(b, ev) && b.userId === user.id);
+          if (ev && bookingOccurrenceId(ev) !== qrOccurrence) {
+            setResult('error');
+            setErrorMessage(lang === 'ar' ? 'رمز الحضور يخص موعدًا سابقًا.' : 'This check-in code is for a previous occurrence.');
+            return;
+          }
           
           if (!myBooking) {
             setResult('error');
@@ -49,13 +56,8 @@ export const AttendeeCheckinHandler: React.FC = () => {
           } else if (myBooking.attended) {
             setResult('already_checked_in');
           } else {
-            // Update Firestore
-            const bookingDocRef = doc(db, 'bookings', myBooking.id);
-            await updateDoc(bookingDocRef, {
-              attended: true,
-              attendedAt: new Date().toISOString()
-            });
-            setResult('success');
+            const checkIn = await checkInBooking(myBooking.id, pendingEventId, qrOccurrence);
+            setResult(checkIn.alreadyCheckedIn ? 'already_checked_in' : 'success');
           }
         } catch (error) {
           console.error("Check-in error:", error);
@@ -77,7 +79,7 @@ export const AttendeeCheckinHandler: React.FC = () => {
          }, 2000);
       }
     }
-  }, [pendingEventId, user, bookings, events, isProcessing, lang, openGuestAlert, result]);
+  }, [pendingEventId, qrOccurrence, user, bookings, events, isProcessing, lang, openGuestAlert, result]);
 
   const closeHandler = () => {
     setResult(null);

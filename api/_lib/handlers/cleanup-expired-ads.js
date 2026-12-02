@@ -50,21 +50,30 @@ async function findSubmission(db, snapshot) {
 
 async function getRelatedRecords(db, eventId, submissionId) {
   const collection = (name, field, value) => db.collection(name).where(field, '==', value).get();
-  const [bookings, changes, rateLimits, notifications, targetedNotifications, eventRules] = await Promise.all([
+  const legacyBookingId = submissionId && submissionId !== eventId
+    && !(await db.collection('events').doc(submissionId).get()).exists ? submissionId : null;
+  const users = db.collection('users');
+  const [bookings, historicalBookings, ticketScopes, changes, rateLimits, notifications, targetedNotifications, eventRules, likes, patronLinks] = await Promise.all([
     collection('bookings', 'eventId', eventId),
+    legacyBookingId ? collection('bookings', 'eventId', legacyBookingId) : null,
+    collection('booking_ticket_scopes', 'eventId', eventId),
     submissionId ? collection('ad_change_requests', 'targetId', submissionId) : null,
     submissionId ? collection('ad_change_rate_limits', 'targetId', submissionId) : null,
     collection('notifications', 'relatedEventId', eventId),
     collection('notifications', 'targetEventId', eventId),
     collection('marketer_rules', 'targetId', eventId),
+    users.where('likedEventIds', 'array-contains', eventId).select('likedEventIds').get(),
+    users.where('bookedEventIds', 'array-contains', eventId).select('bookedEventIds').get(),
   ]);
   const scopedRules = eventRules.docs.filter(doc => doc.get('scope') === 'event');
-  const related = [...bookings.docs, ...(changes?.docs || []), ...(rateLimits?.docs || []),
+  const linkedBookings = [...bookings.docs, ...(historicalBookings?.docs || [])];
+  const related = [...linkedBookings, ...ticketScopes.docs, ...(changes?.docs || []), ...(rateLimits?.docs || []),
     ...notifications.docs, ...targetedNotifications.docs, ...scopedRules];
   return {
-    bookings: bookings.docs,
+    bookings: linkedBookings,
     changes: changes?.docs || [],
     records: [...new Map(related.map(doc => [doc.ref.path, doc])).values()],
+    linkedProfiles: [...new Map([...likes.docs, ...patronLinks.docs].map(doc => [doc.ref.path, doc.ref])).values()],
   };
 }
 
@@ -77,6 +86,9 @@ function candidatesForMedia(event, submission, related) {
     }
     if (Array.isArray(record.retiredMediaUrls)) {
       for (const url of record.retiredMediaUrls) files.push({ url, owner, trusted, scope: 'ad' });
+    }
+    if (Array.isArray(record.retiredReceiptUrls)) {
+      for (const url of record.retiredReceiptUrls) files.push({ url, owner, trusted: false, scope: 'ad-receipt' });
     }
   };
   add(event, event.creatorId, true);
@@ -124,7 +136,7 @@ async function planPurge(db, eventSnapshot, submission, now, getReferences, conf
   const related = await getRelatedRecords(db, eventSnapshot.id, submission?.id);
   for (const booking of related.bookings) {
     const data = booking.data();
-    const eventAt = Math.max(dateMillis(data.eventDate) || 0, dateMillis(event.eventDate) || 0);
+    const eventAt = dateMillis(data.eventDate) || dateMillis(event.eventDate) || 0;
     if (!eventAt || eventAt + dayMs > now) throw new Error('BOOKING_RETENTION_NOT_MET');
     if (data.commissionStatus === 'pending' && data.commissionLedgerId) throw new Error('BOOKING_COMMISSION_PENDING');
   }
@@ -194,6 +206,12 @@ async function processEvent(db, snapshot, options) {
     for (const asset of related.media) await removeMedia(asset, config);
     await db.recursiveDelete(db.collection('ad_reports').doc(snapshot.id));
     for (const doc of related.records) await doc.ref.delete();
+    const removeLink = admin.firestore.FieldValue.arrayRemove(snapshot.id);
+    for (const profile of related.linkedProfiles) {
+      await profile.update({ likedEventIds: removeLink, bookedEventIds: removeLink }).catch(error => {
+        if (error.code !== 5 && error.code !== 'not-found') throw error;
+      });
+    }
     await db.runTransaction(async tx => {
       const fresh = await tx.get(snapshot.ref);
       if (fresh.get('lifecycleToken') !== token || getAdLifecycle(verifiedAdExpiry(fresh.data()), now).phase !== 'purge') {
@@ -264,9 +282,15 @@ export async function inventoryAds(db, cursor, now, config = cloudinarySettings(
       const ad = doc.data();
       if (!['approved', 'archived'].includes(ad.status) && !ad.renewalRequest && !ad.eventData?.id) continue;
       const event = await db.runTransaction(tx => eventForAdSubmission(tx, db, doc), { readOnly: true });
-      if (!event) items.push({ submissionId: doc.id, reference: ad.eventRef, titleAr: ad.titleAr, titleEn: ad.titleEn,
-        publicationId: ad.eventData?.id, phase: 'unpublished', issue: 'MISSING_OR_AMBIGUOUS_PUBLICATION',
-        resolution: 'CONFIRM_PUBLICATION_LINK_OR_REVIEW_ORPHAN_AND_DEPENDENCIES' });
+      if (!event) {
+        const claimedId = ad.eventData?.id;
+        const claimed = validEventId(claimedId) ? await db.collection('events').doc(claimedId).get() : null;
+        const issue = claimed ? claimed.exists ? 'PUBLICATION_LINK_CONFLICT' : 'RECORDED_PUBLICATION_MISSING'
+          : ad.eventRef != null ? 'REFERENCE_WITHOUT_VERIFIED_PUBLICATION' : 'NO_PUBLICATION_IDENTIFIER';
+        items.push({ submissionId: doc.id, reference: ad.eventRef, titleAr: ad.titleAr, titleEn: ad.titleEn,
+          publicationId: claimedId, phase: 'unpublished', issue,
+          resolution: claimed?.exists ? 'VERIFY_EVENT_ID_AND_OWNERSHIP' : 'REVIEW_ORPHAN_AND_VERIFY_PAYMENTS_MEDIA_AND_HISTORICAL_LINKS' });
+      }
     }
     return { items, nextCursor: page.size === batchLimit ? `submissions:${page.docs.at(-1).id}` : null, readOnly: true };
   }
@@ -275,47 +299,49 @@ export async function inventoryAds(db, cursor, now, config = cloudinarySettings(
   let index;
   const getReferences = () => index ??= loadAssetReferences(db, config.cloudName);
   for (const doc of events.docs) {
-    const data = doc.data();
-    if (data.isEmpty || verifiedAdExpiry(data) > now) continue;
-    const entry = { id: doc.id, reference: data.eventRef, titleAr: data.titleAr, titleEn: data.titleEn,
-      adType: data.adType, lifecycleIssue: data.lifecycleIssue };
-    try {
-      const sub = await findSubmission(db, doc);
-      const expiry = verifiedAdExpiry(data, doc.id, sub?.data(), sub?.id);
-      const state = getAdLifecycle(expiry, now);
-      if (state.phase === 'active') continue;
-      Object.assign(entry, {
-        phase: state.phase, expiry: Number.isFinite(expiry) ? iso(expiry) : undefined,
-        deadline: state.deadline ? iso(state.deadline) : undefined,
-        publicationEnd: Number.isFinite(adExpiryDetails(data).publicationEnd) ? iso(adExpiryDetails(data).publicationEnd) : undefined,
-        eventEnd: Number.isFinite(adExpiryDetails(data).eventEnd) ? iso(adExpiryDetails(data).eventEnd) : undefined,
-        submissionId: sub?.id, invoiceNumber: sub?.get('invoiceNumber'),
-      });
-      if (state.phase === 'unknown') entry.issue = adExpiryDetails(data).issue ?? 'AD_SUBMISSION_OWNERSHIP_UNVERIFIED';
-      if (!isPublishedAd(data)) {
-        entry.phase = 'unpublished';
-        items.push(entry);
-        continue;
-      }
-      if (state.phase === 'purge' || data.renewalRequestId) {
-        const pending = await db.runTransaction(tx => pendingAdRenewal(tx, db, doc, sub, expiry), { readOnly: true });
-        if (pending) entry.phase = 'reviewPending';
-        else if (state.phase === 'purge') {
-          const related = await planPurge(db, doc, sub, now, getReferences, config);
-          Object.assign(entry, { eligible: true, bookings: related.bookings.length, changeRequests: related.changes.length, media: related.media.length });
-        }
-      }
-    } catch (error) {
-      entry.issue = error.code ?? error.message;
-    }
-    if (entry.issue) entry.resolution = ['EXPIRY_MISSING', 'INVALID_PUBLICATION_EXPIRY', 'INVALID_EVENT_END', 'EVENT_END_MISSING', 'EVENT_END_PRECEDES_START'].includes(entry.issue)
-      ? 'VERIFY_ORIGINAL_PUBLICATION_AND_EVENT_DATES' : 'VERIFY_PUBLICATION_LINK_AND_DEPENDENCIES';
-    items.push(entry);
+    if (doc.get('isEmpty') || verifiedAdExpiry(doc.data()) > now) continue;
+    items.push(await inspectPublication(db, doc, now, config, getReferences));
   }
   return { items, nextCursor: events.size === batchLimit ? events.docs.at(-1).id : 'submissions:', readOnly: true };
 }
 
-export async function auditAdReference(db, reference) {
+async function inspectPublication(db, doc, now, config, getReferences) {
+  const data = doc.data();
+  const dates = adExpiryDetails(data);
+  const state = getAdLifecycle(dates.expiresAt, now);
+  const entry = { id: doc.id, reference: data.eventRef, titleAr: data.titleAr, titleEn: data.titleEn,
+    adType: data.adType, lifecycleIssue: data.lifecycleIssue,
+    phase: isPublishedAd(data) ? state.phase : 'unpublished',
+    expiry: Number.isFinite(dates.expiresAt) ? iso(dates.expiresAt) : undefined,
+    deadline: state.deadline ? iso(state.deadline) : undefined,
+    publicationEnd: Number.isFinite(dates.publicationEnd) ? iso(dates.publicationEnd) : undefined,
+    eventEnd: Number.isFinite(dates.eventEnd) ? iso(dates.eventEnd) : undefined,
+  };
+  if (entry.phase === 'unpublished' || entry.phase === 'active') return entry;
+  try {
+    const sub = await findSubmission(db, doc);
+    Object.assign(entry, { submissionId: sub?.id, invoiceNumber: sub?.get('invoiceNumber') });
+    if (state.phase === 'unknown') entry.issue = dates.issue ?? 'AD_SUBMISSION_OWNERSHIP_UNVERIFIED';
+    if (state.phase === 'purge' || data.renewalRequestId) {
+      const pending = await db.runTransaction(tx => pendingAdRenewal(tx, db, doc, sub, dates.expiresAt), { readOnly: true });
+      if (pending) {
+        entry.phase = 'reviewPending';
+        entry.resolution = pending.data.renewalDetails === true ? 'COMPLETE_ADMIN_REVIEW' : 'LEGACY_RENEWAL_NEEDS_DETAILS_OR_DECISION';
+      } else if (state.phase === 'purge') {
+        const related = await planPurge(db, doc, sub, now, getReferences, config);
+        Object.assign(entry, { eligible: true, bookings: related.bookings.length, changeRequests: related.changes.length,
+          profileLinks: related.linkedProfiles.length, media: related.media.length });
+      }
+    }
+  } catch (error) {
+    entry.issue = error.code ?? error.message;
+  }
+  if (entry.issue) entry.resolution = entry.issue === dates.issue ? 'VERIFY_ORIGINAL_PUBLICATION_AND_EVENT_DATES'
+    : 'VERIFY_PUBLICATION_LINK_AND_DEPENDENCIES';
+  return entry;
+}
+
+export async function auditAdReference(db, reference, now = Date.now(), config = cloudinarySettings()) {
   const values = [reference, String(reference)];
   const events = db.collection('events');
   const submissions = db.collection('ad_submissions');
@@ -338,9 +364,12 @@ export async function auditAdReference(db, reference) {
     ]);
     return { eventId, bookings: bookings.data().count, adReport: report.exists, marketingRules: eventRules.data().count };
   }));
+  let index;
+  const getReferences = () => index ??= loadAssetReferences(db, config.cloudName);
+  const eligibility = await Promise.all(published.docs.map(doc => inspectPublication(db, doc, now, config, getReferences)));
   const referenceRules = await db.collection('marketer_rules').where('targetReference', 'in', values).count().get();
   return { readOnly: true, reference, events: published.docs.map(entry), submissions: requestDetails, dependencies,
-    marketingRulesByReference: referenceRules.data().count };
+    eligibility, marketingRulesByReference: referenceRules.data().count };
 }
 
 export function createAdCleanupHandler({
@@ -371,7 +400,7 @@ export function createAdCleanupHandler({
       }
       const { action, cursor, reference } = req.body || {};
       if (action === 'audit-reference' && Number.isSafeInteger(reference) && reference > 0) {
-        return res.status(200).json(await auditAdReference(db, reference));
+        return res.status(200).json(await auditAdReference(db, reference, clock(), getMediaConfig()));
       }
       if (action !== 'inventory' || (cursor && !validEventId(cursor))) return res.status(400).json({ error: 'INVALID_ACTION' });
       return res.status(200).json(await inventoryAds(db, cursor, clock(), getMediaConfig()));

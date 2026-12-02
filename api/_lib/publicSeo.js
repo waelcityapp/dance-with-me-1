@@ -1,4 +1,5 @@
 import { cairoEventStart } from '../../shared/eventStartTime.js';
+import { eventSupportsLanguage } from '../../shared/adLanguage.js';
 import { getPublishedAdState, isPublishedAd, recordedEventDate, scheduledEventEnd, verifiedAdExpiry } from '../../shared/eventExpiry.js';
 import { initializeApp, getApps } from 'firebase/app';
 import { getFirestore, collection, getDocs, doc, getDoc, query, where } from 'firebase/firestore';
@@ -55,7 +56,7 @@ export async function listCurrentPublicEvents() {
   return events.filter(event => getPublishedAdState(event, now) === 'active');
 }
 
-export const hasEnglish = event => Boolean(text(event.titleEn) && text(event.descriptionEn));
+export const hasEnglish = event => eventSupportsLanguage(event, 'en') && Boolean(text(event.titleEn) && text(event.descriptionEn));
 const decodeValue = v => {
   if (!v || typeof v !== 'object') return v;
   for (const k of ['stringValue','timestampValue','booleanValue','doubleValue']) if (k in v) return v[k];

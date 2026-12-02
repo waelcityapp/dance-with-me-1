@@ -25,11 +25,12 @@ import {
   FileCheck
 } from 'lucide-react';
 import { saveAdSubmissionToFirestore, saveNotificationToFirestore } from '../../lib/firebase';
-import { AdSubmission } from '../../types';
+import { submitAdChangeRequest } from '../../lib/adChangeRequests';
+import type { AdSubmission, DanceEvent, DanceStyle, UserProfile } from '../../types';
 
 export interface EventPaymentCheckoutProps {
   lang: 'ar' | 'en';
-  user: any;
+  user: UserProfile | null;
   pricing: {
     basePrice: number;
     days: number;
@@ -46,12 +47,13 @@ export interface EventPaymentCheckoutProps {
   initialPhone?: string;
   category?: 'party' | 'course' | 'trip' | 'exhibition' | 'services' | 'jobs';
   subcategory?: string;
-  styles?: any[];
+  styles?: DanceStyle[];
   mediaUrl?: string;
   pendingFile?: File | null;
-  eventData?: any;
+  eventData?: Partial<DanceEvent>;
   adType?: 'vip' | 'standard' | 'free';
   contentLangMode?: 'both' | 'ar' | 'en' | null;
+  renewalTargetId?: string;
   onBack: () => void;
   onReviewTerms?: () => void;
   onSuccessComplete: () => void;
@@ -74,6 +76,7 @@ export const EventPaymentCheckout: React.FC<EventPaymentCheckoutProps> = ({
   eventData,
   adType = 'standard',
   contentLangMode = 'both',
+  renewalTargetId,
   onBack,
   onReviewTerms,
   onSuccessComplete
@@ -86,6 +89,9 @@ export const EventPaymentCheckout: React.FC<EventPaymentCheckoutProps> = ({
   const [showSuccessModal, setShowSuccessModal] = useState<boolean>(false);
   const [showSubmissionConfirmation, setShowSubmissionConfirmation] = useState<boolean>(false);
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
+  const [submitError, setSubmitError] = useState('');
+  const [uploadedMedia, setUploadedMedia] = useState('');
+  const [uploadedReceipt, setUploadedReceipt] = useState<{ image: string; url: string } | null>(null);
   const [uploadProgress, setUploadProgress] = useState<number>(0);
 
   const performMediaUpload = async (file: File): Promise<string> => {
@@ -197,13 +203,15 @@ export const EventPaymentCheckout: React.FC<EventPaymentCheckoutProps> = ({
   };
 
   const handleSubmitReview = async () => {
-    if (!isFormValid) return;
+    if (!isFormValid || isSubmitting) return;
     setIsSubmitting(true);
+    setSubmitError('');
     
     let finalMediaUrl = mediaUrl;
     if (pendingFile) {
       try {
-        finalMediaUrl = await performMediaUpload(pendingFile);
+        finalMediaUrl = uploadedMedia || await performMediaUpload(pendingFile);
+        setUploadedMedia(finalMediaUrl);
       } catch (err: any) {
         alert(lang === 'ar' ? `❌ فشل رفع الوسائط: ${err.message}` : `❌ Media upload failed: ${err.message}`);
         setIsSubmitting(false);
@@ -231,8 +239,10 @@ export const EventPaymentCheckout: React.FC<EventPaymentCheckoutProps> = ({
     if (receiptImage?.startsWith('data:image/')) {
       try {
         const blob = await (await fetch(receiptImage)).blob();
-        receiptForAd = await uploadLifecycleMedia(new File([blob], 'ad-receipt', { type: blob.type }), 'ad-receipt');
+        receiptForAd = uploadedReceipt?.image === receiptImage ? uploadedReceipt.url
+          : await uploadLifecycleMedia(new File([blob], 'ad-receipt', { type: blob.type }), 'ad-receipt');
         if (!receiptForAd) throw new Error('RECEIPT_UPLOAD_FAILED');
+        setUploadedReceipt({ image: receiptImage, url: receiptForAd });
       } catch (error) {
         console.error('Ad receipt upload failed:', error);
         alert(lang === 'ar' ? 'تعذر حفظ إيصال الإعلان. حاول مرة أخرى.' : 'Could not save the ad receipt. Please try again.');
@@ -248,11 +258,11 @@ export const EventPaymentCheckout: React.FC<EventPaymentCheckoutProps> = ({
       advertiserId: user?.id,
       advertiserName: advName,
       phone,
-      titleAr: titleAr || 'سهرة سالسا وباتشاتا ملكية',
-      titleEn: titleEn || 'Royal Salsa & Bachata Night',
-      category: category as any,
+      titleAr: renewalTargetId ? eventData?.titleAr || '' : titleAr || 'سهرة سالسا وباتشاتا ملكية',
+      titleEn: renewalTargetId ? eventData?.titleEn || '' : titleEn || 'Royal Salsa & Bachata Night',
+      category: category || 'party',
       subcategory,
-      styles: styles as any,
+      styles,
       mediaType,
       mediaUrl: finalMediaUrl,
       pricing: {
@@ -269,7 +279,7 @@ export const EventPaymentCheckout: React.FC<EventPaymentCheckoutProps> = ({
         acceptedAt: new Date().toISOString()
       },
       adType: adType as ('vip' | 'standard' | 'free'),
-      contentLangMode: (contentLangMode as any) || 'both',
+      contentLangMode: contentLangMode || 'both',
       eventData: {
         ...eventData,
         adType: adType,
@@ -278,12 +288,30 @@ export const EventPaymentCheckout: React.FC<EventPaymentCheckoutProps> = ({
         createdByAdmin: user?.isAdmin || false,
         creatorId: user?.id,
         creatorName: user?.name,
-        termsAcceptance: {
-          version: '2026-09-16',
-          acceptedAt: new Date().toISOString()
-        }
       }
     };
+
+    if (renewalTargetId) {
+      try {
+        await submitAdChangeRequest(renewalTargetId, 'renew', { ...submissionData });
+        setShowSuccessModal(true);
+      } catch (error) {
+        const code = error instanceof Error ? error.message : '';
+        const messages: Record<string, [string, string]> = {
+          RENEWAL_WINDOW_CLOSED: ['انتهت مهلة التجديد. لم يُرسل الطلب.', 'The renewal window has ended. The request was not sent.'],
+          RENEWAL_PRICE_CHANGED: ['تغيّر السعر. ارجع للنموذج للتحقق من السعر، ولو حوّلت بالفعل راجع الإدارة قبل أي تحويل إضافي.', 'The price changed. Return to the form to check the new price. If you already paid, check with the admin before sending any additional payment.'],
+          INVALID_RENEWAL_SCHEDULE: ['راجع موعد الفعالية واختر بداية جديدة صالحة لو انتهت الفعالية السابقة.', 'Check the event schedule. If the former event ended, choose a new start.'],
+          INVALID_RENEWAL_RECEIPT: ['ارفع صورة إيصال جديدة لهذا الطلب.', 'Upload a new payment receipt for this request.'],
+          INVALID_RENEWAL_MEDIA: ['راجع نوع الوسائط وارفع ملفًا من النموذج عند الحاجة.', 'Check the media type and upload a file from the form if needed.'],
+          FREE_RENEWAL_LIMIT: ['تم طلب إعلان مجاني خلال آخر 7 أيام.', 'A free ad was requested in the past 7 days.'],
+          EXCLUSIVE_AD_ADMIN_ONLY: ['تجديد الإعلان الحصري من خلال الإدارة فقط.', 'Only the site admin can renew an exclusive ad.'],
+        };
+        setSubmitError((messages[code] || ['تعذّر إرسال طلب التجديد. راجع البيانات وحاول مرة أخرى.', 'Could not send the renewal request. Check the details and try again.'])[lang === 'ar' ? 0 : 1]);
+      } finally {
+        setIsSubmitting(false);
+      }
+      return;
+    }
 
     // 1. Save immediately to LocalStorage for 0ms instant display in Admin Panel
     try {
@@ -327,6 +355,7 @@ export const EventPaymentCheckout: React.FC<EventPaymentCheckoutProps> = ({
 
   return (
     <div className="w-full max-w-3xl mx-auto pt-2 pb-36 sm:pb-44" dir={lang === 'ar' ? 'rtl' : 'ltr'}>
+      {submitError && <p role="alert" className="mb-4 rounded-xl border border-red-400 bg-red-50 p-3 text-sm text-red-900 dark:bg-red-950 dark:text-red-200">{submitError}</p>}
       {/* Final submission confirmation */}
       <AnimatePresence>
         {showSubmissionConfirmation && (
@@ -400,9 +429,9 @@ export const EventPaymentCheckout: React.FC<EventPaymentCheckoutProps> = ({
               </div>
 
               <p className="text-xs sm:text-sm text-neutral-600 dark:text-neutral-300 leading-relaxed mb-6">
-                {lang === 'ar'
-                  ? 'تم إرفاق إيصال الدفع ومراجعة الفاتورة. يتم مراجعة الإعلان من قبل فريق الإدارة وتفعيله خلال 1 إلى 24 ساعة كحد أقصى.'
-                  : 'Your payment receipt has been attached. The ad is now under review and will go live within 1 to 24 hours.'}
+                {renewalTargetId
+                  ? (lang === 'ar' ? 'تم إرسال طلب التجديد. يبدأ العرض مجددًا بعد موافقة الإدارة.' : 'Your renewal has been submitted. Publication resumes after admin approval.')
+                  : (lang === 'ar' ? 'أُرسل الإعلان إلى الإدارة للمراجعة.' : 'Your ad was sent for review.')}
               </p>
 
               <div className="flex items-center justify-center gap-2 text-xs font-mono text-neutral-600 dark:text-neutral-400 mb-6 bg-neutral-100 dark:bg-neutral-900/80 py-2.5 px-4 rounded-xl border border-neutral-200 dark:border-white/5">
@@ -701,7 +730,7 @@ export const EventPaymentCheckout: React.FC<EventPaymentCheckoutProps> = ({
                   </label>
                 </div>
 
-                <div className="space-y-1.5">
+                {!renewalTargetId && <div className="space-y-1.5">
                   <label className="text-[11px] font-black text-neutral-600 dark:text-neutral-400">
                     {lang === 'ar' ? 'أو أدخل رابط الإيصال مباشرة (URL):' : 'Or enter receipt URL directly:'}
                   </label>
@@ -713,7 +742,7 @@ export const EventPaymentCheckout: React.FC<EventPaymentCheckoutProps> = ({
                     className="w-full bg-white dark:bg-neutral-900/50 border border-neutral-300 dark:border-neutral-800 rounded-xl px-4 py-3 text-sm text-neutral-900 dark:text-white placeholder-neutral-400 dark:placeholder-neutral-600 focus:outline-none focus:border-amber-500/50 focus:ring-1 focus:ring-amber-500/50 transition-all font-mono"
                     dir="ltr"
                   />
-                </div>
+                </div>}
               </div>
             ) : (
               <div className="rounded-2xl border border-amber-500/40 bg-white dark:bg-neutral-950 p-4 space-y-3 shadow-md">

@@ -67,7 +67,7 @@ export async function destroyLifecycleAsset(asset, config = cloudinarySettings()
   if (result?.result !== 'ok' && result?.result !== 'not found') throw new Error('MEDIA_DELETE_UNCONFIRMED');
 }
 
-const mediaKeys = ['mediaUrl', 'thumbnailUrl', 'previousMediaUrl', 'retiredMediaUrls', 'receiptUrl', 'receiptImage'];
+const mediaKeys = ['mediaUrl', 'thumbnailUrl', 'previousMediaUrl', 'retiredMediaUrls', 'receiptUrl', 'receiptImage', 'retiredReceiptUrls'];
 const references = {
   events: mediaKeys,
   ad_submissions: [...mediaKeys, 'eventData'],

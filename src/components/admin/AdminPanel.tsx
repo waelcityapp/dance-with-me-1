@@ -1,3 +1,4 @@
+import { isCurrentEventBooking } from '../../../shared/bookingOccurrence.js';
 import { adStateLabel } from '../../utils/adStateLabel';
 import { adLifecycleVersion, adRenewalDeadline, findLinkedPublishedAd, getAdSubmissionState, getPublishedAdState, verifiedAdExpiry } from '../../../shared/eventExpiry.js';
 import { prepareLifecycleUpload } from '../../utils/cloudinary';
@@ -152,7 +153,7 @@ export const AdminPanel: React.FC = () => {
   const [dbSubTab, setDbSubTab] = useState<'events' | 'submissions' | 'notifications' | 'schema'>('events');
   const [auditReference, setAuditReference] = useState('');
   const [selectedJsonDoc, setSelectedJsonDoc] = useState<{ id: string; title: string; data: any } | null>(null);
-  const [qrEventDoc, setQrEventDoc] = useState<{ id: string; title: string } | null>(null);
+  const [qrEventDoc, setQrEventDoc] = useState<{ id: string; title: string; bookingOccurrenceId?: string } | null>(null);
   const [viewingAttendeesEvent, setViewingAttendeesEvent] = useState<DanceEvent | null>(null);
   
   const [submissionPositions, setSubmissionPositions] = useState<Record<string, number | ''>>({});
@@ -211,10 +212,10 @@ export const AdminPanel: React.FC = () => {
         : (decision === 'approve' ? 'Change approved without changing the ad or event numbers.' : 'Change request rejected.'));
     } catch (error) {
       console.error('Failed to review ad change request:', error);
-      const ended = error instanceof Error && error.message === 'EVENT_ALREADY_ENDED';
+      const ended = error instanceof Error && error.message === 'INVALID_RENEWAL_SCHEDULE';
       alert(lang === 'ar'
-        ? (ended ? 'انتهت الفعالية. لا يمكن أن يمدد التجديد عرضها بعد موعدها. يمكنك رفض الطلب.' : 'تعذر تنفيذ القرار. حاول مرة أخرى.')
-        : (ended ? 'This event ended. Renewal cannot extend it beyond its recorded end. You can reject the request.' : 'Unable to complete this decision. Please try again.'));
+        ? (ended ? 'الموعد المقترح غير صالح أو انتهى وقت الفعالية. يمكنك رفض الطلب.' : 'تعذر تنفيذ القرار. حاول مرة أخرى.')
+        : (ended ? 'The proposed schedule is invalid or has ended. You can reject the request.' : 'Unable to complete this decision. Please try again.'));
     } finally {
       setActionLoading(null);
     }
@@ -1601,7 +1602,7 @@ export const AdminPanel: React.FC = () => {
 
               {/* Stats Bar */}
               {(() => {
-                const eventBookings = bookings?.filter(b => b.eventId === viewingAttendeesEvent.id) || [];
+                const eventBookings = bookings?.filter(b => isCurrentEventBooking(b, viewingAttendeesEvent)) || [];
                 const totalBookedCount = eventBookings.reduce((sum, b) => sum + (b.numberOfIndividuals || 1), 0);
                 const actualAttendedCount = eventBookings
                   .filter(b => b.status === 'approved' && b.attended === true)
@@ -1667,7 +1668,7 @@ export const AdminPanel: React.FC = () => {
               {/* Table / List */}
               <div className="flex-1 overflow-auto bg-neutral-950 rounded-2xl p-4 border border-white/5">
                 {(() => {
-                  const eventBookings = bookings?.filter(b => b.eventId === viewingAttendeesEvent.id) || [];
+                  const eventBookings = bookings?.filter(b => isCurrentEventBooking(b, viewingAttendeesEvent)) || [];
                   if (eventBookings.length === 0) {
                     return (
                       <div className="text-center py-10 text-neutral-500 text-xs font-bold">
@@ -2555,7 +2556,7 @@ export const AdminPanel: React.FC = () => {
               {selectedBookedAdId ? (
                 // --- ATTENDEE LIST FOR SELECTED EVENT ---
                 (() => {
-                  const eventBookings = bookings.filter(b => b.eventId === selectedBookedAdId && b.status !== 'rejected');
+                  const eventBookings = bookings.filter(b => isCurrentEventBooking(b, events.find(event => event.id === selectedBookedAdId)) && b.status !== 'rejected');
                   const currentEvent = events.find(e => e.id === selectedBookedAdId);
                   const eventTitle = currentEvent 
                     ? (lang === 'ar' ? currentEvent.titleAr : currentEvent.titleEn)
@@ -3639,7 +3640,7 @@ export const AdminPanel: React.FC = () => {
                         )}
                         {!ev.isEmpty && (
                           (() => {
-                            const eventBookings = bookings?.filter(b => b.eventId === ev.id) || [];
+                            const eventBookings = bookings?.filter(b => isCurrentEventBooking(b, ev)) || [];
                             const totalBookedCount = eventBookings.reduce((sum, b) => sum + (b.numberOfIndividuals || 1), 0);
                             const actualAttendedCount = eventBookings
                               .filter(b => b.status === 'approved' && b.attended === true)
@@ -3665,7 +3666,7 @@ export const AdminPanel: React.FC = () => {
                     </div>
                     <div className="flex items-center gap-2 self-end sm:self-center shrink-0">
                       <button
-                        onClick={() => setQrEventDoc({ id: ev.id, title: lang === 'ar' ? ev.titleAr : ev.titleEn })}
+                        onClick={() => setQrEventDoc({ id: ev.id, bookingOccurrenceId: ev.bookingOccurrenceId, title: lang === 'ar' ? ev.titleAr : ev.titleEn })}
                         className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-amber-400 font-bold text-xs transition-all cursor-pointer border border-amber-500/30"
                       >
                         <QrCode className="h-3.5 w-3.5" />
@@ -7647,7 +7648,7 @@ export const AdminPanel: React.FC = () => {
 
                     <div className="flex items-center gap-2 mt-auto pt-2 border-t border-white/5">
                       <button
-                        onClick={() => setQrEventDoc({ id: ev.id, title: lang === 'ar' ? ev.titleAr : ev.titleEn })}
+                        onClick={() => setQrEventDoc({ id: ev.id, bookingOccurrenceId: ev.bookingOccurrenceId, title: lang === 'ar' ? ev.titleAr : ev.titleEn })}
                         className="flex items-center justify-center gap-1.5 px-3 py-2.5 sm:py-3 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-amber-400 font-bold text-xs sm:text-sm transition-all cursor-pointer border border-amber-500/30 shadow-sm"
                         title={lang === 'ar' ? 'QR الدخول' : 'Check-in QR'}
                       >
@@ -7710,7 +7711,8 @@ export const AdminPanel: React.FC = () => {
             <div className="bg-white p-4 rounded-2xl border-4 border-amber-500 shadow-2xl mx-auto w-64 h-64 sm:w-72 sm:h-72 flex items-center justify-center">
               <img 
                 src={`https://api.qrserver.com/v1/create-qr-code/?size=400x400&color=245-158-11&data=${encodeURIComponent(
-                  'https://cityeve.online' + '/?eventCheckin=' + qrEventDoc.id
+                  'https://cityeve.online/?' + new URLSearchParams({ eventCheckin: qrEventDoc.id,
+                    ...(qrEventDoc.bookingOccurrenceId ? { occurrence: qrEventDoc.bookingOccurrenceId } : {}) }).toString()
                 )}`}
                 className="w-full h-full object-contain"
                 alt="Event Check-in QR"

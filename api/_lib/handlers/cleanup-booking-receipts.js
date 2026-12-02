@@ -40,7 +40,10 @@ export async function deleteBookingReceipt(db, snapshot, now, getReferences, con
     if (fresh.get('receiptImage') !== booking.receiptImage || fresh.get('receiptUrl') !== booking.receiptUrl) {
       throw new Error('BOOKING_RECEIPT_CHANGED');
     }
-    if (fresh.get('deletedFromBookingsAt')) tx.delete(snapshot.ref);
+    if (fresh.get('deletedFromBookingsAt')) {
+      if (fresh.get('bookingOccurrenceId')) tx.delete(db.collection('booking_ticket_scopes').doc(snapshot.id));
+      tx.delete(snapshot.ref);
+    }
     else tx.update(snapshot.ref, { receiptImage: '', receiptUrl: '', receiptDeletedAt: new Date(now).toISOString() });
   });
   return true;

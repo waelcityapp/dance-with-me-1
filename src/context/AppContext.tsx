@@ -1,3 +1,5 @@
+import { adDisplayTier } from '../../shared/adPricing.js';
+import { eventSupportsLanguage } from '../../shared/adLanguage.js';
 import { reserveAdReference } from '../lib/adChangeRequests';
 import { adLifecycleVersion, adRenewalDeadline, getPublishedAdState, verifiedAdExpiry } from '../../shared/eventExpiry.js';
 import { recordAdReportAction } from '../lib/adReporting';
@@ -120,6 +122,7 @@ interface AppContextType {
   userAdSubmissions: AdSubmission[];
   submitBooking: (bookingData: {
     eventId: string;
+    bookingOccurrenceId?: string;
     eventTitleAr: string;
     eventTitleEn: string;
     bookingMode?: 'priced' | 'name_only';
@@ -806,17 +809,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   }, [events, adVisibilityNow]);
 
   const activeEvents = useMemo(() => {
-    const filtered = events.filter(event => getPublishedAdState(event, adVisibilityNow) === 'active');
+    const filtered = events.filter(event => getPublishedAdState(event, adVisibilityNow) === 'active' && eventSupportsLanguage(event, lang));
     const result = [...filtered].sort((a, b) => {
       const posA = a.position !== undefined && a.position !== null && a.position > 0 ? a.position : 999999;
       const posB = b.position !== undefined && b.position !== null && b.position > 0 ? b.position : 999999;
       
-      const aIsVip = posA < 20;
-      const bIsVip = posB < 20;
-
-      if (aIsVip && !bIsVip) return -1;
-      if (!aIsVip && bIsVip) return 1;
-      
+      const tier = adDisplayTier(a) - adDisplayTier(b);
+      if (tier) return tier;
       if (posA !== posB) {
         return posA - posB;
       }
@@ -825,7 +824,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     });
 
     return result;
-  }, [events, adVisibilityNow]);
+  }, [events, adVisibilityNow, lang]);
 
   const cleanUpDuplicateAds = countImagelessAds;
 
@@ -1056,6 +1055,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const submitBooking = async (bookingData: {
     eventId: string;
+    bookingOccurrenceId?: string;
     eventTitleAr: string;
     eventTitleEn: string;
     bookingMode?: 'priced' | 'name_only';
@@ -1079,6 +1079,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const newBooking: EventBooking = {
       id,
       eventId: bookingData.eventId,
+      bookingOccurrenceId: bookingData.bookingOccurrenceId,
       bookingMode: bookingData.bookingMode || 'priced',
       eventTitleAr: bookingData.eventTitleAr,
       eventTitleEn: bookingData.eventTitleEn,

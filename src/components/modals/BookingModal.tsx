@@ -245,6 +245,7 @@ export const BookingModal: React.FC = () => {
       const receiptForBooking = nameOnlyBooking ? '' : await uploadReceiptForBooking(receiptImage!);
       const result = await submitBooking({
         eventId: selectedBookingEvent.id,
+        bookingOccurrenceId: selectedBookingEvent.bookingOccurrenceId,
         eventTitleAr: selectedBookingEvent.titleAr,
         eventTitleEn: selectedBookingEvent.titleEn,
         bookingMode: nameOnlyBooking ? 'name_only' : 'priced',

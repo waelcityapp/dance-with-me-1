@@ -41,7 +41,8 @@ function store(initial = {}, updateTimes = {}) {
         .map(snapshot)
         .filter(doc => filters.every(([field, op, expected]) =>
           op === '<=' ? doc.get(field) != null && doc.get(field) <= expected
-            : op === 'in' ? expected.includes(doc.get(field)) : doc.get(field) === expected))
+            : op === 'in' ? expected.includes(doc.get(field))
+              : op === 'array-contains' ? doc.get(field)?.includes(expected) : doc.get(field) === expected))
         .sort((a, b) => key(a) < key(b) ? -1 : Number(key(a) > key(b)))
         .filter(doc => cursor === undefined || key(doc) > cursor)
         .slice(0, max);
@@ -92,7 +93,7 @@ function store(initial = {}, updateTimes = {}) {
 
 function eventRecords(event = {}, submission = {}) {
   return {
-    'events/example': { archiveSubmissionId: 'request', eventRef: 1005, creatorId: 'owner', ...event },
+    'events/example': { archiveSubmissionId: 'request', eventRef: 1005, creatorId: 'owner', mediaType: 'image', mediaUrl: 'https://example.test/poster.jpg', ...event },
     'ad_submissions/request': { advertiserId: 'owner', status: 'approved', eventRef: 1005, eventData: { id: 'example' }, ...submission },
   };
 }
@@ -354,10 +355,26 @@ test('booking hidden by its owner remains traceable until receipt retention is m
   assert.equal(db.records.has('bookings/hidden'), false);
 });
 
-function renewalApi(db, clock) {
-  const handler = createAdChangeRequestsHandler({ getDb: () => db, verifyUser: async req => ({ uid: req.actor }), clock });
+function renewalInput(event, options = {}) {
+  const { adType = 'free', mode = 'en', days = 7, total = 0, receiptImage = '', eventData = {} } = options;
   return {
-    request: (actor = 'owner') => invoke(handler, { actor, method: 'POST', body: { targetId: 'request', requestType: 'renew' } }),
+    adType, contentLangMode: mode, phone: '01012345678', invoiceNumber: 'LOCAL-RENEWAL',
+    pricing: { days, total }, receiptImage,
+    eventData: {
+      category: 'party', subcategory: 'latin-party', eventDate: event.eventDate?.slice(0, 10) || '2027-02-02',
+      eventStartTime: event.eventStartTime || '', eventEndDate: event.eventEndDate || '',
+      mediaType: event.mediaType, mediaUrl: event.mediaUrl,
+      titleAr: 'سهرة القاهرة', descriptionAr: 'تفاصيل الموعد', titleEn: 'Cairo event', descriptionEn: 'New event details',
+      ...eventData,
+    },
+  };
+}
+
+function renewalApi(db, clock) {
+  const handler = createAdChangeRequestsHandler({ getDb: () => db, verifyUser: async req => ({ uid: req.actor }), clock, getMediaConfig: () => config });
+  return {
+    request: (actor = 'owner', proposedData = renewalInput(db.records.get('events/example') || {})) =>
+      invoke(handler, { actor, method: 'POST', body: { targetId: 'request', requestType: 'renew', proposedData } }),
     review: (requestId, decision, actor = 'admin') => invoke(handler,
       { actor, method: 'POST', body: { action: 'review', requestId, decision } }),
   };
@@ -395,8 +412,9 @@ test('approval after the cutoff starts the approved term and preserves event and
   const event = db.records.get('events/example');
   assert.deepEqual([event.eventRef, event.viewsCount, event.likesCount, event.isPaused, event.renewalRequestId], [1005, 174, 5, true, null]);
   assert.equal(event.eventDate, iso(now + 40 * dayMs));
-  assert.equal(event.adExpiresAt, iso(clock + 6 * dayMs));
-  assert.equal(event.lifecycleDueAt, iso(clock + 21 * dayMs));
+  assert.equal(event.adExpiresAt, iso(clock + 7 * dayMs));
+  assert.equal(event.bookingOccurrenceId, undefined);
+  assert.equal(event.lifecycleDueAt, iso(clock + 22 * dayMs));
   assert.equal(db.records.get('ad_reports/example').views, 174);
   assert.equal(db.records.get('bookings/existing').status, 'approved');
   assert.equal((await api.review(id, 'approve')).code, 409);
@@ -437,20 +455,31 @@ test('one lifecycle uses the earlier of publication and scheduled ending and dis
   assert.equal(adExpiryDetails({ category: 'services', adExpiresAt: event.adExpiresAt }).expiresAt, Date.parse(event.adExpiresAt));
 });
 
-test('a pending renewal is eligible by the corrected original deadline and cannot reactivate an ended event', async () => {
+test('an ended event can only renew with a different valid future schedule, and approval preserves its identity', async () => {
   const ended = '2026-11-25T12:00:00Z';
   const db = store({
-    ...eventRecords({ adExpiresAt: iso(now + 20 * dayMs), eventDate: ended, eventEndDate: ended }),
-    'users/admin': { isAdmin: true },
+    ...eventRecords({ adExpiresAt: iso(now + 20 * dayMs), eventDate: ended, eventEndDate: ended, viewsCount: 51 }),
+    'users/admin': { isAdmin: true }, 'bookings/former': { eventId: 'example', status: 'approved' },
   });
   const api = renewalApi(db, () => now);
-  const response = await api.request();
+  const event = db.records.get('events/example');
+  const invalid = renewalInput(event, { eventData: { eventEndDate: '2026-11-25' } });
+  assert.equal((await api.request('owner', invalid)).result.error, 'INVALID_RENEWAL_SCHEDULE');
+  const replacement = renewalInput(event, { eventData: {
+    eventDate: '2026-12-05', eventStartTime: '20:00', eventEndDate: '2026-12-06', eventEndTime: '01:00',
+  } });
+  const response = await api.request('owner', replacement);
   assert.equal(response.code, 200);
   assert.equal(db.records.get('events/example').adExpiresAt, iso(now + 20 * dayMs));
   assert.equal(db.records.get('ad_change_requests/' + response.result.id).renewalDeadline, '2026-12-10T12:00:00.000Z');
-  assert.equal((await api.review(response.result.id, 'approve')).result.error, 'EVENT_ALREADY_ENDED');
-  assert.equal((await api.review(response.result.id, 'reject')).code, 200);
-  assert.equal(db.records.get('events/example').lifecycleDueAt, '2026-12-10T12:00:00.000Z');
+  assert.equal((await api.review(response.result.id, 'approve')).code, 200);
+  const renewed = db.records.get('events/example');
+  assert.equal(renewed.eventDate, '2026-12-05T00:00:00.000Z');
+  assert.equal(renewed.eventEndTime, '01:00');
+  assert.equal(renewed.bookingOccurrenceId, response.result.id);
+  assert.equal(renewed.eventRef, 1005);
+  assert.equal(renewed.viewsCount, 51);
+  assert.equal(db.records.get('bookings/former').bookingOccurrenceId, undefined);
 });
 
 test('the same reference does not cross-link separate publications; orphaned requests are audited read-only', async () => {
@@ -479,4 +508,64 @@ test('unique reference allocation is idempotent, seeds numeric strings, and neve
   assert.deepEqual(values, [3882, 3883, 3882]);
   assert.equal(await reserveEventReference(db, 'existing'), 3881);
   assert.equal(db.records.get('events/existing').eventRef, '3881');
+});
+
+
+test('checkout proposal enforces price and receipt, applies plan, saves only specified languages and guards exclusive ads', async () => {
+  const db = store({
+    'app_config/pricing': { standard: { basePrice: 500, extraDayPrice: 20, videoSurchargePercentage: 10 } },
+    ...eventRecords({ adExpiresAt: iso(now), adType: 'free' }, { receiptImage: cloud(makeOwnedPublicId('ad-receipt', 'owner', config.secret) + '.jpg') }),
+    'users/admin': { isAdmin: true },
+  });
+  const api = renewalApi(db, () => now);
+  const event = db.records.get('events/example');
+  const video = cloud(makeOwnedPublicId('ad', 'owner', config.secret) + '.mp4', 'video');
+  const receipt = cloud(makeOwnedPublicId('ad-receipt', 'owner', config.secret) + '.jpg');
+  const options = { adType: 'standard', mode: 'ar', days: 9, receiptImage: receipt,
+    eventData: { mediaUrl: video, mediaType: 'video', priceAr: '200', priceEn: '200' } };
+  assert.equal((await api.request('owner', renewalInput(event, { ...options, total: 590 }))).result.error, 'RENEWAL_PRICE_CHANGED');
+  assert.equal((await api.request('owner', renewalInput(event, { ...options, total: 594, receiptImage: '' }))).result.error, 'INVALID_RENEWAL_RECEIPT');
+  assert.equal((await api.request('owner', renewalInput(event, { ...options, total: 594, adType: 'free' }))).result.error, 'INVALID_RENEWAL_MEDIA');
+  assert.equal(db.records.get('events/example').renewalRequestId, undefined);
+  const accepted = await api.request('owner', renewalInput(event, { ...options, total: 594 }));
+  assert.equal(accepted.code, 200);
+  const record = db.records.get('ad_change_requests/' + accepted.result.id).proposedData;
+  assert.equal(record.pricing.total, 594);
+  assert.equal(record.eventData.titleEn, '');
+  assert.equal(record.eventData.descriptionEn, '');
+  assert.equal(record.receiptImage, receipt);
+  assert.equal(db.records.get('events/example').adType, 'free');
+  assert.equal((await api.review(accepted.result.id, 'approve')).code, 200);
+  const published = db.records.get('events/example');
+  assert.equal(published.adType, 'standard');
+  assert.equal(published.contentLangMode, 'ar');
+  assert.equal(published.titleAr, 'سهرة القاهرة');
+  assert.equal(published.titleEn, '');
+  assert.equal(published.mediaType, 'video');
+  assert.equal(published.showBookingButton, true);
+  assert.equal(published.adDurationDays, 9);
+  assert.equal(db.records.get('ad_submissions/request').retiredReceiptUrls.length, 1);
+
+  const exclusive = store(eventRecords({ adExpiresAt: iso(now), position: 1 }));
+  assert.equal((await renewalApi(exclusive, () => now).request()).result.error, 'EXCLUSIVE_AD_ADMIN_ONLY');
+});
+
+test('a bilingual free renewal stays free, removes paid features and cannot exceed one request per week', async () => {
+  const db = store({
+    ...eventRecords({ adExpiresAt: iso(now), isFeatured: true, adType: 'vip', price: '700', ticketPrice: 700 }),
+    'users/admin': { isAdmin: true },
+    'app_config/pricing': { free: { basePrice: 999 } },
+  });
+  const api = renewalApi(db, () => now);
+  const proposal = renewalInput(db.records.get('events/example'), { mode: 'both', eventData: { priceAr: '700', styles: ['Salsa'] } });
+  const response = await api.request('owner', proposal);
+  assert.equal(response.code, 200);
+  assert.equal(db.records.get('ad_change_requests/' + response.result.id).proposedData.pricing.total, 0);
+  assert.equal((await api.review(response.result.id, 'approve')).code, 200);
+  const event = db.records.get('events/example');
+  assert.deepEqual([event.adType, event.contentLangMode, event.isFeatured, event.showBookingButton, event.ticketPrice], ['free', 'both', false, false, '']);
+  assert.deepEqual(event.styles, []);
+  assert.equal(event.priceAr, '');
+  db.records.set('events/example', { ...event, adExpiresAt: iso(now) });
+  assert.equal((await api.request('owner', proposal)).result.error, 'FREE_RENEWAL_LIMIT');
 });

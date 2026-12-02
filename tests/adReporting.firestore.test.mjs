@@ -10,6 +10,7 @@ import { createAdCleanupHandler } from '../api/_lib/handlers/cleanup-expired-ads
 import { createAdChangeRequestsHandler } from '../api/_lib/handlers/ad-change-requests.js';
 import bookings from '../api/_lib/handlers/bookings.js';
 import { dayMs } from '../shared/eventExpiry.js';
+import { makeOwnedPublicId } from '../api/_lib/lifecycleMedia.js';
 import previewHandler, { createAdReportHandler } from '../api/_lib/handlers/ad-report.js';
 import { createMarketingRedirectHandler } from '../api/_lib/handlers/marketing-redirect.js';
 import eventPage from '../api/_lib/handlers/og-event.js';
@@ -473,6 +474,7 @@ test('authorized lifecycle cron deletes a verified event and all its reports, wi
   const campaignId = 'a9'.repeat(16);
   const action = { eventId: archivedId, action: 'phone', source: 'unknown' };
   const cloudinary = { cloudName: 'isolated-cloud', secret: 'isolated-media-key' };
+  const retiredReceipt = makeOwnedPublicId('ad-receipt', 'receipt-owner', cloudinary.secret);
   await event.set({
     isArchived: true, archiveExpiresAt: '2026-10-01', archiveSubmissionId: submission.id,
     mediaUrl: 'https://res.cloudinary.com/isolated-cloud/image/upload/v123/poster.jpg', lifecycleDueAt: '2026-10-16T00:00:00.000Z',
@@ -480,11 +482,16 @@ test('authorized lifecycle cron deletes a verified event and all its reports, wi
   await active.set({ adExpiresAt: '2099-01-01', createdSource: 'admin' });
   await db.doc('events/expiry-fixture').set({ adSubmissionId: expiring.id, adExpiresAt: '2026-11-25', lifecycleDueAt: '2026-11-25T00:00:00.000Z' });
   await expiring.set({ status: 'approved', eventData: { id: 'expiry-fixture' } });
-  await submission.set({ status: 'archived', eventData: { id: archivedId }, mediaUrl: 'forged-media' });
+  await submission.set({ status: 'archived', eventData: { id: archivedId }, mediaUrl: 'forged-media', advertiserId: 'receipt-owner',
+    retiredReceiptUrls: [`https://res.cloudinary.com/isolated-cloud/image/upload/v123/${retiredReceipt}.jpg`] });
   await forged.set({ status: 'archived', eventData: { id: 'unrelated-event' }, archivedAt: '2026-10-01' });
   await report.set({ campaigns: { [campaignId]: { ...sample, createdAt: 1 } } });
   await report.collection('days').doc('2026-11-28').set({ google_visit: 1 });
   await report.collection('days').doc(day).set({ google_visit: 2 });
+  const profile = db.doc('users/purge-test-ad-link');
+  await profile.set({ likedEventIds: [archivedId, activeId], bookedEventIds: [archivedId] });
+  const ticketScope = db.doc('booking_ticket_scopes/purge-test-old-ticket');
+  await ticketScope.set({ eventId: archivedId, bookingOccurrenceId: 'past-schedule' });
 
   const media = [];
   let mediaAvailable = false;
@@ -518,7 +525,10 @@ test('authorized lifecycle cron deletes a verified event and all its reports, wi
     if (previousSecret === undefined) delete process.env.CRON_SECRET;
     else process.env.CRON_SECRET = previousSecret;
   }
-  assert.deepEqual(media, ['poster', 'poster']);
+  assert.deepEqual(media, ['poster', 'poster', retiredReceipt]);
+  assert.deepEqual((await profile.get()).get('likedEventIds'), [activeId]);
+  assert.deepEqual((await profile.get()).get('bookedEventIds'), []);
+  assert.equal((await ticketScope.get()).exists, false);
   assert.equal((await event.get()).exists, false);
   assert.equal((await submission.get()).exists, false);
   assert.equal((await active.get()).exists, true);
@@ -539,7 +549,8 @@ test('concurrent renewals serialize in Firestore and cannot bypass the original 
   const expiry = Date.parse('2026-11-14T00:00:00Z');
   let clock = expiry + dayMs;
   await published.set({ adExpiresAt: new Date(expiry).toISOString(), creatorId: 'test-advertiser',
-    adSubmissionId: submission.id, adDurationDays: 7, viewsCount: 35, eventRef: 6112 });
+    adSubmissionId: submission.id, adDurationDays: 7, viewsCount: 35, eventRef: 6112,
+    mediaType: 'image', mediaUrl: 'https://example.test/local-legacy-ad.jpg' });
   await submission.set({ advertiserId: 'test-advertiser', status: 'approved', eventData: { id: published.id } });
   const handler = createAdChangeRequestsHandler({ getDb: () => db, verifyUser: async req => ({ uid: req.actor }), clock: () => clock });
   const post = async (actor, body) => {
@@ -549,7 +560,11 @@ test('concurrent renewals serialize in Firestore and cannot bypass the original 
     });
     return { code, result };
   };
-  const body = { targetId: submission.id, requestType: 'renew' };
+  const body = { targetId: submission.id, requestType: 'renew', proposedData: {
+    adType: 'free', contentLangMode: 'en', phone: '01012345678', pricing: { days: 7, total: 0 },
+    eventData: { category: 'party', subcategory: 'latin-party', eventDate: '2027-02-02', titleEn: 'Future event',
+      descriptionEn: 'Details for future event', mediaType: 'image', mediaUrl: 'https://example.test/local-legacy-ad.jpg' },
+  } };
   const [first, second] = await Promise.all([post('test-advertiser', body), post('test-advertiser', body)]);
   assert.equal(first.code, 200);
   assert.equal(second.code, 200);
@@ -611,4 +626,35 @@ test('booking uses the earlier cutoff and leaves an active event bookable', asyn
     assert.equal((await db.doc(`bookings/${id}`).get()).exists, suffix === 'active');
     assert.equal(suffix === 'active' ? status >= 200 && status < 300 : status === 409, true);
   }
+});
+
+
+test('a new occurrence rejects previous tickets and forged occurrence fields while its own ticket can check in', async () => {
+  const eventId = 'renewed-occurrence-test';
+  const occurrence = 'novel-schedule';
+  const owner = (await admin.auth(app).getUserByEmail('visitor@example.test')).uid;
+  await db.doc(`events/${eventId}`).set({ bookingOccurrenceId: occurrence, eventDate: '2099-01-01', eventRef: 4451, mediaUrl: 'https://example.test/poster.jpg' });
+  await db.doc('bookings/previous-ticket').set({ eventId, userId: owner, status: 'approved' });
+  const call = async body => {
+    let code;
+    const result = await bookings({ method: 'POST', headers: { authorization: `Bearer ${visitorToken}` }, body }, {
+      status(value) { code = value; return this; }, json(value) { return value; },
+    });
+    return { code, result };
+  };
+  const checkin = { action: 'check-in', bookingId: 'previous-ticket', eventId, bookingOccurrenceId: occurrence };
+  assert.equal((await call(checkin)).result.error, 'TICKET_OTHER_OCCURRENCE');
+  await db.doc('bookings/previous-ticket').update({ bookingOccurrenceId: occurrence });
+  assert.equal((await call(checkin)).result.error, 'TICKET_OTHER_OCCURRENCE');
+  const booking = { id: 'actual-renewed-ticket', eventId, numberOfIndividuals: 1, userName: 'Visitor', bookingMode: 'name_only' };
+  assert.equal((await call({ booking })).code, 409);
+  assert.equal((await call({ booking: { ...booking, bookingOccurrenceId: occurrence } })).code, 200);
+  assert.equal((await db.doc(`booking_ticket_scopes/${booking.id}`).get()).get('bookingOccurrenceId'), occurrence);
+  const client = ruleTest.authenticatedContext(owner).firestore();
+  await assertFails(setDoc(doc(client, 'booking_ticket_scopes', 'previous-ticket'), { eventId, bookingOccurrenceId: occurrence }));
+  await db.doc(`bookings/${booking.id}`).update({ status: 'approved' });
+  assert.equal((await call({ ...checkin, bookingId: booking.id, bookingOccurrenceId: '' })).result.error, 'TICKET_OTHER_OCCURRENCE');
+  assert.equal((await call({ ...checkin, bookingId: booking.id })).result.alreadyCheckedIn, false);
+  assert.equal((await call({ ...checkin, bookingId: booking.id })).result.alreadyCheckedIn, true);
+  assert.equal((await db.doc('bookings/previous-ticket').get()).get('attended'), undefined);
 });

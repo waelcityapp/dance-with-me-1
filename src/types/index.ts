@@ -111,6 +111,8 @@ export interface DanceEvent {
   adDurationDays?: number;
   adPurgeStarted?: boolean;
   renewalRequestId?: string | null;
+  renewalFormSubmitted?: boolean;
+  bookingOccurrenceId?: string;
   lifecycleVersion?: number;
   lifecycleDueAt?: string | null;
   lifecycleLeaseUntil?: string | null;
@@ -235,6 +237,8 @@ export interface AdSubmission {
   contentLangMode?: AdContentLanguage;
   receiptImage?: string;
   receiptUrl?: string;
+  retiredReceiptUrls?: string[];
+  termsAcceptance?: { version: string; acceptedAt: string };
   createdSource?: 'guest_submission' | 'user_submission' | 'admin';
   status: 'pending' | 'approved' | 'rejected' | 'archived';
   userRead?: boolean;
@@ -253,6 +257,11 @@ export interface AdSubmission {
   staffSettings?: SecurityStaffSettings;
 }
 
+export interface AdRenewalDraft {
+  submission: AdSubmission;
+  event: DanceEvent;
+}
+
 export interface AdChangeRequest {
   id: string;
   advertiserId: string;
@@ -260,6 +269,7 @@ export interface AdChangeRequest {
   requestType: 'edit' | 'renew' | 'republish' | 'reactivate';
   status: 'pending' | 'approved' | 'rejected';
   proposedData: Partial<AdSubmission>;
+  renewalDetails?: boolean;
   submittedAt: string;
   reviewedAt?: string;
   reviewedBy?: string;
@@ -286,6 +296,7 @@ export interface EventBooking {
   deletedFromBookingsAt?: string;
   id: string;
   eventId: string;
+  bookingOccurrenceId?: string;
   bookingMode?: 'priced' | 'name_only';
   eventTitleAr: string;
   eventTitleEn: string;
