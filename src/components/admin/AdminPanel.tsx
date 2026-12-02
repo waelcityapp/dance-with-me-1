@@ -89,7 +89,7 @@ import {
 
 import { compressImage, uploadToCloudinary, deleteFromCloudinary } from '../../utils/cloudinary';
 import { sendBroadcastPushNotification, getPushSubscribersCount, playNotificationChime } from '../../lib/pushNotifications';
-import { loadAdChangeRequests, reviewAdChangeRequest, loadAdLifecycleInventory, reserveAdReference, auditAdReference } from '../../lib/adChangeRequests';
+import { loadAdChangeRequests, reviewAdChangeRequest, loadAdLifecycleInventory, reserveAdReference, auditAdReference, scanAdLifecyclePage } from '../../lib/adChangeRequests';
 import { getAdSubmissionReviewKind, reviewAdSubmission } from '../../lib/reviewAdSubmission';
 
 type AdLanguageResolution = ReturnType<typeof resolveSubmissionLanguage>;
@@ -153,6 +153,7 @@ export const AdminPanel: React.FC = () => {
   const [adminSection, setAdminSection] = useState<'submissions' | 'database' | 'support' | 'users' | 'security' | 'branding' | 'pricing' | 'analytics' | 'create_ad_admin' | 'bookings' | 'send_notifications' | null>(null);
   const [dbSubTab, setDbSubTab] = useState<'events' | 'submissions' | 'notifications' | 'schema'>('events');
   const [auditReference, setAuditReference] = useState('');
+  const [fullAdScan, setFullAdScan] = useState<number | null>(null);
   const [selectedJsonDoc, setSelectedJsonDoc] = useState<{ id: string; title: string; data: any } | null>(null);
   const [qrEventDoc, setQrEventDoc] = useState<{ id: string; title: string; bookingOccurrenceId?: string } | null>(null);
   const [viewingAttendeesEvent, setViewingAttendeesEvent] = useState<DanceEvent | null>(null);
@@ -1493,6 +1494,47 @@ export const AdminPanel: React.FC = () => {
       setSelectedJsonDoc({ id: 'ad-reference-audit', title: lang === 'ar' ? `جرد الرقم المرجعي ${reference}` : `Reference audit ${reference}`, data });
     } catch {
       alert(lang === 'ar' ? 'تعذر فحص الرقم المرجعي.' : 'Could not audit the ad reference.');
+    }
+  };
+
+  const openFullAdScan = async () => {
+    if (fullAdScan !== null) return;
+    setFullAdScan(0);
+    const items: Record<string, unknown>[] = [];
+    const counts: Record<string, number> = {};
+    const seen = new Set<string>();
+    let cursor: string | undefined;
+    let complete = false;
+    let error: string | null = null;
+    try {
+      do {
+        if (cursor !== undefined) {
+          if (seen.has(cursor)) throw new Error('REPEATED_SCAN_CURSOR');
+          seen.add(cursor);
+        }
+        const page = await scanAdLifecyclePage(cursor);
+        if (page.readOnly !== true) throw new Error('INVALID_SCAN_RESPONSE');
+        counts[page.collection] = (counts[page.collection] || 0) + page.scanned;
+        items.push(...page.items);
+        setFullAdScan(items.length);
+        cursor = page.nextCursor ?? undefined;
+      } while (cursor !== undefined);
+      complete = true;
+    } catch (cause) {
+      error = cause instanceof Error ? cause.message : 'SCAN_FAILED';
+    } finally {
+      const issueCounts: Record<string, number> = {};
+      for (const item of items) {
+        for (const issue of Array.isArray(item.issues) ? item.issues : []) {
+          const code = String(issue);
+          issueCounts[code] = (issueCounts[code] || 0) + 1;
+        }
+      }
+      const failed = items.filter(item => Boolean(item.inspectionError)).length;
+      setSelectedJsonDoc({ id: 'ad-full-scan', title: lang === 'ar' ? 'الفحص الشامل للإعلانات — قراءة فقط' : 'Full ad scan — read only',
+        data: { readOnly: true, complete: complete && failed === 0, scanned: items.length, counts, issueCounts, failed, error,
+          scannedAt: new Date().toISOString(), items } });
+      setFullAdScan(null);
     }
   };
 
@@ -3839,6 +3881,11 @@ export const AdminPanel: React.FC = () => {
               {lang === 'ar' ? 'فحص الرقم المرجعي' : 'Audit reference'}
             </button>
           </form>
+          <button type="button" onClick={openFullAdScan} disabled={fullAdScan !== null}
+            className="rounded-lg border border-slate-300 px-3 py-2 text-sm font-semibold dark:border-neutral-700 disabled:opacity-50">
+            {fullAdScan !== null ? (lang === 'ar' ? `جاري الفحص: ${fullAdScan}` : `Scanning: ${fullAdScan}`)
+              : (lang === 'ar' ? 'فحص شامل لكل الإعلانات (قراءة فقط)' : 'Scan all ads (read only)')}
+          </button>
           <button type="button" onClick={() => openLifecycleInventory()}
             className="rounded-lg border border-slate-300 px-3 py-2 text-sm font-semibold dark:border-neutral-700">
             {lang === 'ar' ? 'جرد الاستحقاق (قراءة فقط)' : 'Eligibility inventory (read only)'}
