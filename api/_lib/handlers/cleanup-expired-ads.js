@@ -401,7 +401,26 @@ async function sweepOrphans(db, { now, config, removeMedia, getReferences, dryRu
   return { checked: page.size, removed, failed, nextCursor };
 }
 
+async function discoverLegacyRejections(db) {
+  const state = db.collection('ad_lifecycle_state').doc('rejectionDiscovery');
+  const previous = (await state.get()).data();
+  if (previous?.done === true) return;
+  const page = await pageFrom(db.collection('ad_submissions').where('status', '==', 'rejected'), previous?.cursor, legacyPageSize);
+  for (const item of page.docs) {
+    if (item.get('rejectionDueAt') || item.get('mediaChangeRequest') || item.get('renewalRequest') || !Number.isFinite(rejectionDeadline(item.data()))) continue;
+    await db.runTransaction(async tx => {
+      const fresh = await tx.get(item.ref);
+      const ad = fresh.data();
+      if (ad?.status === 'rejected' && !ad.rejectionDueAt && !ad.mediaChangeRequest && !ad.renewalRequest && Number.isFinite(rejectionDeadline(ad))) {
+        tx.update(item.ref, { rejectionDueAt: iso(rejectionDeadline(ad)) });
+      }
+    });
+  }
+  await state.set({ done: page.size < legacyPageSize, cursor: page.size === legacyPageSize ? page.docs.at(-1).id : null });
+}
+
 export async function sweepRejectedSubmissions(db, { now, config, removeMedia, getReferences }) {
+  await discoverLegacyRejections(db);
   const due = await db.collection('ad_submissions').where('rejectionDueAt', '<=', iso(now)).orderBy('rejectionDueAt').limit(batchLimit).get();
   const removed = [];
   let failed = 0;

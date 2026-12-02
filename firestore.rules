@@ -55,7 +55,7 @@ service cloud.firestore {
           || (resource.data.status == 'rejected' && resource.data.get('rejectionPolicyVersion', 0) != 1
             && resource.data.get('mediaChangeRequest', false) == true && request.resource.data.status == 'pending')
         ));
-      allow delete: if isAdmin() || (owner() && resource.data.status != 'rejected');
+      allow delete: if isAdmin() || (owner() && resource.data.status != 'rejected' && resource.data.get('rejectionPolicyVersion', 0) != 1);
     }
 
     match /bookings/{bookingId} {

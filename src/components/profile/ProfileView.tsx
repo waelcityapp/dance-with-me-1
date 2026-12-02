@@ -155,7 +155,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
   const handleDeleteAdSubmission = async (submissionId: string) => {
     const subToDelete = adSubmissions.find(sub => sub.id === submissionId);
     if (!subToDelete) return;
-    if (['approved', 'archived'].includes(subToDelete.status) || subToDelete.eventData?.id || subToDelete.eventRef != null || findLinkedEvent(subToDelete)) {
+    if (['approved', 'archived', 'rejected'].includes(subToDelete.status) || subToDelete.rejectionPolicyVersion === 1 || subToDelete.eventData?.id || subToDelete.eventRef != null || findLinkedEvent(subToDelete)) {
       alert(lang === 'ar'
         ? 'لا يمكن حذف إعلان نشط من حساب المستخدم.'
         : 'An active ad cannot be deleted from the user account.');
@@ -199,7 +199,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
     try {
       const removed = new Set<string>();
       for (const sub of myUserAdSubmissions) {
-        if (['approved', 'archived'].includes(sub.status) || sub.eventData?.id || sub.eventRef != null || findLinkedEvent(sub)) continue;
+        if (['approved', 'archived', 'rejected'].includes(sub.status) || sub.rejectionPolicyVersion === 1 || sub.eventData?.id || sub.eventRef != null || findLinkedEvent(sub)) continue;
         const mediaResult = await deleteOwnedSubmissionMedia(sub);
         if (!mediaResult.ok) continue;
         const recordDeleted = await deleteAdSubmissionFromFirestore(sub.id);
@@ -961,7 +961,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                 && renewal.phase === 'renewal' && !linkedEvent?.renewalFormSubmitted && !isAdPurgeLocked(linkedEvent)
                 && linkedEvent?.isWeeklyPromo !== true && Number(linkedEvent?.position) !== 1;
               const canDiscard = !isAdminView && !linkedEvent && !sub.eventData?.id && sub.eventRef == null
-                && !['approved', 'archived'].includes(sub.status);
+                && !['approved', 'archived', 'rejected'].includes(sub.status) && sub.rejectionPolicyVersion !== 1;
               const statusText = eventsVerified || ['pending', 'rejected'].includes(state) ? adStateLabel(state, lang)
                 : (lang === 'ar' ? 'حالة النشر قيد التحقق' : 'Publication status unconfirmed');
               const rejectedSubmission = sub.status === 'rejected' && getAdSubmissionReviewKind(sub) === 'new' && !linkedEvent;

@@ -547,7 +547,7 @@ export async function deleteAdSubmissionFromFirestore(submissionId: string): Pro
       const snap = await transaction.get(docRef);
       if (!snap.exists()) return true;
       const data = snap.data() as AdSubmission;
-      if (data.status === 'approved' || data.status === 'archived' || data.eventData?.id || data.eventRef != null) return false;
+      if (['approved', 'archived', 'rejected'].includes(data.status) || data.rejectionPolicyVersion === 1 || data.eventData?.id || data.eventRef != null) return false;
       transaction.delete(docRef);
       return true;
     });

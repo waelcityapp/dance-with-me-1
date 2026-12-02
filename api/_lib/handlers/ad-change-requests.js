@@ -264,8 +264,23 @@ async function resubmitRejected(db, targetId, input, actor, clock, getMediaConfi
     if (!ad || ad.advertiserId !== actor.uid) throw new Error('FORBIDDEN');
     if (!canResubmitRejectedAd(ad, clock())) throw new Error('AD_RESUBMISSION_CLOSED');
     if (await eventForAdSubmission(tx, db, snap)) throw new Error('INVALID_REJECTION_TARGET');
-    const data = safeProposedData(input || {});
-    const eventData = { ...(ad.eventData || {}), ...(data.eventData || {}) };
+    const proposed = safeProposedData(input || {});
+    // The existing correction form edits content, not the purchased package or language.
+    const content = ['titleAr', 'titleEn', 'descriptionAr', 'descriptionEn', 'mediaUrl', 'mediaType'];
+    const data = pickFields(proposed, content);
+    const changes = pickFields(proposed.eventData, [...content, 'priceAr', 'priceEn', 'eventDate', 'eventStartTime', 'eventEndDate', 'eventEndTime']);
+    for (const [key, value] of Object.entries({ ...data, ...changes })) {
+      if (typeof value !== 'string' || value.length > (key === 'mediaUrl' ? 1500 : 4000)) throw new Error('INVALID_RESUBMISSION_CONTENT');
+    }
+    for (const values of [proposed.eventData?.location, proposed.eventData?.contact]) {
+      for (const value of Object.values(values || {})) {
+        if (typeof value !== 'string' || value.length > 500) throw new Error('INVALID_RESUBMISSION_CONTENT');
+      }
+    }
+    const eventData = { ...(ad.eventData || {}), ...changes,
+      ...(proposed.eventData?.location ? { location: { ...(ad.eventData?.location || {}), ...proposed.eventData.location } } : {}),
+      ...(proposed.eventData?.contact ? { contact: { ...(ad.eventData?.contact || {}), ...proposed.eventData.contact } } : {}),
+    };
     const mediaUrl = data.mediaUrl || ad.mediaUrl;
     const mediaType = data.mediaType || ad.mediaType;
     if (!['image', 'video'].includes(mediaType) || (ad.adType === 'free' && mediaType !== 'image') || !mediaUrl) throw new Error('INVALID_AD_MEDIA');

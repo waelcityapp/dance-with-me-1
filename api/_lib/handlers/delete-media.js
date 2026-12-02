@@ -1,3 +1,4 @@
+import { canResubmitRejectedAd } from '../../../shared/adRejection.js';
 import { createVerify } from 'crypto';
 import { v2 as cloudinary } from 'cloudinary';
 import { assetReferencePaths, cloudinarySettings, isAdBoundMedia, isOwnedAdMedia, isOwnedAsset, loadAssetReferences, makeAdMediaPublicId, makeOwnedPublicId, parseCloudinaryAsset } from '../lifecycleMedia.js';
@@ -96,7 +97,8 @@ function parseFirestoreFields(fields) {
 
 async function canSignAdUpload(db, adId, claims) {
   const [submission, event] = await db.getAll(db.collection('ad_submissions').doc(adId), db.collection('events').doc(adId));
-  if ((!submission.exists || submission.get('advertiserId') === claims.sub)
+  if ((!submission.exists || (submission.get('advertiserId') === claims.sub
+      && (submission.get('status') !== 'rejected' || canResubmitRejectedAd(submission.data()))))
     && (!event.exists || event.get('creatorId') === claims.sub)) return true;
   if (claims.email === adminEmail && claims.email_verified === true) return true;
   return (await db.collection('users').doc(claims.sub).get()).get('isAdmin') === true;
@@ -134,7 +136,7 @@ async function verifyOwnerSubmission(req, submissionId, url, claims) {
 
   if (
     submission.advertiserId !== claims.sub ||
-    ['approved', 'archived'].includes(submission.status) ||
+    ['approved', 'archived', 'rejected'].includes(submission.status) || submission.rejectionPolicyVersion === 1 ||
     submission.eventData?.id || submission.eventRef != null ||
     !allowedUrls.includes(url)
   ) {
