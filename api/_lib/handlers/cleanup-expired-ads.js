@@ -610,6 +610,47 @@ function parseScanCursor(cursor) {
   return { index, after };
 }
 
+// Diagnostic only: old "empty" events may still contain data and linked records.
+// Counts are not deletion authorization; the actual deletion plan must revalidate.
+async function inspectLegacyEmptyEvent(db, doc) {
+  const event = doc.data();
+  const id = doc.id;
+  const ref = event.eventRef;
+  const refs = /^\d+$/.test(String(ref)) ? [...new Set([String(ref), Number(ref)])] : [];
+  const count = async query => (await query.count().get()).data().count;
+  const eq = (collection, field, value) => count(db.collection(collection).where(field, '==', value));
+  const byRef = (collection, field) => refs.length ? count(db.collection(collection).where(field, 'in', refs)) : Promise.resolve(null);
+  const report = db.collection('ad_reports').doc(id);
+  const [bookings, ticketScopes, changes, notifications, targetedNotifications, marketingRules, marketingRulesByReference,
+    likes, bookedProfiles, reportRoot, reportDays, requestByEventId, requestByOuterRef, requestByNestedRef, eventsByReference,
+    counter, reservation] = await Promise.all([
+    eq('bookings', 'eventId', id), eq('booking_ticket_scopes', 'eventId', id),
+    eq('ad_change_requests', 'eventId', id), eq('notifications', 'relatedEventId', id),
+    eq('notifications', 'targetEventId', id), eq('marketer_rules', 'targetId', id), byRef('marketer_rules', 'targetReference'),
+    count(db.collection('users').where('likedEventIds', 'array-contains', id)),
+    count(db.collection('users').where('bookedEventIds', 'array-contains', id)),
+    report.get(), count(report.collection('days')), eq('ad_submissions', 'eventData.id', id),
+    byRef('ad_submissions', 'eventRef'), byRef('ad_submissions', 'eventData.eventRef'),
+    byRef('events', 'eventRef'), db.collection('event_reference_state').doc('counter').get(),
+    db.collection('event_reference_state').doc('event-' + id).get(),
+  ]);
+  const retainedContent = ['titleAr', 'titleEn', 'descriptionAr', 'descriptionEn', 'mediaUrl', 'thumbnailUrl',
+    'creatorId', 'creatorName', 'contact', 'location', 'priceAr', 'priceEn', 'eventDate', 'uploadDate', 'receiptImage', 'receiptUrl',
+    'retiredMediaUrls', 'retiredReceiptUrls'].filter(key => {
+    const value = event[key];
+    return value != null && value !== '' && (!Array.isArray(value) || value.length > 0);
+  });
+  return {
+    retainedContent, claimedSubmissionId: adSubmissionId(event) ?? null,
+    bookings, ticketScopes, changes, notifications, targetedNotifications, marketingRules, marketingRulesByReference,
+    likes, bookedProfiles, reportExists: reportRoot.exists, reportDays,
+    requestByEventId, requestByOuterRef, requestByNestedRef, eventsByReference,
+    referenceCounter: counter.get('lastReference') ?? null,
+    referenceReservation: reservation.get('eventRef') ?? null,
+    note: 'COUNTS_MAY_OVERLAP_NOT_DELETION_AUTHORIZATION',
+  };
+}
+
 export async function scanAdLifecyclePage(db, cursor, now) {
   const { index, after } = parseScanCursor(cursor);
   const collection = scanCollections[index];
@@ -625,7 +666,9 @@ export async function scanAdLifecyclePage(db, cursor, now) {
         entry.placeholder = data.isEmpty === true;
         entry.published = isPublishedAd(data);
         entry.claimedSubmissionId = adSubmissionId(data) ?? null;
-        if (!entry.placeholder) {
+        if (entry.placeholder) {
+          entry.legacyEmpty = await inspectLegacyEmptyEvent(db, doc);
+        } else {
           const details = adExpiryDetails(data);
           entry.expiry = Number.isFinite(details.expiresAt) ? iso(details.expiresAt) : null;
           entry.phase = entry.published ? getAdLifecycle(details.expiresAt, now).phase : 'unpublished';

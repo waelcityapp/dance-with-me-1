@@ -901,3 +901,26 @@ test('full ad scan visits all three collections including active records, old co
   assert.equal((await invoke(handler, { method: 'POST', body: { action: 'scan-all-ads', cursor: 'users:' }, actor: 'admin' })).code, 400);
   assert.deepEqual(db.effects, []);
 });
+
+test('legacy empty records are inspected for retained fields and dependencies without modifying records', async () => {
+  const db = store({
+    'events/old': { isEmpty: true, eventRef: 1015, creatorId: 'owner', contact: { phone: 'test' }, titleEn: '', priceEn: '250 EGP' },
+    'events/other': { isEmpty: true, eventRef: 1016 },
+    'ad_submissions/old-ad': { eventRef: 1015, eventData: { id: 'missing-event', eventRef: 1015 }, advertiserId: 'owner', status: 'archived' },
+    'bookings/booking': { eventId: 'old' }, 'ad_reports/old': { views: 1 }, 'ad_reports/old/days/day-one': { views: 1 },
+    'users/user': { likedEventIds: ['old'] }, 'event_reference_state/counter': { lastReference: 3881 },
+  });
+  const page = await scanAdLifecyclePage(db, null, now);
+  const old = page.items.find(item => item.id === 'old');
+  assert.equal(old.placeholder, true);
+  assert.equal(old.legacyEmpty.bookings, 1);
+  assert.equal(old.legacyEmpty.reportExists, true);
+  assert.equal(old.legacyEmpty.reportDays, 1);
+  assert.equal(old.legacyEmpty.likes, 1);
+  assert.equal(old.legacyEmpty.requestByOuterRef, 1);
+  assert.equal(old.legacyEmpty.requestByNestedRef, 1);
+  assert.equal(old.legacyEmpty.referenceCounter, 3881);
+  assert.ok(old.legacyEmpty.retainedContent.includes('contact'));
+  assert.equal(old.legacyEmpty.retainedContent.includes('titleEn'), false);
+  assert.deepEqual(db.effects, []);
+});
