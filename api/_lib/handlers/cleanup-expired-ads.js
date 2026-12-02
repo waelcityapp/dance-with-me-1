@@ -372,19 +372,34 @@ async function orphanPlan(tx, db, snapshot, kind, now, immediate = false, diagno
     tx.get(db.collection('ad_change_rate_limits').where('targetId', '==', id)),
     tx.get(db.collection('notifications').where('relatedEventId', '==', snapshot.id)),
   ]) : [null, null, null];
-  if (changes?.docs.some(change => (!['approved', 'rejected'].includes(change.get('status'))
+  // Old change requests may have only a publication ID, not the submission ID.
+  // Never infer ownership from a publication ID alone: a conflicting target or
+  // missing owner on a historical-only match blocks deletion.
+  const historicalChanges = legacyRejected && claimed ? await Promise.all(possibleEvents.map(eventId =>
+    tx.get(db.collection('ad_change_requests').where('eventId', '==', eventId)))) : [];
+  const directChangePaths = new Set((changes?.docs ?? []).map(doc => doc.ref.path));
+  const allChanges = [...new Map([...(changes?.docs ?? []), ...historicalChanges.flatMap(query => query.docs)]
+    .map(doc => [doc.ref.path, doc])).values()];
+  if (allChanges.some(change => {
+    const target = change.get('targetId');
+    const owner = change.get('advertiserId');
+    return (target != null && target !== id)
+      || (owner != null && owner !== data.advertiserId)
+      || (!directChangePaths.has(change.ref.path) && (!owner || owner !== data.advertiserId));
+  })) return blocked('HISTORICAL_CHANGE_OWNERSHIP_UNVERIFIED', { changeIds: allChanges.map(doc => doc.id) });
+  if (allChanges.some(change => (!['approved', 'rejected'].includes(change.get('status'))
     && !(userDiscard && (immediate || data.rejectionPurgeStarted) && change.get('status') === 'pending'
       && change.get('requestType') === 'edit' && change.get('advertiserId') === data.advertiserId))
-    || (change.get('eventId') && !possibleEvents.includes(change.get('eventId'))))) return blocked('UNRESOLVED_CHANGE_REQUEST', { changeIds: changes.docs.map(doc => doc.id) });
+    || (change.get('eventId') && !possibleEvents.includes(change.get('eventId'))))) return blocked('UNRESOLVED_CHANGE_REQUEST', { changeIds: allChanges.map(doc => doc.id) });
   const additionalNotices = legacyRejected && claimed ? await Promise.all([
     tx.get(db.collection('notifications').where('relatedEventId', '==', claimed)),
     tx.get(db.collection('notifications').where('targetEventId', '==', claimed)),
   ]) : [];
-  const records = [snapshot, ...(changes?.docs ?? []), ...(limits?.docs ?? []), ...(notices?.docs ?? []),
+  const records = [snapshot, ...allChanges, ...(limits?.docs ?? []), ...(notices?.docs ?? []),
     ...additionalNotices.flatMap(query => query.docs)];
   Object.assign(diagnostics, { reason: null, reportIds, records: records.length, legacyRejected });
   return {
-    changes: submission ? changes.docs : [snapshot],
+    changes: submission ? allChanges : [snapshot],
     records: [...new Map(records.map(doc => [doc.ref.path, doc])).values()],
     reportIds,
   };
