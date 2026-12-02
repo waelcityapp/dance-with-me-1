@@ -810,3 +810,55 @@ test('legacy discard blocks conflicting, unowned or unresolved historical change
     for (const path of ['ad_submissions/tiki', 'ad_change_requests/historical', 'ad_reports/old-event']) assert.equal(db.records.has(path), true, path);
   }
 });
+
+test('legacy rejected ad discards the old pending renewal-count-only request with its exact owner and target', async () => {
+  const old = '2026-09-20T20:55:30.123Z';
+  const db = store({
+    'ad_submissions/old-ad': { status: 'rejected', advertiserId: 'owner', eventRef: 3871, eventData: { id: 'old-event' }, reviewedAt: old, renewalRequest: true },
+    'ad_change_requests/old-renew': { id: 'old-renew', advertiserId: 'owner', dayKey: '2026-09-20', proposedData: { renewalCount: 1 }, requestType: 'renew', status: 'pending', submittedAt: old, targetId: 'old-ad' },
+    'ad_change_rate_limits/old-limit': { advertiserId: 'owner', targetId: 'old-ad', dayKey: '2026-09-20' },
+    'ad_reports/old-event': { views: 12 },
+    'ad_reports/old-event/days/day-one': { views: 12 },
+    'notifications/old': { relatedEventId: 'old-event' },
+    'events/unrelated': { eventRef: 3881, creatorId: 'owner', adExpiresAt: iso(now + dayMs) },
+    'ad_change_requests/other-renew': { targetId: 'other-ad', advertiserId: 'owner', status: 'pending', requestType: 'renew' },
+  });
+  const audit = await auditAdReference(db, 3871, now, config);
+  assert.equal(audit.submissions[0].cleanupDiagnostic.reason, null);
+  assert.deepEqual(db.effects, []);
+  const handler = createAdCleanupHandler({ getDb: () => db, verifyUser: async () => ({ uid: 'owner' }),
+    getMediaConfig: () => config, canWrite: () => true, clock: () => now, removeMedia: async () => {} });
+  assert.equal((await invoke(handler, { method: 'POST', body: { action: 'discard-rejected-ad', submissionId: 'old-ad' } })).code, 200);
+  for (const path of ['ad_submissions/old-ad', 'ad_change_requests/old-renew', 'ad_change_rate_limits/old-limit', 'ad_reports/old-event', 'ad_reports/old-event/days/day-one', 'notifications/old']) assert.equal(db.records.has(path), false, path);
+  for (const path of ['events/unrelated', 'ad_change_requests/other-renew']) assert.equal(db.records.has(path), true, path);
+});
+
+test('legacy renewal exception never cancels a modern, ambiguous or live renewal', async () => {
+  const old = '2026-09-20T20:55:30.123Z';
+  const ad = { status: 'rejected', advertiserId: 'owner', eventRef: 3871, eventData: { id: 'old-event' }, reviewedAt: old };
+  const renewal = { advertiserId: 'owner', proposedData: { renewalCount: 1 }, requestType: 'renew', status: 'pending', submittedAt: old, targetId: 'old-ad' };
+  for (const [adPatch, requestPatch, extra] of [
+    [{}, { renewalDetails: true }, {}],
+    [{}, { lifecycleVersion: adLifecycleVersion }, {}],
+    [{}, { renewalDeadline: iso(now + dayMs) }, {}],
+    [{}, { eventId: 'other-event' }, {}],
+    [{}, { advertiserId: 'other-owner' }, {}],
+    [{}, { advertiserId: null }, {}],
+    [{}, { proposedData: { renewalCount: 1, receiptImage: 'receipt' } }, {}],
+    [{}, { submittedAt: iso(now + dayMs) }, {}],
+    [{}, { proposedData: {} }, {}],
+    [{ rejectionPolicyVersion: 1 }, {}, {}],
+    [{ status: 'pending' }, {}, {}],
+    [{}, {}, { 'events/old-event': { eventRef: 3871, creatorId: 'owner', adExpiresAt: iso(now + dayMs) } }],
+    [{}, {}, { 'ad_submissions/competing': { ...ad } }],
+  ]) {
+    const db = store({ 'ad_submissions/old-ad': { ...ad, ...adPatch },
+      'ad_change_requests/old-renew': { ...renewal, ...requestPatch }, ...extra });
+    const handler = createAdCleanupHandler({ getDb: () => db, verifyUser: async () => ({ uid: 'owner' }),
+      getMediaConfig: () => config, canWrite: () => true, clock: () => now, removeMedia: async () => assert.fail('Blocked discard must not remove media') });
+    assert.equal((await invoke(handler, { method: 'POST', body: { action: 'discard-unpublished-ad', submissionId: 'old-ad' } })).code, 409);
+    assert.deepEqual(db.effects, []);
+    assert.equal(db.records.has('ad_submissions/old-ad'), true);
+    assert.equal(db.records.has('ad_change_requests/old-renew'), true);
+  }
+});
