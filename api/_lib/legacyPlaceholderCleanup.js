@@ -3,7 +3,23 @@ const refNumber = value => /^\d+$/.test(String(value)) && Number.isSafeInteger(N
 const oldFields = ['titleAr', 'titleEn', 'descriptionAr', 'descriptionEn', 'mediaUrl', 'thumbnailUrl', 'receiptImage', 'receiptUrl', 'previousMediaUrl'];
 const hasValue = value => value != null && value !== '' && (!Array.isArray(value) || value.length > 0);
 
-export async function legacyPlaceholderCleanup(db, ids, { apply = false } = {}) {
+// Exact owner-approved batch from the verified December 2 plan. Temporary.
+export const approvedLegacyBatch = [["ev-1783687999882",1003,null,0,1],["ev-1783688174793",1004,null,0,0],["ev-1784012511035",1008,null,0,1],["ev-1784376810971",1009,null,0,0],["ev-1784761583496",1012,null,0,1],["ev-1785673506880",1015,"sub_1785669741309",0,1],["ev-1786810049330",1018,null,0,0],["ev-1788139174833",1019,null,1,0],["ev-1788167747656",1020,null,1,0],["ev-1788176767193",1021,null,1,0],["ev-1788176994974",1022,"sub_1788176872121",1,0],["ev-adm-1785430485178",1014,null,0,2]];
+export function matchesApprovedLegacyIds(ids) {
+  return Array.isArray(ids) && ids.length === approvedLegacyBatch.length &&
+    new Set(ids).size === ids.length && approvedLegacyBatch.every(([id]) => ids.includes(id));
+}
+function matchesApprovedLegacyPlan(result) {
+  return result.referenceFloor >= 3881 && result.notifications === 4 && result.profiles === 4 &&
+    matchesApprovedLegacyIds(result.planned.map(item => item.id)) &&
+    approvedLegacyBatch.every(([id,reference,retainedSubmissionId,notifications,profiles]) => {
+      const item = result.planned.find(row => row.id === id);
+      return item && item.reference === reference && item.retainedSubmissionId === retainedSubmissionId &&
+        item.notifications === notifications && item.profiles === profiles;
+    });
+}
+
+export async function legacyPlaceholderCleanup(db, ids, { apply = false, requireApprovedPlan = false } = {}) {
   if (!Array.isArray(ids) || ids.length < 1 || ids.length > 20 || new Set(ids).size !== ids.length ||
       ids.some(id => typeof id !== 'string' || !/^ev-(?:adm-)?\d+$/.test(id))) throw new Error('INVALID_LEGACY_SELECTION');
   return db.runTransaction(async tx => {
@@ -61,7 +77,7 @@ export async function legacyPlaceholderCleanup(db, ids, { apply = false } = {}) 
       const linkedNotices = [...new Map([...notices.docs,...targeted.docs].map(d => [d.ref.path,d])).values()];
       if (linkedNotices.some(n => ['relatedEventId','targetEventId'].some(key => hasValue(n.get(key)) && n.get(key) !== id))) { hold('NOTIFICATION_LINK_CONFLICT'); continue; }
       // Parent deletion does not remove subcollections; refuse unknown nested data.
-      if (typeof doc.ref.listCollections !== 'function' || (await doc.ref.listCollections()).length) { hold('NESTED_RECORDS_REQUIRE_REVIEW'); continue; }
+      if (typeof doc.ref.listCollections !== 'function' || (await doc.ref.listCollections()).length || (await report.listCollections()).length) { hold('NESTED_RECORDS_REQUIRE_REVIEW'); continue; }
       const linkedProfiles = [...new Map([...likes.docs,...booked.docs].map(d => [d.ref.path,d])).values()];
       for (const profile of linkedProfiles) {
         if (!profiles.has(profile.ref.path)) profiles.set(profile.ref.path,{doc:profile, ids:new Set()});
@@ -73,6 +89,7 @@ export async function legacyPlaceholderCleanup(db, ids, { apply = false } = {}) 
     const result = { readOnly: !apply, planned, blocked, referenceFloor: maximum, notifications: noticeDocs.size, profiles: profiles.size };
     // One atomic batch: never partially delete a selection that has a blocker.
     if (!apply || blocked.length) return { ...result, applied: false };
+    if (requireApprovedPlan && !matchesApprovedLegacyPlan(result)) return { ...result, applied: false, error: 'APPROVED_PLAN_CHANGED' };
     if (planned.length + noticeDocs.size + profiles.size + 1 > 400) return { ...result, applied:false, error:'WRITE_LIMIT' };
     tx.set(sequence.doc('counter'), { lastReference: maximum }, { merge:true });
     for (const notice of noticeDocs.values()) tx.delete(notice.ref);

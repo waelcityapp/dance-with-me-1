@@ -1,4 +1,4 @@
-import { legacyPlaceholderCleanup } from '../legacyPlaceholderCleanup.js';
+import { legacyPlaceholderCleanup, matchesApprovedLegacyIds } from '../legacyPlaceholderCleanup.js';
 import { rejectionDeadline } from '../../../shared/adRejection.js';
 import { randomUUID } from 'node:crypto';
 import { admin, getAdminDb, verifyRequestUser } from '../firebaseAdmin.js';
@@ -863,6 +863,7 @@ export function createAdCleanupHandler({
   getDb = getAdminDb,
   verifyUser = verifyRequestUser,
   canWrite = () => process.env.VERCEL_ENV === 'production' && process.env.AD_LIFECYCLE_PURGE_ENABLED === 'true',
+  allowApprovedPreviewMigration = () => process.env.VERCEL_ENV === 'preview' && process.env.VERCEL_GIT_COMMIT_REF === 'ai-studio-cityeve',
   clock = Date.now,
   removeMedia = destroyLifecycleAsset,
   getMediaConfig = cloudinarySettings,
@@ -950,10 +951,12 @@ export function createAdCleanupHandler({
       }
       if (action === 'plan-legacy-cleanup' || action === 'apply-legacy-cleanup') {
         const apply = action === 'apply-legacy-cleanup';
-        if (apply && (!canWrite() || req.body.confirmation !== 'DELETE_LEGACY_PLACEHOLDERS')) return res.status(403).json({ error: 'LEGACY_CLEANUP_NOT_AUTHORIZED' });
+        const ownerVerified = actor.email_verified === true && String(actor.email).toLowerCase() === owner;
+        const permitted = ownerVerified && allowApprovedPreviewMigration() && matchesApprovedLegacyIds(req.body.eventIds);
+        if (apply && (!permitted || req.body.confirmation !== 'DELETE_LEGACY_PLACEHOLDERS')) return res.status(403).json({ error: 'LEGACY_CLEANUP_NOT_AUTHORIZED' });
         try {
-          const result = await legacyPlaceholderCleanup(db, req.body.eventIds, { apply });
-          return res.status(apply && !result.applied ? 409 : 200).json({ ...result, canApply: canWrite() });
+          const result = await legacyPlaceholderCleanup(db, req.body.eventIds, { apply, requireApprovedPlan: true });
+          return res.status(apply && !result.applied ? 409 : 200).json({ ...result, canApply: permitted && !result.blocked.length && !result.applied });
         } catch (error) {
           if (error.message === 'INVALID_LEGACY_SELECTION') return res.status(400).json({ error: error.message });
           throw error;

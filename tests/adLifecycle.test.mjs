@@ -1,5 +1,5 @@
 import test from 'node:test';
-import { legacyPlaceholderCleanup } from '../api/_lib/legacyPlaceholderCleanup.js';
+import { legacyPlaceholderCleanup, approvedLegacyBatch } from '../api/_lib/legacyPlaceholderCleanup.js';
 import assert from 'node:assert/strict';
 import { adExpiryDetails, adLifecycleVersion, adRenewalDeadline, advertiserAdAction, dateMillis, dayMs, findLinkedPublishedAd, formatRenewalCountdown, getAdLifecycle, getAdSubmissionState, getPublishedAdState, hasValidSubmissionEnd, hasAdPublicationIdentity, sameAdPublicationIdentity, hourMs, isPublishedAdExpired, legacyEventExpiry, verifiedAdExpiry } from '../shared/eventExpiry.js';
 import { auditAdReference, createAdCleanupHandler, inventoryAds, resolvePurgeMedia, runAdLifecycle, scanAdLifecyclePage } from '../api/_lib/handlers/cleanup-expired-ads.js';
@@ -973,5 +973,41 @@ test('legacy cleanup endpoint remains admin-only and write-disabled on preview',
   assert.equal((await invoke(handler,{method:'POST',actor:'member',body})).code,403);
   assert.equal((await invoke(handler,{method:'POST',actor:'admin',body})).code,200);
   assert.equal((await invoke(handler,{method:'POST',actor:'admin',body:{...body,action:'apply-legacy-cleanup',confirmation:'DELETE_LEGACY_PLACEHOLDERS'}})).code,403);
+  assert.deepEqual(db.effects,[]);
+});
+
+function approvedLegacyFixture() {
+  const records = { 'users/owner': {isAdmin:true}, 'events/live':{eventRef:3881,titleEn:'keep'} };
+  const first = approvedLegacyBatch[0][0], third=approvedLegacyBatch[2][0], fifth=approvedLegacyBatch[4][0], sixth=approvedLegacyBatch[5][0], last=approvedLegacyBatch.at(-1)[0];
+  for (const [id,ref,sub,notices] of approvedLegacyBatch) {
+    records['events/'+id] = {isEmpty:true,eventRef:ref,creatorId:'old-owner'};
+    if (sub) records['ad_submissions/'+sub] = {status:'archived',advertiserId:'old-owner',eventRef:ref,eventData:{id:'missing-'+ref,eventRef:ref}};
+    if (notices) records['notifications/'+id] = {relatedEventId:id};
+  }
+  records['users/a'] = {bookedEventIds:[first,third,last,'live']};
+  records['users/b'] = {bookedEventIds:[fifth]};
+  records['users/c'] = {bookedEventIds:[sixth]};
+  records['users/d'] = {likedEventIds:[last]};
+  return records;
+}
+test('approved migration requires exact owner-authorized selection and preserves normal preview write guard',async()=>{
+  const db=store(approvedLegacyFixture());
+  const handler=createAdCleanupHandler({getDb:()=>db,verifyUser:async req=>({uid:req.actor,email:req.actor==='owner'?'waelvts@gmail.com':'other@example.test',email_verified:true}),canWrite:()=>false,allowApprovedPreviewMigration:()=>true,clock:()=>now});
+  const eventIds=approvedLegacyBatch.map(row=>row[0]);
+  const body={action:'apply-legacy-cleanup',eventIds,confirmation:'DELETE_LEGACY_PLACEHOLDERS'};
+  assert.equal((await invoke(handler,{method:'POST',actor:'member',body})).code,403);
+  assert.equal((await invoke(handler,{method:'POST',actor:'owner',body:{...body,eventIds:eventIds.slice(1)}})).code,403);
+  assert.deepEqual(db.effects,[]);
+  assert.equal((await invoke(handler,{method:'POST',actor:'owner',body})).code,200);
+  assert.equal(db.records.has('events/live'),true);
+  assert.equal(db.records.has('ad_submissions/sub_1785669741309'),true);
+  assert.equal(db.records.get('event_reference_state/counter').lastReference,3881);
+  assert.equal((await invoke(handler,{method:'POST',actor:'owner',body})).code,409);
+});
+test('approved migration refuses changed approved plan without writing',async()=>{
+  const db=store({...approvedLegacyFixture(),'notifications/new':{relatedEventId:approvedLegacyBatch[0][0]}});
+  const result=await legacyPlaceholderCleanup(db,approvedLegacyBatch.map(row=>row[0]),{apply:true,requireApprovedPlan:true});
+  assert.equal(result.applied,false);
+  assert.equal(result.error,'APPROVED_PLAN_CHANGED');
   assert.deepEqual(db.effects,[]);
 });

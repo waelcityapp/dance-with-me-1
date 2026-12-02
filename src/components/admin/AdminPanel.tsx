@@ -90,7 +90,7 @@ import {
 
 import { compressImage, uploadToCloudinary, deleteFromCloudinary } from '../../utils/cloudinary';
 import { sendBroadcastPushNotification, getPushSubscribersCount, playNotificationChime } from '../../lib/pushNotifications';
-import { loadAdChangeRequests, reviewAdChangeRequest, loadAdLifecycleInventory, reserveAdReference, auditAdReference, scanAdLifecyclePage, planLegacyCleanup } from '../../lib/adChangeRequests';
+import { loadAdChangeRequests, reviewAdChangeRequest, loadAdLifecycleInventory, reserveAdReference, auditAdReference, scanAdLifecyclePage, planLegacyCleanup, applyApprovedLegacyCleanup } from '../../lib/adChangeRequests';
 import { getAdSubmissionReviewKind, reviewAdSubmission } from '../../lib/reviewAdSubmission';
 
 type AdLanguageResolution = ReturnType<typeof resolveSubmissionLanguage>;
@@ -1553,6 +1553,19 @@ export const AdminPanel: React.FC = () => {
     } finally { setPlanningLegacyCleanup(false); }
   };
 
+  const executeApprovedLegacyCleanup = async (plan: any) => {
+    if (planningLegacyCleanup || !plan.canApply || plan.blocked.length || plan.planned.length !== 12) return;
+    if (!window.confirm(lang === 'ar' ? 'حذف السجلات القديمة الـ12 نهائيًا والإشعارات الأربعة وإزالة ارتباطاتها من الحسابات فقط؟ سيبقى طلبا الإعلان محفوظين. لا يمكن التراجع.' : 'Permanently delete the 12 approved legacy event records, four notifications and their profile links? The two ad requests will be retained. This cannot be undone.')) return;
+    setPlanningLegacyCleanup(true);
+    try {
+      const result = await applyApprovedLegacyCleanup(plan.planned.map((row: any) => row.id));
+      if (!result.applied) throw new Error('LEGACY_CLEANUP_NOT_APPLIED');
+      setSelectedJsonDoc({ id: 'legacy-cleanup-result', title: lang === 'ar' ? 'تم تنفيذ تنظيف السجلات القديمة' : 'Legacy cleanup completed', data: result });
+    } catch {
+      alert(lang === 'ar' ? 'لم نحصل على تأكيد نجاح الحذف. أعد الفحص الشامل قبل أي محاولة أخرى.' : 'Deletion was not confirmed. Run the full scan before retrying.');
+    } finally { setPlanningLegacyCleanup(false); }
+  };
+
   const openLifecycleInventory = async (cursor?: string) => {
     try {
       const result = await loadAdLifecycleInventory(cursor);
@@ -1873,6 +1886,12 @@ export const AdminPanel: React.FC = () => {
                   <button type="button" disabled={planningLegacyCleanup} onClick={() => void openLegacyCleanupPlan(selectedJsonDoc.data)}
                     className="rounded-xl border border-slate-400 px-3 py-2 text-xs font-bold text-slate-800 dark:text-white disabled:opacity-50">
                     {planningLegacyCleanup ? (lang === 'ar' ? 'جاري تجهيز الخطة...' : 'Preparing plan...') : (lang === 'ar' ? 'معاينة خطة تنظيف السجلات القديمة' : 'Preview legacy cleanup plan')}
+                  </button>
+                )}
+                {selectedJsonDoc.id === 'legacy-cleanup-plan' && selectedJsonDoc.data.canApply && selectedJsonDoc.data.blocked.length === 0 && selectedJsonDoc.data.planned.length === 12 && (
+                  <button type="button" disabled={planningLegacyCleanup} onClick={() => void executeApprovedLegacyCleanup(selectedJsonDoc.data)}
+                    className="rounded-xl bg-red-700 px-3 py-2 text-xs font-bold text-white disabled:opacity-50">
+                    {planningLegacyCleanup ? (lang === 'ar' ? 'جاري التنفيذ...' : 'Applying...') : (lang === 'ar' ? 'تنفيذ الحذف النهائي للسجلات الـ12' : 'Permanently delete the 12 approved records')}
                   </button>
                 )}
                 {selectedJsonDoc.id === 'ad-lifecycle' && typeof selectedJsonDoc.data?.nextCursor === 'string' && (
