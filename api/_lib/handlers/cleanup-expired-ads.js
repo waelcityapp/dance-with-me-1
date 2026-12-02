@@ -1,3 +1,4 @@
+import { rejectionDeadline } from '../../../shared/adRejection.js';
 import { randomUUID } from 'node:crypto';
 import { admin, getAdminDb, verifyRequestUser } from '../firebaseAdmin.js';
 import { validEventId } from '../adTrackingLinks.js';
@@ -294,10 +295,12 @@ async function orphanPlan(tx, db, snapshot, kind, now) {
   if (!snapshot.exists) return null;
   const data = snapshot.data();
   const submission = kind === 'ad_submissions';
+  const rejected = submission && data.status === 'rejected' && !data.mediaChangeRequest;
   if (!(submission ? ['approved', 'archived', 'rejected'] : ['approved', 'rejected']).includes(data.status)
-    || data.renewalRequest || data.renewalDetails || data.adMediaPolicyVersion === 2) return null;
+    || data.renewalRequest || data.renewalDetails || (!rejected && data.adMediaPolicyVersion === 2)) return null;
+  if (submission && data.status === 'rejected' && !rejected) return null;
   const dates = [snapshot.updateTime, data.reviewedAt, data.expiresAt, data.submittedAt].map(dateMillis).filter(Number.isFinite);
-  if (dates.length === 0 || Math.max(...dates) + 15 * dayMs > now) return null;
+  if (rejected ? !(rejectionDeadline(data) <= now) : dates.length === 0 || Math.max(...dates) + 15 * dayMs > now) return null;
   const claimed = submission ? data.eventData?.id : data.eventId;
   const reference = String(data.eventRef ?? data.eventData?.eventRef ?? '');
   const hasRef = /^\d+$/.test(reference);
@@ -307,7 +310,7 @@ async function orphanPlan(tx, db, snapshot, kind, now) {
   const id = submission ? snapshot.id : data.targetId;
   if (!validEventId(id)) return null;
   if (!submission && (await tx.get(db.collection('ad_submissions').doc(id))).exists) return null;
-  const possibleEvents = [...new Set([id, claimed].filter(Boolean))];
+  const possibleEvents = [...new Set([id, claimed, ...(submission ? ['ev-ad-' + id] : [])].filter(Boolean))];
   const [direct, canonical, legacy, referenced] = await Promise.all([
     tx.getAll(...possibleEvents.map(eventId => events.doc(eventId))),
     tx.get(events.where('adSubmissionId', '==', id).limit(1)),
@@ -353,13 +356,26 @@ async function sweepOrphans(db, { now, config, removeMedia, getReferences, dryRu
   let failed = 0;
   for (const item of page.docs) {
     try {
+      if (!dryRun && kind === 'ad_submissions' && item.get('status') === 'rejected' && !item.get('mediaChangeRequest') && !item.get('renewalRequest')) {
+        const deadline = rejectionDeadline(item.data());
+        if (Number.isFinite(deadline) && !item.get('rejectionDueAt')) {
+          await db.runTransaction(async tx => {
+            const current = await tx.get(item.ref);
+            const data = current.data();
+            if (data?.status === 'rejected' && !data.mediaChangeRequest && !data.renewalRequest && !data.rejectionDueAt && Number.isFinite(rejectionDeadline(data))) {
+              tx.update(item.ref, { rejectionDueAt: iso(rejectionDeadline(data)) });
+            }
+          });
+        }
+        continue;
+      }
       const planned = await db.runTransaction(async tx => orphanPlan(tx, db, await tx.get(item.ref), kind, now), { readOnly: true });
       if (!planned) continue;
       const allowedPaths = new Set(planned.records.map(doc => doc.ref.path));
       const proposal = await resolvePurgeMedia(candidatesForMedia(null, kind === 'ad_submissions' ? item : null, {
         bookings: [], changes: planned.changes,
       }), allowedPaths, getReferences, config);
-      if (proposal.media.some(file => file.strict)) throw new Error('ORPHAN_HAS_NEW_MEDIA');
+      if (proposal.media.some(file => file.strict) && !(dryRun && kind === 'ad_submissions' && item.get('status') === 'rejected')) throw new Error('ORPHAN_HAS_NEW_MEDIA');
       const entry = { id: item.id, collection: kind, reference: item.get('eventRef'),
         ...(dryRun ? { eligible: true, media: proposal.media.length, skipped: proposal.skipped } : {}) };
       if (!dryRun) {
@@ -383,6 +399,49 @@ async function sweepOrphans(db, { now, config, removeMedia, getReferences, dryRu
   const nextCursor = page.size === batchLimit ? `${label}:${page.docs.at(-1).id}` : label === 'submissions' ? 'changes:' : null;
   if (!dryRun) await state.set({ cursor: nextCursor, nextAt: nextCursor ? null : now + 7 * dayMs }, { merge: true });
   return { checked: page.size, removed, failed, nextCursor };
+}
+
+export async function sweepRejectedSubmissions(db, { now, config, removeMedia, getReferences }) {
+  const due = await db.collection('ad_submissions').where('rejectionDueAt', '<=', iso(now)).orderBy('rejectionDueAt').limit(batchLimit).get();
+  const removed = [];
+  let failed = 0;
+  for (const item of due.docs) {
+    const token = randomUUID();
+    try {
+      const locked = await db.runTransaction(async tx => {
+        const fresh = await tx.get(item.ref);
+        const ad = fresh.data();
+        if (!ad || ad.status !== 'rejected' || !(dateMillis(ad.rejectionDueAt) <= now) || !(rejectionDeadline(ad) <= now)) return null;
+        const plan = await orphanPlan(tx, db, fresh, 'ad_submissions', now);
+        if (!plan) {
+          tx.update(item.ref, { rejectionDueAt: iso(now + 7 * dayMs) });
+          return null;
+        }
+        tx.update(item.ref, { rejectionPurgeStarted: true, rejectionPurgeToken: token, rejectionDueAt: iso(now + leaseMs) });
+        return { snapshot: fresh, plan };
+      });
+      if (!locked) continue;
+      const allowed = new Set(locked.plan.records.map(doc => doc.ref.path));
+      const media = await resolvePurgeMedia(candidatesForMedia(null, locked.snapshot, { bookings: [], changes: locked.plan.changes }), allowed, getReferences, config);
+      const result = await removePurgeMedia(media, config, removeMedia);
+      await db.runTransaction(async tx => {
+        const fresh = await tx.get(item.ref);
+        if (fresh.get('rejectionPurgeToken') !== token) throw new Error('REJECTION_PURGE_LEASE_LOST');
+        const current = await orphanPlan(tx, db, fresh, 'ad_submissions', now);
+        if (!current || current.records.length !== allowed.size || current.records.some(doc => !allowed.has(doc.ref.path))) throw new Error('REJECTION_PURGE_CHANGED');
+        for (const doc of current.records) tx.delete(doc.ref);
+      });
+      removed.push({ id: item.id, ...result });
+    } catch (error) {
+      failed++;
+      console.warn('Rejected ad cleanup retry:', item.id, error.code ?? error.message);
+      await db.runTransaction(async tx => {
+        const fresh = await tx.get(item.ref);
+        if (fresh.exists && fresh.get('rejectionPurgeToken') === token) tx.update(item.ref, { rejectionDueAt: iso(now + retryMs) });
+      }).catch(() => undefined);
+    }
+  }
+  return { checked: due.size, removed, failed };
 }
 
 export async function runAdLifecycle(db, { now, config, removeMedia, getIndexes = loadAssetReferences }) {
@@ -421,7 +480,8 @@ export async function runAdLifecycle(db, { now, config, removeMedia, getIndexes 
     cursor: legacy.size === legacyPageSize ? legacy.docs.at(-1).id : null,
   }, { merge: true });
   const orphans = await sweepOrphans(db, { now, config, removeMedia, getReferences });
-  return { checked: work.size, ...results, details, orphans, ranAt: iso(now) };
+  const rejections = await sweepRejectedSubmissions(db, { now, config, removeMedia, getReferences });
+  return { checked: work.size, ...results, details, orphans, rejections, ranAt: iso(now) };
 }
 
 export async function inventoryAds(db, cursor, now, config = cloudinarySettings()) {
@@ -552,7 +612,7 @@ export function createAdCleanupHandler({
         }
         if (!canWrite()) return res.status(503).json({ success: false, error: 'AD_PURGE_DISABLED' });
         const results = await runAdLifecycle(getDb(), { now: clock(), config: getMediaConfig(), removeMedia });
-        const failed = Boolean(results.failed || results.orphans.failed);
+        const failed = Boolean(results.failed || results.orphans.failed || results.rejections.failed);
         return res.status(failed ? 503 : 200).json({ success: !failed, ...results });
       }
       if (req.method !== 'POST') return res.status(405).json({ success: false, error: 'Method not allowed' });

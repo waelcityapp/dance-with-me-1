@@ -1,3 +1,4 @@
+import { rejectAdSubmission } from '../../lib/adChangeRequests';
 import { isCurrentEventBooking } from '../../../shared/bookingOccurrence.js';
 import { adStateLabel } from '../../utils/adStateLabel';
 import { adLifecycleVersion, adRenewalDeadline, findLinkedPublishedAd, getAdSubmissionState, getPublishedAdState, verifiedAdExpiry } from '../../../shared/eventExpiry.js';
@@ -1458,11 +1459,15 @@ export const AdminPanel: React.FC = () => {
     }
   };
 
-  const handleReject = async (sub: AdSubmission) => {
+  const handleReject = async (sub: AdSubmission, rejection?: { reason: string; final: boolean }) => {
     if (actionLoading || submissionState !== 'ready') return;
     setActionLoading(sub.id);
     try {
-      await reviewAdSubmission(sub.id, 'reject', { kind: getAdSubmissionReviewKind(sub), submittedAt: sub.submittedAt });
+      const kind = getAdSubmissionReviewKind(sub);
+      if (kind === 'new') {
+        if (!rejection || (!rejection.final && !rejection.reason.trim())) throw new Error('REJECTION_REASON_REQUIRED');
+        await rejectAdSubmission(sub.id, sub.submittedAt, rejection.reason, rejection.final);
+      } else await reviewAdSubmission(sub.id, 'reject', { kind, submittedAt: sub.submittedAt });
     } catch (error) {
       console.error('Error rejecting ad:', error);
       alert(lang === 'ar' ? 'تعذر حفظ الرفض. تحقّق من حالة الطلب وأعد المحاولة.' : 'Could not save the rejection. Check the request status and retry.');
@@ -3845,7 +3850,7 @@ export const AdminPanel: React.FC = () => {
           activeDecision={actionLoading}
           positions={submissionPositions}
           onPositionChange={(id, value) => setSubmissionPositions(previous => ({ ...previous, [id]: value }))}
-          onReviewSubmission={(submission, decision) => decision === 'approve' ? handleApprove(submission) : handleReject(submission)}
+          onReviewSubmission={(submission, decision, rejection) => decision === 'approve' ? handleApprove(submission) : handleReject(submission, rejection)}
           onReviewChange={handleReviewAdChange}
           onOpenReceipt={setSelectedReceipt}
           />

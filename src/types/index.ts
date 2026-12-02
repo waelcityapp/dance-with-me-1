@@ -247,6 +247,13 @@ export interface AdSubmission {
   userRead?: boolean;
   submittedAt: string;
   reviewedAt?: string;
+  rejectionPolicyVersion?: 1;
+  rejectedAt?: string;
+  rejectionDueAt?: string | null;
+  rejectionReason?: string;
+  rejectionFinal?: boolean;
+  resubmissionCount?: number;
+  rejectionPurgeStarted?: boolean;
   expiresAt?: string;
   archivedAt?: string;
   previousMediaUrl?: string;

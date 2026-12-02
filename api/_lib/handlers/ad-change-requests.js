@@ -1,3 +1,5 @@
+import { canResubmitRejectedAd, adResubmissionCount, rejectionGraceDays } from '../../../shared/adRejection.js';
+import { isOwnedAdMedia, parseCloudinaryAsset } from '../lifecycleMedia.js';
 import { admin, getAdminDb, verifyRequestUser } from '../firebaseAdmin.js';
 
 import {
@@ -164,6 +166,7 @@ async function createRequest(db, targetId, requestType, proposedData, actor, clo
     if (!submission.exists) throw new Error('AD_NOT_FOUND');
     const ad = submission.data();
     if (ad.advertiserId !== actor.uid) throw new Error('FORBIDDEN');
+    if (ad.status === 'rejected' && ad.rejectionPolicyVersion === 1) throw new Error('AD_RESUBMISSION_CLOSED');
     const published = await eventForAdSubmission(tx, db, submission);
     const event = published?.data();
     if (isAdPurgeLocked(event)) throw new Error('AD_REMOVED');
@@ -226,6 +229,64 @@ async function createRequest(db, targetId, requestType, proposedData, actor, clo
   });
 }
 
+async function rejectSubmission(db, targetId, expectedSubmittedAt, reason, final, clock) {
+  if (typeof final !== 'boolean' || (!final && (typeof reason !== 'string' || !reason.trim() || reason.trim().length > 1000))) throw new Error('INVALID_REJECTION_REASON');
+  const ref = db.collection('ad_submissions').doc(targetId);
+  return db.runTransaction(async tx => {
+    const snap = await tx.get(ref);
+    const ad = snap.data();
+    if (!ad || ad.status !== 'pending' || ad.submittedAt !== expectedSubmittedAt || ad.renewalRequest || ad.mediaChangeRequest) throw new Error('AD_SUBMISSION_ALREADY_REVIEWED');
+    const linked = await eventForAdSubmission(tx, db, snap);
+    if (linked?.exists) throw new Error('INVALID_REJECTION_TARGET');
+    const now = clock();
+    const rejectedAt = new Date(now).toISOString();
+    const note = final ? '' : reason.trim();
+    tx.update(ref, { status: 'rejected', userRead: false, reviewedAt: rejectedAt, rejectedAt,
+      rejectionPolicyVersion: 1, rejectionReason: note, rejectionFinal: final,
+      rejectionPurgeStarted: false, rejectionDueAt: new Date(now + rejectionGraceDays * dayMs).toISOString() });
+    if (ad.advertiserId) {
+      const notification = db.collection('notifications').doc();
+      tx.create(notification, { id: notification.id, userId: ad.advertiserId, relatedEventId: targetId, type: 'system',
+        titleAr: 'تم رفض إعلانك', titleEn: 'Your ad was rejected',
+        messageAr: note ? 'تم رفض إعلانك. سبب الرفض: ' + note : 'تم رفض إعلانك.',
+        messageEn: note ? 'Your ad was rejected. Reason: ' + note : 'Your ad was rejected.',
+        date: rejectedAt, read: false });
+    }
+    return { id: targetId };
+  });
+}
+
+async function resubmitRejected(db, targetId, input, actor, clock, getMediaConfig) {
+  const ref = db.collection('ad_submissions').doc(targetId);
+  return db.runTransaction(async tx => {
+    const snap = await tx.get(ref);
+    const ad = snap.data();
+    if (!ad || ad.advertiserId !== actor.uid) throw new Error('FORBIDDEN');
+    if (!canResubmitRejectedAd(ad, clock())) throw new Error('AD_RESUBMISSION_CLOSED');
+    if (await eventForAdSubmission(tx, db, snap)) throw new Error('INVALID_REJECTION_TARGET');
+    const data = safeProposedData(input || {});
+    const eventData = { ...(ad.eventData || {}), ...(data.eventData || {}) };
+    const mediaUrl = data.mediaUrl || ad.mediaUrl;
+    const mediaType = data.mediaType || ad.mediaType;
+    if (!['image', 'video'].includes(mediaType) || (ad.adType === 'free' && mediaType !== 'image') || !mediaUrl) throw new Error('INVALID_AD_MEDIA');
+    if (mediaUrl !== ad.mediaUrl || mediaType !== ad.mediaType) {
+      const config = getMediaConfig();
+      const asset = parseCloudinaryAsset(mediaUrl, config.cloudName);
+      if (asset.type !== mediaType || !isOwnedAdMedia(asset, 'ad', targetId, config.secret)) throw new Error('INVALID_AD_MEDIA');
+    }
+    const oldMedia = [ad.mediaUrl, ad.thumbnailUrl, ad.eventData?.mediaUrl, ad.eventData?.thumbnailUrl];
+    const thumbnailUrl = mediaType === 'image' ? mediaUrl : mediaUrl === ad.mediaUrl ? ad.thumbnailUrl || '' : mediaUrl.replace(/\\.[^./?#]+(?=[?#]|$)/, '.jpg');
+    const retiredMediaUrls = [...new Set([...(ad.retiredMediaUrls || []), ...oldMedia.filter(url => url && url !== mediaUrl && url !== thumbnailUrl)])];
+    const updated = { ...data, mediaUrl, mediaType, thumbnailUrl, retiredMediaUrls,
+      eventData: { ...eventData, mediaUrl, mediaType, thumbnailUrl },
+      status: 'pending', submittedAt: new Date(clock()).toISOString(), resubmissionCount: adResubmissionCount(ad) + 1,
+      rejectionDueAt: null, userRead: true };
+    if (!canResubmitRejectedAd(ad, clock())) throw new Error('AD_RESUBMISSION_CLOSED');
+    tx.update(ref, updated);
+    return { id: targetId };
+  });
+}
+
 export function createAdChangeRequestsHandler({ getDb = getAdminDb, verifyUser = verifyRequestUser, clock = Date.now, getMediaConfig = cloudinarySettings } = {}) {
   return async function handler(req, res) {
     if (req.method !== 'POST') return reply(res, 405, { error: 'METHOD_NOT_ALLOWED' });
@@ -233,10 +294,12 @@ export function createAdChangeRequestsHandler({ getDb = getAdminDb, verifyUser =
       const actor = await verifyUser(req);
       const db = getDb();
       const { action = 'create', targetId, requestType, proposedData, requestId, decision, reviewNote } = req.body || {};
-      if (action === 'list' || action === 'review' || action === 'reserve-reference') {
+      if (action === 'list' || action === 'review' || action === 'reserve-reference' || action === 'reject-submission') {
         const actorProfile = await db.collection('users').doc(actor.uid).get();
         if (!isAdminProfile(actor, actorProfile.data() || {})) return reply(res, 403, { error: 'ADMIN_REQUIRED' });
       }
+      if (action === 'reject-submission') return reply(res, 200, { ok: true, ...await rejectSubmission(db, safeId(targetId, 'TARGET_ID'), req.body.expectedSubmittedAt, req.body.reason, req.body.final, clock) });
+      if (action === 'resubmit-rejected') return reply(res, 200, { ok: true, ...await resubmitRejected(db, safeId(targetId, 'TARGET_ID'), proposedData, actor, clock, getMediaConfig) });
       if (action === 'reserve-reference') {
         const eventId = req.body?.eventId;
         if (!validEventId(eventId)) throw new Error('INVALID_EVENT_ID');
@@ -266,7 +329,7 @@ export function createAdChangeRequestsHandler({ getDb = getAdminDb, verifyUser =
         : ['FORBIDDEN', 'EXCLUSIVE_AD_ADMIN_ONLY'].includes(message) ? 403
         : ['DAILY_CHANGE_LIMIT_REACHED', 'FREE_RENEWAL_LIMIT'].includes(message) ? 429
         : ['AD_NOT_FOUND', 'CHANGE_REQUEST_NOT_FOUND'].includes(message) ? 404
-        : ['AD_REMOVED', 'CHANGE_REQUEST_ALREADY_REVIEWED', 'RENEWAL_WINDOW_CLOSED', 'INVALID_RENEWAL_REQUEST', 'RENEWAL_DETAILS_REQUIRED', 'RENEWAL_PRICE_CHANGED', 'AD_RENEWAL_PENDING'].includes(message) ? 409
+        : ['AD_REMOVED', 'CHANGE_REQUEST_ALREADY_REVIEWED', 'RENEWAL_WINDOW_CLOSED', 'INVALID_RENEWAL_REQUEST', 'RENEWAL_DETAILS_REQUIRED', 'RENEWAL_PRICE_CHANGED', 'AD_RENEWAL_PENDING', 'AD_RESUBMISSION_CLOSED', 'AD_SUBMISSION_ALREADY_REVIEWED'].includes(message) ? 409
         : message.startsWith('INVALID_') ? 400 : 500;
       return reply(res, status, { error: message });
     }

@@ -85,3 +85,23 @@ export async function loadAdLifecycleInventory(cursor?: string) {
 export function auditAdReference(reference: number) {
   return lifecycleRequest<Record<string, unknown>>({ action: 'audit-reference', reference });
 }
+
+
+async function submissionReviewAction(body: Record<string, unknown>) {
+  const user = auth.currentUser;
+  if (!user) throw new Error('UNAUTHENTICATED');
+  const response = await fetch('/api/ad-change-requests', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${await user.getIdToken()}` },
+    body: JSON.stringify(body),
+  });
+  const result = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(result.error || 'AD_SUBMISSION_REVIEW_FAILED');
+  return result;
+}
+export function rejectAdSubmission(targetId: string, expectedSubmittedAt: string, reason: string, final: boolean) {
+  return submissionReviewAction({ action: 'reject-submission', targetId, expectedSubmittedAt, reason, final });
+}
+export function resubmitRejectedAd(targetId: string, proposedData: import('../types').AdSubmission) {
+  return submissionReviewAction({ action: 'resubmit-rejected', targetId, proposedData });
+}

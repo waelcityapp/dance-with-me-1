@@ -1,3 +1,5 @@
+import { canResubmitRejectedAd, rejectionDeadline, adResubmissionCount, maxAdResubmissions } from '../../../shared/adRejection.js';
+import { resubmitRejectedAd } from '../../lib/adChangeRequests';
 import { isBookingForOccurrence } from '../../../shared/bookingOccurrence.js';
 import { EventStartTimeField } from '../events/EventStartTimeField';
 import React, { useState, useEffect, useMemo } from 'react';
@@ -97,7 +99,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
   useEffect(() => {
     const refresh = () => setRenewalNow(Date.now());
     const current = Date.now();
-    const next = renewalExpiries.reduce((earliest, expiry) => {
+    const renewalNext = renewalExpiries.reduce((earliest, expiry) => {
       const deadline = adRenewalDeadline(expiry);
       if (expiry > current) return Math.min(earliest, expiry);
       const remaining = deadline - current;
@@ -105,13 +107,21 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
       const unit = remaining > dayMs ? dayMs : hourMs;
       return Math.min(earliest, deadline - (Math.ceil(remaining / unit) - 1) * unit);
     }, Infinity);
+    const next = myUserAdSubmissions.reduce((earliest, sub) => {
+      if (sub.status !== 'rejected' || getAdSubmissionReviewKind(sub) !== 'new') return earliest;
+      const deadline = rejectionDeadline(sub);
+      const remaining = deadline - current;
+      if (!Number.isFinite(remaining) || remaining <= 0) return earliest;
+      const unit = remaining > dayMs ? dayMs : hourMs;
+      return Math.min(earliest, deadline - (Math.ceil(remaining / unit) - 1) * unit);
+    }, renewalNext);
     const timer = Number.isFinite(next) ? window.setTimeout(refresh, Math.min(dayMs, Math.max(1, next - current))) : undefined;
     window.addEventListener('focus', refresh);
     return () => {
       if (timer !== undefined) window.clearTimeout(timer);
       window.removeEventListener('focus', refresh);
     };
-  }, [renewalExpiries, renewalNow]);
+  }, [renewalExpiries, renewalNow, myUserAdSubmissions]);
 
   const handleCleanUpClutter = () => {
     const count = myUserAdSubmissions.filter(sub => !sub.mediaUrl && !sub.eventData?.mediaUrl && !sub.eventData?.thumbnailUrl).length;
@@ -409,6 +419,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
   };
 
   const handleStartEdit = (sub: AdSubmission) => {
+    if (sub.status === 'rejected' && getAdSubmissionReviewKind(sub) === 'new' && !canResubmitRejectedAd(sub)) return;
     setEditingSubId(sub.id);
     setEditTitleAr(sub.titleAr);
     setEditTitleEn(sub.titleEn);
@@ -474,6 +485,8 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
   const handleSaveEdit = async (sub: AdSubmission) => {
     setActionLoading(sub.id);
     try {
+      const rejectedSubmission = sub.status === 'rejected' && getAdSubmissionReviewKind(sub) === 'new';
+      if (rejectedSubmission && !canResubmitRejectedAd(sub)) throw new Error('AD_RESUBMISSION_CLOSED');
       const oldMediaUrl = sub.eventData?.mediaUrl || sub.mediaUrl;
       const mediaChanged = editMediaUrl && editMediaUrl !== oldMediaUrl;
       const pendingMediaReview = (sub.status === 'pending' || sub.status === 'rejected')
@@ -520,6 +533,12 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
         } : undefined
       };
 
+      if (rejectedSubmission) {
+        await resubmitRejectedAd(sub.id, updated);
+        setEditingSubId(null);
+        alert(lang === 'ar' ? 'تم إرسال الإعلان للمراجعة مرة أخرى.' : 'Ad submitted for review again.');
+        return;
+      }
       if (!await saveAdSubmissionToFirestore(updated)) throw new Error('AD_EDIT_NOT_SAVED');
       updateLocalAndState(updated);
 
@@ -571,6 +590,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
       alert(lang === 'ar' ? '✅ تم حفظ التعديلات على إعلانك وإشعار الإدارة بنجاح!' : '✅ Ad modifications saved and notified admin successfully!');
     } catch (err) {
       console.error('Error saving edit:', err);
+      alert(lang === 'ar' ? 'تعذر حفظ التعديل أو إعادة الإرسال. تحقق من المهلة وحالة الإعلان.' : 'Unable to save or resubmit. Check the deadline and ad status.');
     } finally {
       setActionLoading(null);
     }
@@ -944,7 +964,10 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                 && !['approved', 'archived'].includes(sub.status);
               const statusText = eventsVerified || ['pending', 'rejected'].includes(state) ? adStateLabel(state, lang)
                 : (lang === 'ar' ? 'حالة النشر قيد التحقق' : 'Publication status unconfirmed');
-              const isEditing = editingSubId === sub.id;
+              const rejectedSubmission = sub.status === 'rejected' && getAdSubmissionReviewKind(sub) === 'new' && !linkedEvent;
+              const rejectedDeadline = rejectedSubmission ? rejectionDeadline(sub) : NaN;
+              const canResubmit = rejectedSubmission && !isAdminView && canResubmitRejectedAd(sub, renewalNow);
+              const isEditing = editingSubId === sub.id && (!rejectedSubmission || canResubmit);
               const associatedEvent = linkedEvent;
               const eventReference = associatedEvent?.eventRef ?? sub.eventRef;
 
@@ -1004,6 +1027,18 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                     </div>
                   </div>
 
+                  {rejectedSubmission && <section className="mt-4 space-y-2 rounded-xl border border-rose-200 bg-rose-50 p-4 text-sm text-rose-950 dark:border-rose-800 dark:bg-rose-950/20 dark:text-rose-100">
+                    {sub.rejectionReason && !sub.rejectionFinal && <>
+                      <p><strong>{lang === 'ar' ? 'سبب الرفض: ' : 'Rejection reason: '}</strong><span className="break-words" dir="auto">{sub.rejectionReason}</span></p>
+                      <p>{lang === 'ar' ? 'محاولات إعادة الإرسال المتبقية: ' : 'Remaining resubmissions: '}{Math.max(0, maxAdResubmissions - adResubmissionCount(sub))} / {maxAdResubmissions}</p>
+                      <p>{lang === 'ar' ? 'تكرار الرفض أكثر من ثلاث مرات أو إعادة إنشاء نفس الإعلان دون إصلاح سبب الرفض قد يؤدي إلى إيقاف حسابك.' : 'Repeated rejection or recreating the same ad without correcting the reason may lead to account suspension.'}</p>
+                    </>}
+                    {Number.isFinite(rejectedDeadline) && <p>{rejectedDeadline > renewalNow
+                      ? (lang === 'ar' ? 'المدة المتبقية قبل الحذف النهائي: ' : 'Time remaining before permanent deletion: ') + formatRenewalCountdown(rejectedDeadline, renewalNow, lang)
+                      : (lang === 'ar' ? 'انتهت مهلة الإعلان المرفوض.' : 'The rejected ad deadline has passed.')}</p>}
+                    {canResubmit && <button type="button" onClick={() => { setExpandedSubId(sub.id); handleStartEdit(sub); }}
+                      className="min-h-10 w-full rounded-lg bg-amber-600 px-4 py-2 font-semibold text-white sm:w-auto">{lang === 'ar' ? 'تعديل الإعلان وإعادة إرساله للمراجعة' : 'Edit and resubmit for review'}</button>}
+                  </section>}
                   <AnimatePresence>
                     {eventsVerified && isExpired && (
                       <section aria-label={lang === 'ar' ? 'مهلة طلب التجديد' : 'Renewal window'}
@@ -1359,7 +1394,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                           className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-500 text-neutral-950 font-extrabold text-xs hover:bg-emerald-400 transition-all cursor-pointer disabled:opacity-50"
                         >
                           <Check className="h-4 w-4 stroke-[3]" />
-                          <span>{actionLoading === sub.id ? '...' : (lang === 'ar' ? 'حفظ التعديلات' : 'Save Changes')}</span>
+                          <span>{actionLoading === sub.id ? '...' : rejectedSubmission ? (lang === 'ar' ? 'إعادة الإرسال للمراجعة' : 'Resubmit for review') : (lang === 'ar' ? 'حفظ التعديلات' : 'Save Changes')}</span>
                         </button>
                         <button
                           onClick={() => setEditingSubId(null)}
@@ -1477,7 +1512,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                   {/* Advertiser Actions: Renew, Edit & Delete */}
                   {!isEditing && (
                     <div className="flex flex-wrap items-center justify-end gap-3 pt-3 border-t border-slate-200 dark:border-white/10">
-                      {!isExpired && !renewalPending && <button
+                      {!isExpired && !renewalPending && !rejectedSubmission && <button
                         onClick={() => handleStartEdit(sub)}
                         className="flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-slate-100 dark:bg-neutral-800 text-slate-600 dark:text-neutral-300 hover:text-white font-bold text-xs hover:bg-neutral-700 transition-all border border-slate-200 dark:border-white/10 cursor-pointer"
                       >
@@ -1517,7 +1552,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                         </div>
                       )}
 
-                      {canDiscard && <button
+                      {canDiscard && !rejectedSubmission && <button
                         onClick={() => handleDeleteAdSubmission(sub.id)}
                         className="flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl border border-red-500/20 bg-red-500/5 hover:bg-red-500/15 text-red-400 hover:text-red-300 font-bold text-xs transition-all cursor-pointer"
                         title={lang === 'ar' ? 'حذف هذا الإعلان' : 'Delete this ad'}

@@ -30,7 +30,7 @@ interface Props {
   activeDecision: string | null;
   positions: Record<string, number | ''>;
   onPositionChange: (id: string, value: number | '') => void;
-  onReviewSubmission: (sub: AdSubmission, decision: Decision) => void;
+  onReviewSubmission: (sub: AdSubmission, decision: Decision, rejection?: { reason: string; final: boolean }) => void;
   onReviewChange: (request: AdChangeRequest, decision: Decision) => void;
   onOpenReceipt: (url: string) => void;
 }
@@ -152,6 +152,9 @@ function AdPreview({ ad, lang }: { ad?: Partial<AdSubmission>; lang: Language })
 
 function RequestCard({ item, props }: { item: ReviewItem; props: Props }) {
   const [open, setOpen] = useState(false);
+  const [rejectOpen, setRejectOpen] = useState(false);
+  const [rejectFinal, setRejectFinal] = useState(false);
+  const [rejectReason, setRejectReason] = useState('');
   const { lang, activeDecision, positions, onPositionChange, onReviewSubmission, onReviewChange, onOpenReceipt } = props;
   const labels = copy[lang];
   const { submission } = item;
@@ -171,7 +174,7 @@ function RequestCard({ item, props }: { item: ReviewItem; props: Props }) {
   const canApprove = Boolean(submission && (!isRenewal || change?.renewalDetails));
   const decide = (decision: Decision) => {
     if (change) onReviewChange(change, decision);
-    else if (submission) onReviewSubmission(submission, decision);
+    else if (submission) onReviewSubmission(submission, decision, decision === 'reject' && submissionKind === 'new' ? { reason: rejectFinal ? '' : rejectReason.trim(), final: rejectFinal } : undefined);
   };
 
   return <article aria-label={title} className="min-w-0 rounded-2xl border border-slate-200 bg-white dark:border-neutral-800 dark:bg-neutral-900">
@@ -239,13 +242,29 @@ function RequestCard({ item, props }: { item: ReviewItem; props: Props }) {
               className="mt-1 block h-10 w-24 rounded-lg border border-slate-300 bg-white px-2 text-sm text-slate-900 dark:border-neutral-700 dark:bg-neutral-900 dark:text-white" />
           </label>}
           <div className="ms-auto flex flex-wrap gap-2">
-            <button type="button" className={`${outlineStyle} text-rose-700 dark:text-rose-300`} disabled={Boolean(activeDecision)} onClick={() => decide('reject')}>
+            <button type="button" className={`${outlineStyle} text-rose-700 dark:text-rose-300`} disabled={Boolean(activeDecision)} onClick={() => !change && submissionKind === 'new' ? setRejectOpen(true) : decide('reject')}>
               <X className="size-4" aria-hidden="true" />{labels.reject}
             </button>
             {canApprove && <button type="button" className={`${buttonStyle} bg-emerald-700 text-white hover:bg-emerald-800`} disabled={Boolean(activeDecision)} onClick={() => decide('approve')}>
               <Check className="size-4" aria-hidden="true" />{change || submissionKind !== 'new' ? labels.approveChange : labels.approve}
             </button>}
           </div>
+          {!change && submissionKind === 'new' && rejectOpen && <section className="basis-full space-y-3 rounded-xl border border-rose-300 bg-rose-50 p-3 dark:border-rose-800 dark:bg-rose-950/20">
+            <label className="flex items-center gap-2 text-sm font-semibold">
+              <input type="checkbox" checked={rejectFinal} onChange={e => { setRejectFinal(e.currentTarget.checked); setRejectReason(''); }} />
+              {lang === 'ar' ? 'رفض بدون إبداء أسباب' : 'Reject without giving a reason'}
+            </label>
+            {!rejectFinal && <label className="block text-sm">
+              {lang === 'ar' ? 'سبب الرفض (إلزامي)' : 'Rejection reason (required)'}
+              <textarea value={rejectReason} onChange={e => setRejectReason(e.currentTarget.value)} maxLength={1000} rows={3}
+                className="mt-1 block w-full rounded-lg border border-slate-300 bg-white p-2 dark:border-neutral-700 dark:bg-neutral-900" />
+            </label>}
+            {rejectFinal && <p className="text-xs">{lang === 'ar' ? 'سيصل للمعلن رفض الإعلان فقط، ولن يستطيع تعديله أو إرساله مرة أخرى.' : 'The advertiser receives only the rejection and cannot edit or resubmit.'}</p>}
+            <div className="flex flex-wrap gap-2">
+              <button type="button" className={outlineStyle} onClick={() => { setRejectOpen(false); setRejectFinal(false); setRejectReason(''); }}>{lang === 'ar' ? 'إلغاء' : 'Cancel'}</button>
+              <button type="button" className={`${buttonStyle} bg-rose-700 text-white`} disabled={Boolean(activeDecision) || (!rejectFinal && !rejectReason.trim())} onClick={() => decide('reject')}>{lang === 'ar' ? 'تأكيد الرفض' : 'Confirm rejection'}</button>
+            </div>
+          </section>}
           {busy && <span role="status" className="basis-full text-xs text-slate-500 dark:text-neutral-400">{lang === 'ar' ? 'جاري حفظ القرار…' : 'Saving decision…'}</span>}
           {!submission && <p className="basis-full text-xs text-slate-500 dark:text-neutral-400">{labels.parentMissing}</p>}
         </>}
