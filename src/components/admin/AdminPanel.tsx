@@ -90,7 +90,7 @@ import {
 
 import { compressImage, uploadToCloudinary, deleteFromCloudinary } from '../../utils/cloudinary';
 import { sendBroadcastPushNotification, getPushSubscribersCount, playNotificationChime } from '../../lib/pushNotifications';
-import { loadAdChangeRequests, reviewAdChangeRequest, loadAdLifecycleInventory, reserveAdReference, auditAdReference, scanAdLifecyclePage, planApprovedAdMaintenance, applyApprovedAdMaintenance } from '../../lib/adChangeRequests';
+import { loadAdChangeRequests, reviewAdChangeRequest, loadAdLifecycleInventory, reserveAdReference, auditAdReference, scanAdLifecyclePage } from '../../lib/adChangeRequests';
 import { getAdSubmissionReviewKind, reviewAdSubmission } from '../../lib/reviewAdSubmission';
 
 type AdLanguageResolution = ReturnType<typeof resolveSubmissionLanguage>;
@@ -155,7 +155,6 @@ export const AdminPanel: React.FC = () => {
   const [dbSubTab, setDbSubTab] = useState<'events' | 'submissions' | 'notifications' | 'schema'>('events');
   const [auditReference, setAuditReference] = useState('');
   const [fullAdScan, setFullAdScan] = useState<number | null>(null);
-  const [maintenanceBusy, setMaintenanceBusy] = useState(false);
   const [selectedJsonDoc, setSelectedJsonDoc] = useState<{ id: string; title: string; data: any } | null>(null);
   const [qrEventDoc, setQrEventDoc] = useState<{ id: string; title: string; bookingOccurrenceId?: string } | null>(null);
   const [viewingAttendeesEvent, setViewingAttendeesEvent] = useState<DanceEvent | null>(null);
@@ -1440,33 +1439,6 @@ export const AdminPanel: React.FC = () => {
     }
   };
 
-  const openApprovedAdMaintenance = async () => {
-    if (maintenanceBusy) return;
-    setMaintenanceBusy(true);
-    try {
-      const data = await planApprovedAdMaintenance();
-      setSelectedJsonDoc({id:'approved-ad-maintenance',title:lang==='ar'?'معالجة الإعلانات القديمة':'Historical ad maintenance',data});
-    } catch (error) {
-      alert(lang==='ar'?'تعذر فحص الحالات الثلاث. تحقق من دخول حساب المالك.':'Could not inspect the three records. Sign in as the owner.');
-    } finally { setMaintenanceBusy(false); }
-  };
-  const executeApprovedAdMaintenance = async (reference: number) => {
-    if (maintenanceBusy) return;
-    const message = reference===3878
-      ? (lang==='ar'?'إصلاح ربط الإعلان 3878 بصاحبه دون حذف الإعلان أو تغيير بياناته؟':'Repair ad 3878 ownership linkage without deleting its content?')
-      : (lang==='ar'?`حذف طلب الإعلان ${reference} وفاتورته ووسائطه المؤكدة نهائيًا؟`:`Permanently delete ad request ${reference}, invoice and verified media?`);
-    if (!await triggerConfirm(message)) return;
-    setMaintenanceBusy(true);
-    try {
-      const result=await applyApprovedAdMaintenance(reference);
-      if(result.row.state!=='done') throw new Error(result.row.reason||'MAINTENANCE_NOT_CONFIRMED');
-      const data=await planApprovedAdMaintenance();
-      setSelectedJsonDoc({id:'approved-ad-maintenance',title:lang==='ar'?'نتيجة معالجة الإعلانات القديمة':'Historical ad maintenance result',data:{...data,lastResult:result.row}});
-    } catch(error) {
-      alert(lang==='ar'?'لم نحصل على تأكيد نجاح العملية. أعد الفحص قبل تكرارها.':'Operation was not confirmed. Reinspect before retrying.');
-    } finally { setMaintenanceBusy(false); }
-  };
-
   const openLifecycleInventory = async (cursor?: string) => {
     try {
       const result = await loadAdLifecycleInventory(cursor);
@@ -1765,25 +1737,12 @@ export const AdminPanel: React.FC = () => {
                 <div className="flex-1 min-h-0 overflow-auto my-3 px-1">
                   <AdScanReport report={selectedJsonDoc.data} lang={lang} />
                 </div>
-              ) : selectedJsonDoc.id === 'approved-ad-maintenance' ? (
-                <div dir={lang==='ar'?'rtl':'ltr'} className="flex-1 min-h-0 overflow-auto my-3 space-y-2 text-white">
-                  {selectedJsonDoc.data.rows.map((row: any) => <div key={row.id} className="rounded-xl border border-white/10 p-3 space-y-2 text-sm">
-                    <div className="font-bold">#{row.reference} — {row.reference===3878?(lang==='ar'?'إصلاح الربط':'Repair link'):(lang==='ar'?'حذف طلب قديم':'Delete detached request')}</div>
-                    <div>{row.state==='ready'?(lang==='ar'?'جاهز بعد التحقق':'Verified, ready'):row.state==='done'?(lang==='ar'?'تم / لا يحتاج إجراء':'Completed / no action needed'):(lang==='ar'?'متوقف لحين المراجعة':'Blocked pending review')}</div>
-                    {row.reason && <p dir="ltr" className="text-xs break-all text-amber-300">{row.reason}</p>}
-                    {row.state==='ready' && <button type="button" disabled={maintenanceBusy} onClick={()=>void executeApprovedAdMaintenance(row.reference)} className={`rounded-lg px-3 py-2 text-xs font-bold disabled:opacity-50 ${row.reference===3878?'bg-blue-700':'bg-red-700'}`}>{row.reference===3878?(lang==='ar'?'إصلاح الربط':'Repair link'):(lang==='ar'?'حذف الطلب نهائيًا':'Delete request permanently')}</button>}
-                  </div>)}
-                  {selectedJsonDoc.data.lastResult?.skippedMedia>0 && <p className="text-xs text-amber-300">{lang==='ar'?'تم حذف الطلب، وتعذر حذف بعض الوسائط القديمة.':'Request removed; some legacy media were not deleted.'}</p>}
-                </div>
               ) : (
                 <div className="flex-1 overflow-auto p-4 bg-neutral-950 rounded-2xl my-3 border border-white/5 font-mono text-xs text-blue-300 leading-relaxed text-left" dir="ltr">
                   <pre className="whitespace-pre-wrap break-words">{JSON.stringify(selectedJsonDoc.data, null, 2)}</pre>
                 </div>
               )}
               <div className="flex flex-wrap justify-end gap-2 pt-2">
-                {selectedJsonDoc.id === 'ad-full-scan' && selectedJsonDoc.data.items?.some((row: any)=>row.collection==='ad_submissions' && [1015,1022,3878].includes(Number(row.reference)) && row.issues?.length) && (
-                  <button type="button" disabled={maintenanceBusy} onClick={()=>void openApprovedAdMaintenance()} className="rounded-xl bg-blue-700 px-3 py-2 text-xs font-bold text-white disabled:opacity-50">{lang==='ar'?'معالجة الحالات الثلاث القديمة':'Review three historical cases'}</button>
-                )}
                 {selectedJsonDoc.id === 'ad-lifecycle' && typeof selectedJsonDoc.data?.nextCursor === 'string' && (
                   <button type="button" onClick={() => openLifecycleInventory(selectedJsonDoc.data.nextCursor)}
                     className="rounded-xl bg-neutral-700 px-4 py-2 text-xs font-bold text-white">

@@ -511,7 +511,7 @@ async function discoverLegacyRejections(db) {
   await state.set({ version: 2, done: page.size < legacyPageSize, cursor: page.size === legacyPageSize ? page.docs.at(-1).id : null });
 }
 
-export async function sweepRejectedSubmissions(db, { now, config, removeMedia, getReferences, submissionId, advertiserId, rejectedOnly, manualGuard }) {
+export async function sweepRejectedSubmissions(db, { now, config, removeMedia, getReferences, submissionId, advertiserId, rejectedOnly }) {
   const submissions = db.collection('ad_submissions');
   const manual = submissionId !== undefined;
   if (!manual) await discoverLegacyRejections(db);
@@ -526,7 +526,7 @@ export async function sweepRejectedSubmissions(db, { now, config, removeMedia, g
         const fresh = await tx.get(item.ref);
         const ad = fresh.data();
         if (!ad || (ad.status !== 'rejected' && !(manual || ad.rejectionPurgeStarted))) return null;
-        if (manual && (ad.advertiserId !== advertiserId || (rejectedOnly && ad.status !== 'rejected') || (manualGuard && !manualGuard(ad)))) return null;
+        if (manual && (ad.advertiserId !== advertiserId || (rejectedOnly && ad.status !== 'rejected'))) return null;
         if ((ad.rejectionPurgeStarted || !manual) && !(dateMillis(ad.rejectionDueAt) <= now)) return null;
         const diagnostic = {};
         const plan = await orphanPlan(tx, db, fresh, 'ad_submissions', now, manual, diagnostic);
@@ -546,7 +546,7 @@ export async function sweepRejectedSubmissions(db, { now, config, removeMedia, g
       await db.runTransaction(async tx => {
         const fresh = await tx.get(item.ref);
         if (fresh.get('rejectionPurgeToken') !== token || fresh.get('status') !== locked.snapshot.get('status')
-          || (manual && (fresh.get('advertiserId') !== advertiserId || (manualGuard && !manualGuard(fresh.data()))))) {
+          || (manual && fresh.get('advertiserId') !== advertiserId)) {
           throw new Error('REJECTION_PURGE_LEASE_LOST');
         }
         const current = await orphanPlan(tx, db, fresh, 'ad_submissions', now, manual);
@@ -830,78 +830,10 @@ export async function auditAdReference(db, reference, now = Date.now(), config =
     eligibility, marketingRulesByReference: referenceRules.data().count };
 }
 
-// Temporary maintenance for the three owner-approved historical records.
-const detachedMaintenance = [
-  { id: 'sub_1785669741309', reference: 1015, recorded: 'ev_vip_1785673506879', status: 'archived', former: 'ev-1785673506880' },
-  { id: 'sub_1788176872121', reference: 1022, recorded: 'ev_free_1788176994974', status: 'approved', former: 'ev-1788176994974' },
-];
-const repairMaintenance = { id: 'sub-adm-1795360243041', eventId: 'ev-adm-1795360242334', reference: 3878 };
-const sameRef = (value, reference) => String(value ?? '') === String(reference);
-const detachedGuard = (data, item, owner) => Boolean(data && data.advertiserId && data.advertiserId === owner
-  && data.status === item.status && sameRef(data.eventRef, item.reference) && data.eventData?.id === item.recorded
-  && (data.eventData?.eventRef == null || sameRef(data.eventData.eventRef, item.reference))
-  && !data.renewalRequest && !data.renewalDetails && !data.mediaChangeRequest);
-
-async function inspectDetachedMaintenance(tx, db, item, now) {
-  const snapshot = await tx.get(db.collection('ad_submissions').doc(item.id));
-  if (!snapshot.exists) return { reference:item.reference, id:item.id, state:'done' };
-  const data = snapshot.data(), diagnostic = {};
-  const blocked = reason => ({ reference:item.reference, id:item.id, state:'blocked', reason });
-  if (!detachedGuard(data,item,data.advertiserId)) return blocked('REQUEST_IDENTITY_CHANGED');
-  if ((await tx.get(db.collection('events').doc(item.former))).exists) return blocked('FORMER_PUBLICATION_EXISTS');
-  if (data.rejectionPurgeStarted && !(dateMillis(data.rejectionDueAt) <= now)) return blocked('PURGE_ALREADY_RUNNING');
-  if (typeof snapshot.ref.listCollections !== 'function' || (await snapshot.ref.listCollections()).length) return blocked('NESTED_RECORDS_REQUIRE_REVIEW');
-  const plan = await orphanPlan(tx, db, snapshot, 'ad_submissions', now, true, diagnostic);
-  if (!plan) return blocked(diagnostic.reason || 'ORPHAN_UNVERIFIED');
-  return { reference:item.reference, id:item.id, state:'ready', records:plan.records.length };
-}
-
-async function inspectAdminPublicationRepair(tx, db, actor, apply) {
-  const {id,eventId,reference} = repairMaintenance;
-  const result = { reference, id, eventId };
-  const blocked = reason => ({ ...result, state:'blocked', reason });
-  const events=db.collection('events'), submissions=db.collection('ad_submissions');
-  const [event,sub] = await tx.getAll(events.doc(eventId),submissions.doc(id));
-  if (!event.exists && !sub.exists) return {...result,state:'done'};
-  const e=event.data(), s=sub.data(), nested=s?.eventData;
-  if (!e || !s || !nested || s.advertiserId !== actor.uid || nested.id !== eventId || s.status !== 'approved'
-      || !sameRef(e.eventRef,reference) || !sameRef(s.eventRef,reference) ||
-      (nested.eventRef != null && !sameRef(nested.eventRef,reference))) return blocked('ADMIN_REQUEST_IDENTITY_UNVERIFIED');
-  if ([e.creatorId,nested.creatorId].some(value => value && value !== actor.uid) ||
-      [e.adSubmissionId,e.archiveSubmissionId,nested.adSubmissionId,nested.archiveSubmissionId].some(value => value && value !== id)) return blocked('OWNERSHIP_OR_LINK_CONFLICT');
-  if (e.creatorId===actor.uid && e.adSubmissionId===id && linkedAdSubmission(e,eventId,s,id)) return {...result,state:'done'};
-  if (e.isEmpty || !isPublishedAd(e) || e.adPurgeStarted || e.renewalRequestId || s.rejectionPurgeStarted ||
-      s.renewalRequest || s.renewalDetails || s.mediaChangeRequest) return blocked('ACTIVE_REVIEW_OR_PURGE');
-  const adminOrigin = e.createdSource === 'admin' || e.createdByAdmin === true || nested.createdSource === 'admin' || nested.createdByAdmin === true;
-  const titleMatches = ['titleAr','titleEn'].some(key => typeof e[key] === 'string' && e[key].trim() && e[key] === (nested[key] || s[key]));
-  const mediaMatches = typeof e.mediaUrl === 'string' && e.mediaUrl.length > 0 && e.mediaUrl === (nested.mediaUrl || s.mediaUrl);
-  if (!adminOrigin || s.invoiceNumber !== 'DWM-ADM-484246' || !titleMatches || !mediaMatches) return blocked('ADMIN_CREATION_EVIDENCE_MISSING');
-  const refs=[reference,String(reference)];
-  const [sameEvents,outer,inner,claims,canonical,archive,changes,changeTarget] = await Promise.all([
-    tx.get(events.where('eventRef','in',refs)), tx.get(submissions.where('eventRef','in',refs)),
-    tx.get(submissions.where('eventData.eventRef','in',refs)),tx.get(submissions.where('eventData.id','==',eventId)),
-    tx.get(events.where('adSubmissionId','==',id)),tx.get(events.where('archiveSubmissionId','==',id)),
-    tx.get(db.collection('ad_change_requests').where('eventId','==',eventId)),
-    tx.get(db.collection('ad_change_requests').where('targetId','==',id)),
-  ]);
-  if (sameEvents.docs.length !== 1 || sameEvents.docs[0].id !== eventId ||
-      [...outer.docs,...inner.docs,...claims.docs].some(doc=>doc.id!==id) ||
-      [...canonical.docs,...archive.docs].some(doc=>doc.id!==eventId) ||
-      !changes.empty || !changeTarget.empty) return blocked('COMPETING_PUBLICATION_OR_REVIEW');
-  const patch={creatorId:actor.uid,adSubmissionId:id};
-  if (!linkedAdSubmission({...e,...patch},eventId,s,id)) return blocked('REPAIR_VALIDATION_FAILED');
-  if (apply) {
-    tx.update(event.ref,patch);
-    tx.update(sub.ref,{eventData:{...nested,...patch}});
-  }
-  return {...result,state:apply?'done':'ready', repaired:apply};
-}
-
 export function createAdCleanupHandler({
   getDb = getAdminDb,
   verifyUser = verifyRequestUser,
   canWrite = () => process.env.VERCEL_ENV === 'production' && process.env.AD_LIFECYCLE_PURGE_ENABLED === 'true',
-  allowHistoricalMaintenance = () => process.env.VERCEL_ENV === 'preview' && process.env.VERCEL_GIT_COMMIT_REF === 'ai-studio-cityeve',
   clock = Date.now,
   removeMedia = destroyLifecycleAsset,
   getMediaConfig = cloudinarySettings,
@@ -986,38 +918,6 @@ export function createAdCleanupHandler({
       const { action, cursor, reference } = req.body || {};
       if (action === 'audit-reference' && Number.isSafeInteger(reference) && reference > 0) {
         return res.status(200).json(await auditAdReference(db, reference, clock(), getMediaConfig()));
-      }
-      if (action === 'plan-approved-ad-maintenance' || action === 'apply-approved-ad-maintenance') {
-        const ownerVerified = actor.email_verified === true && String(actor.email).toLowerCase() === owner;
-        if (!ownerVerified || !allowHistoricalMaintenance()) return res.status(403).json({error:'MAINTENANCE_NOT_AUTHORIZED'});
-        const apply = action === 'apply-approved-ad-maintenance';
-        const selected = req.body.reference;
-        if (apply && (req.body.confirmation !== 'APPLY_APPROVED_AD_MAINTENANCE' || ![1015,1022,3878].includes(selected))) return res.status(400).json({error:'INVALID_MAINTENANCE_ACTION'});
-        if (!apply) {
-          const rows = await db.runTransaction(async tx => {
-            const detached = await Promise.all(detachedMaintenance.map(item=>inspectDetachedMaintenance(tx,db,item,clock())));
-            const repair = await inspectAdminPublicationRepair(tx,db,actor,false);
-            return [...detached,repair];
-          },{readOnly:true});
-          return res.status(200).json({readOnly:true,rows});
-        }
-        if (selected === 3878) {
-          const row = await db.runTransaction(tx=>inspectAdminPublicationRepair(tx,db,actor,true));
-          return res.status(row.state==='blocked'?409:200).json({row});
-        }
-        const item = detachedMaintenance.find(row=>row.reference===selected);
-        const plan = await db.runTransaction(tx=>inspectDetachedMaintenance(tx,db,item,clock()),{readOnly:true});
-        if (plan.state !== 'ready') return res.status(plan.state==='done'?200:409).json({row:plan});
-        const submission = await db.collection('ad_submissions').doc(item.id).get();
-        const advertiserId = submission.get('advertiserId');
-        if (!detachedGuard(submission.data(),item,advertiserId)) return res.status(409).json({error:'REQUEST_IDENTITY_CHANGED'});
-        const config = getMediaConfig();
-        let references;
-        const result = await sweepRejectedSubmissions(db,{now:clock(),config,removeMedia,
-          getReferences:()=>references??=loadAssetReferences(db,config.cloudName),submissionId:item.id,advertiserId,
-          manualGuard:data=>detachedGuard(data,item,advertiserId)});
-        if (result.failed || !result.removed.length) return res.status(409).json({error:'DETACHED_CLEANUP_NOT_CONFIRMED'});
-        return res.status(200).json({row:{reference:selected,id:item.id,state:'done',skippedMedia:result.removed[0].skipped.length}});
       }
       if (action === 'scan-all-ads') {
         try { parseScanCursor(cursor); } catch { return res.status(400).json({ error: 'INVALID_SCAN_CURSOR' }); }

@@ -904,61 +904,37 @@ test('full ad scan visits all three collections including active records, old co
   assert.deepEqual(db.effects, []);
 });
 
-function historicalMaintenanceFixture() {
-  const id='ev-adm-1795360242334', sub='sub-adm-1795360243041';
-  const e={id,eventRef:3878,createdSource:'admin',titleEn:'Disco Night – Free Dance',mediaUrl:'https://example.test/old.jpg',eventDate:'2026-11-24'};
-  return {
-    'users/owner':{isAdmin:true}, 'users/other':{isAdmin:true},
-    ['events/'+id]:e,
-    ['ad_submissions/'+sub]:{advertiserId:'owner',status:'approved',eventRef:3878,invoiceNumber:'DWM-ADM-484246',eventData:{...e}},
-    'ad_submissions/sub_1785669741309':{advertiserId:'other-advertiser',status:'archived',eventRef:1015,eventData:{id:'ev_vip_1785673506879',eventRef:1015}},
-    'ad_submissions/sub_1788176872121':{advertiserId:'other-advertiser',status:'approved',eventRef:1022,eventData:{id:'ev_free_1788176994974',eventRef:1022}},
-    'events/live':{eventRef:3881,titleEn:'Keep'},
-  };
-}
-const maintenanceHandler=db=>createAdCleanupHandler({getDb:()=>db,verifyUser:async req=>({uid:req.actor,email:req.actor==='owner'?'waelvts@gmail.com':'other@example.test',email_verified:true}),canWrite:()=>false,allowHistoricalMaintenance:()=>true,clock:()=>now,getMediaConfig:()=>config,removeMedia:async()=>assert.fail('No verified media in fixture')});
-const maintenanceApply=reference=>({action:'apply-approved-ad-maintenance',reference,confirmation:'APPLY_APPROVED_AD_MAINTENANCE'});
-test('approved historical maintenance repairs unique admin publication and deletes detached requests via existing pipeline',async()=>{
-  const db=store(historicalMaintenanceFixture()), handler=maintenanceHandler(db);
-  const plan=await invoke(handler,{method:'POST',actor:'owner',body:{action:'plan-approved-ad-maintenance'}});
-  assert.equal(plan.code,200);assert.deepEqual(db.effects,[]);
-  assert.equal((await invoke(handler,{method:'POST',actor:'owner',body:maintenanceApply(1015)})).code,200);
-  assert.equal((await invoke(handler,{method:'POST',actor:'owner',body:maintenanceApply(1022)})).code,200);
-  assert.equal((await invoke(handler,{method:'POST',actor:'owner',body:maintenanceApply(3878)})).code,200);
-  assert.equal(db.records.has('ad_submissions/sub_1785669741309'),false);
-  assert.equal(db.records.has('ad_submissions/sub_1788176872121'),false);
-  const event=db.records.get('events/ev-adm-1795360242334');
-  assert.equal(event.creatorId,'owner');assert.equal(event.adSubmissionId,'sub-adm-1795360243041');assert.equal(event.titleEn,'Disco Night – Free Dance');
-  assert.equal(db.records.get('events/live').titleEn,'Keep');
-  const scan=await scanAdLifecyclePage(db,null,now);
-  assert.equal(scan.items.find(row=>row.reference===3878).verifiedSubmissionId,'sub-adm-1795360243041');
-});
-test('historical maintenance refuses another admin, other records, missing provenance or competing claims',async()=>{
-  const fixture=historicalMaintenanceFixture();
-  const db=store(fixture),handler=maintenanceHandler(db);
-  assert.equal((await invoke(handler,{method:'POST',actor:'other',body:maintenanceApply(3878)})).code,403);
-  assert.equal((await invoke(handler,{method:'POST',actor:'owner',body:maintenanceApply(3881)})).code,400);
+
+test('detached approved requests use normal owner deletion and reject competing or protected historical links', async()=>{
+  const ad={advertiserId:'owner',status:'archived',eventRef:4100,eventData:{id:'missing-event',eventRef:4100}};
+  const fixture={'ad_submissions/request':ad,'events/live':{eventRef:4200,titleEn:'Keep'}};
+  const handlerFor=db=>createAdCleanupHandler({getDb:()=>db,verifyUser:async req=>({uid:req.actor}),canWrite:()=>true,clock:()=>now,getMediaConfig:()=>config,removeMedia:async()=>assert.fail('unexpected media')});
+  const body={action:'discard-unpublished-ad',submissionId:'request'};
+  const db=store(fixture), handler=handlerFor(db);
+  assert.equal((await invoke(handler,{method:'POST',actor:'other',body})).code,409);
   assert.deepEqual(db.effects,[]);
+  assert.equal((await invoke(handler,{method:'POST',actor:'owner',body})).code,200);
+  assert.equal(db.records.has('ad_submissions/request'),false);
+  assert.equal(db.records.get('events/live').titleEn,'Keep');
   for(const extra of [
-    {'events/ev-adm-1795360242334':{...fixture['events/ev-adm-1795360242334'],creatorId:'other'}},
-    {'ad_submissions/competing':{eventRef:3878,eventData:{id:'ev-adm-1795360242334'}}},
-    {'ad_submissions/sub-adm-1795360243041':{...fixture['ad_submissions/sub-adm-1795360243041'],invoiceNumber:'wrong'}},
+    {'events/missing-event':{eventRef:4100}},
+    {'ad_submissions/competing':{eventRef:4100}},
+    {'marketer_ledger/keep':{eventId:'missing-event'}},
+    {'users/other':{bookedEventIds:['missing-event']}},
+    {'notifications/conflict':{relatedEventId:'request',targetEventId:'live'}},
   ]){
-    const changed=store({...fixture,...extra});
-    assert.equal((await invoke(maintenanceHandler(changed),{method:'POST',actor:'owner',body:maintenanceApply(3878)})).code,409);
-    assert.deepEqual(changed.effects,[]);
+    const protectedDb=store({...fixture,...extra});
+    assert.equal((await invoke(handlerFor(protectedDb),{method:'POST',actor:'owner',body})).code,409);
+    assert.deepEqual(protectedDb.effects,[]);
   }
 });
-test('detached maintenance blocks publication, competing request, financial or nested dependencies',async()=>{
-  for(const extra of [
-    {'events/ev_vip_1785673506879':{eventRef:1015}},
-    {'events/ev-1785673506880':{isEmpty:true,eventRef:1015}},
-    {'ad_submissions/competitor':{eventRef:1015}},
-    {'marketer_ledger/keep':{eventId:'ev_vip_1785673506879'}},
-    {'ad_submissions/sub_1785669741309/nested/keep':{value:1}},
-  ]){
-    const db=store({...historicalMaintenanceFixture(),...extra});
-    assert.equal((await invoke(maintenanceHandler(db),{method:'POST',actor:'owner',body:maintenanceApply(1015)})).code,409);
-    assert.deepEqual(db.effects,[]);
-  }
+test('a verified expired admin publication can be discarded by its owner through the ordinary path',async()=>{
+  const db=store(eventRecords({adSubmissionId:'request',createdSource:'admin',adExpiresAt:iso(now-dayMs),eventDate:'2026-11-24'}, {eventRef:1005}));
+  const handler=createAdCleanupHandler({getDb:()=>db,verifyUser:async req=>({uid:req.actor}),canWrite:()=>true,clock:()=>now,getMediaConfig:()=>config,removeMedia:async()=>{}});
+  const body={action:'discard-unpublished-ad',submissionId:'request'};
+  assert.equal((await invoke(handler,{method:'POST',actor:'other',body})).code,409);
+  assert.deepEqual(db.effects,[]);
+  assert.equal((await invoke(handler,{method:'POST',actor:'owner',body})).code,200);
+  assert.equal(db.records.has('events/example'),false);
+  assert.equal(db.records.has('ad_submissions/request'),false);
 });
