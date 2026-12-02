@@ -3,7 +3,7 @@ import { isOwnedAdMedia, parseCloudinaryAsset } from '../lifecycleMedia.js';
 import { admin, getAdminDb, verifyRequestUser } from '../firebaseAdmin.js';
 
 import {
-  adLifecycleVersion, adRenewalDeadline, canRequestAdRenewal, dateMillis, dayMs, hasValidSubmissionEnd, isAdPurgeLocked, isPublishedAd, verifiedAdExpiry,
+  adLifecycleVersion, adRenewalDeadline, canRequestAdRenewal, dateMillis, dayMs, hasValidSubmissionEnd, hasAdPublicationIdentity, isAdPurgeLocked, isPublishedAd, verifiedAdExpiry,
 } from '../../../shared/eventExpiry.js';
 import { eventForAdSubmission, isRenewalRequest, pendingAdRenewal, validPendingRenewal } from '../adRenewal.js';
 import { reserveEventReference } from '../adReferences.js';
@@ -231,6 +231,17 @@ async function createRequest(db, targetId, requestType, proposedData, actor, clo
   });
 }
 
+async function assertUnpublishedRequest(tx, db, snap) {
+  if (hasAdPublicationIdentity(snap.data())) throw new Error('INVALID_REJECTION_TARGET');
+  const events = db.collection('events');
+  const [direct, canonical, legacy] = await Promise.all([
+    tx.getAll(events.doc(snap.id), events.doc('ev-ad-' + snap.id)),
+    tx.get(events.where('adSubmissionId', '==', snap.id).limit(1)),
+    tx.get(events.where('archiveSubmissionId', '==', snap.id).limit(1)),
+  ]);
+  if (direct.some(doc => doc.exists) || !canonical.empty || !legacy.empty) throw new Error('INVALID_REJECTION_TARGET');
+}
+
 async function rejectSubmission(db, targetId, expectedSubmittedAt, reason, final, clock) {
   if (typeof final !== 'boolean' || (!final && (typeof reason !== 'string' || !reason.trim() || reason.trim().length > 1000))) throw new Error('INVALID_REJECTION_REASON');
   const ref = db.collection('ad_submissions').doc(targetId);
@@ -238,8 +249,7 @@ async function rejectSubmission(db, targetId, expectedSubmittedAt, reason, final
     const snap = await tx.get(ref);
     const ad = snap.data();
     if (!ad || ad.rejectionPurgeStarted || ad.status !== 'pending' || ad.submittedAt !== expectedSubmittedAt || ad.renewalRequest || ad.mediaChangeRequest) throw new Error('AD_SUBMISSION_ALREADY_REVIEWED');
-    const linked = await eventForAdSubmission(tx, db, snap);
-    if (linked?.exists) throw new Error('INVALID_REJECTION_TARGET');
+    await assertUnpublishedRequest(tx, db, snap);
     const now = clock();
     const rejectedAt = new Date(now).toISOString();
     const note = final ? '' : reason.trim();
@@ -265,7 +275,7 @@ async function resubmitRejected(db, targetId, input, actor, clock, getMediaConfi
     const ad = snap.data();
     if (!ad || ad.advertiserId !== actor.uid) throw new Error('FORBIDDEN');
     if (!canResubmitRejectedAd(ad, clock())) throw new Error('AD_RESUBMISSION_CLOSED');
-    if (await eventForAdSubmission(tx, db, snap)) throw new Error('INVALID_REJECTION_TARGET');
+    await assertUnpublishedRequest(tx, db, snap);
     const proposed = safeProposedData(input || {});
     // The existing correction form edits content, not the purchased package or language.
     const content = ['titleAr', 'titleEn', 'descriptionAr', 'descriptionEn', 'mediaUrl', 'mediaType'];

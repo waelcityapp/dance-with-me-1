@@ -1,5 +1,5 @@
 import { defaultAdPricing } from '../../shared/adPricing.js';
-import { hasValidSubmissionEnd, isValidMediaUrl, isAdPurgeLocked, verifiedAdExpiry, adLifecycleVersion, adRenewalDeadline } from '../../shared/eventExpiry.js';
+import { hasValidSubmissionEnd, isValidMediaUrl, isAdPurgeLocked, verifiedAdExpiry, adLifecycleVersion, adRenewalDeadline, hasAdPublicationIdentity, sameAdPublicationIdentity, linkedAdSubmission } from '../../shared/eventExpiry.js';
 export { isValidMediaUrl };
 import { initializeApp, getApps } from 'firebase/app';
 import { 
@@ -256,8 +256,13 @@ export async function saveEventToFirestore(event: DanceEvent, { publish = false,
       await validateAdMedia(submission?.id || eventId, [event, ...(submission ? [submission] : [])]);
       await runTransaction(db, async tx => {
         if ((await tx.get(docRef)).exists()) throw new Error('AD_ALREADY_PUBLISHED');
+        if (!submission || event.adSubmissionId !== submission.id || submission.status !== 'approved'
+          || submission.eventData?.id !== eventId || submission.eventRef !== event.eventRef
+          || submission.advertiserId !== event.creatorId) throw new Error('AD_SUBMISSION_EVENT_MISMATCH');
+        const submissionRef = doc(db, COLLECTIONS.AD_SUBMISSIONS, submission.id);
+        if ((await tx.get(submissionRef)).exists()) throw new Error('AD_SUBMISSION_ALREADY_EXISTS');
         tx.set(docRef, sanitizeForFirestore({ ...event, id: eventId, adMediaPolicyVersion: 2 }));
-        if (submission) tx.set(doc(db, COLLECTIONS.AD_SUBMISSIONS, submission.id), sanitizeForFirestore({ ...submission, adMediaPolicyVersion: 2 }));
+        tx.set(submissionRef, sanitizeForFirestore({ ...submission, adMediaPolicyVersion: 2 }));
       });
     } else {
       // Ordinary edits, pause and position controls must not restore a stale renewal or purge state.
@@ -280,9 +285,34 @@ export async function saveEventToFirestore(event: DanceEvent, { publish = false,
         const expiry = verifiedAdExpiry({ ...current, ...schedule });
         if (changed && current.renewalRequestId) throw new Error('AD_RENEWAL_PENDING');
         if (changed && !Number.isFinite(expiry)) throw new Error('INVALID_AD_EXPIRY');
-        tx.update(docRef, sanitizeForFirestore({ ...editable, ...schedule, id: eventId,
+        const patch = sanitizeForFirestore({ ...editable, ...schedule, id: eventId,
           ...(changed && current.lifecycleVersion === adLifecycleVersion ? { lifecycleDueAt: new Date(adRenewalDeadline(expiry)).toISOString() } : {}),
-        }));
+        });
+        // Administrative content edits must update the verified request in the same transaction.
+        // Do not create a missing request or match another ad using only its public reference.
+        if (editSchedule) {
+          const link = current.adSubmissionId || current.archiveSubmissionId;
+          const linkedId = link || (/^(ad_|sub_)/.test(eventId) ? eventId : null);
+          if (linkedId) {
+            const subRef = doc(db, COLLECTIONS.AD_SUBMISSIONS, linkedId);
+            const subSnap = await tx.get(subRef);
+            if (link && !subSnap.exists()) throw new Error('LINKED_AD_SUBMISSION_MISSING');
+            if (subSnap.exists()) {
+              const ad = subSnap.data();
+              if (!linkedAdSubmission(current, eventId, ad, linkedId) || ad.rejectionPurgeStarted
+                || !['approved', 'archived'].includes(ad.status)) throw new Error('AD_SUBMISSION_EVENT_MISMATCH');
+              const nextEvent = { ...current, ...patch };
+              tx.update(subRef, sanitizeForFirestore({
+                titleAr: nextEvent.titleAr, titleEn: nextEvent.titleEn,
+                descriptionAr: nextEvent.descriptionAr, descriptionEn: nextEvent.descriptionEn,
+                category: nextEvent.category, subcategory: nextEvent.subcategory, styles: nextEvent.styles,
+                mediaUrl: nextEvent.mediaUrl, mediaType: nextEvent.mediaType, thumbnailUrl: nextEvent.thumbnailUrl,
+                retiredMediaUrls: nextEvent.retiredMediaUrls, eventData: nextEvent,
+              }));
+            }
+          }
+        }
+        tx.update(docRef, patch);
       });
     }
     return true;
@@ -521,6 +551,13 @@ export async function saveAdSubmissionToFirestore(submission: AdSubmission): Pro
     const docRef = doc(db, COLLECTIONS.AD_SUBMISSIONS, subId);
     await runTransaction(db, async tx => {
       const current = (await tx.get(docRef)).data() as AdSubmission | undefined;
+      if (!current && (submission.status !== 'pending' || hasAdPublicationIdentity(submission))) throw new Error('INVALID_NEW_AD_IDENTITY');
+      if (current && (!sameAdPublicationIdentity(current, submission) || current.rejectionPurgeStarted
+        || current.advertiserId !== submission.advertiserId)) throw new Error('AD_SUBMISSION_IDENTITY_CHANGED');
+      if (current?.eventData?.id && submission.status === 'pending' && submission.mediaChangeRequest) {
+        const published = await tx.get(doc(db, COLLECTIONS.EVENTS, current.eventData.id));
+        if (!published.exists() || isAdPurgeLocked(published.data()) || !linkedAdSubmission(published.data(), published.id, current, subId)) throw new Error('LINKED_AD_NOT_FOUND');
+      }
       const newReview = !current || (submission.status === 'pending'
         && (current.status !== 'pending' || current.submittedAt !== submission.submittedAt));
       const scheduleFields = ['eventDate', 'eventStartTime', 'eventEndDate', 'eventEndTime', 'endDate'] as const;

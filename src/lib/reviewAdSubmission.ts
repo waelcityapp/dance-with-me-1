@@ -1,4 +1,4 @@
-import { adLifecycleVersion, adRenewalDeadline, hasValidSubmissionEnd, verifiedAdExpiry, dayMs, isAdPurgeLocked, linkedAdSubmission } from '../../shared/eventExpiry.js';
+import { adLifecycleVersion, adRenewalDeadline, hasValidSubmissionEnd, verifiedAdExpiry, dayMs, isAdPurgeLocked, linkedAdSubmission, hasAdPublicationIdentity } from '../../shared/eventExpiry.js';
 import { retainReplacedMedia } from '../utils/cloudinary';
 import { doc, runTransaction } from 'firebase/firestore';
 import { db, sanitizeForFirestore, validateAdMedia } from './firebase';
@@ -141,6 +141,7 @@ export async function reviewAdSubmission(
       return { status: 'rejected' as const };
     }
     if (!options) throw new Error('APPROVAL_OPTIONS_REQUIRED');
+    if (expected.kind === 'new' && (hasAdPublicationIdentity(request) || options.linkedEventId)) throw new Error('AD_PUBLICATION_LINK_REVIEW_REQUIRED');
     const assets = [request, ...(request.eventData ? [request.eventData] : [])];
     if (request.adMediaPolicyVersion === 2) await validateAdMedia(request.id, assets);
     else {

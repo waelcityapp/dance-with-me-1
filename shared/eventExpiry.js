@@ -43,6 +43,18 @@ function publicationDateMillis(value) {
   return date > 0 && date <= 8640000000000000 - adRenewalDays * dayMs ? date : NaN;
 }
 
+// Publication identity is written only when the actual publication is committed.
+export function hasAdPublicationIdentity(request) {
+  return request?.eventRef != null || request?.eventData?.id != null || request?.eventData?.eventRef != null
+    || request?.eventData?.adSubmissionId != null || request?.eventData?.archiveSubmissionId != null;
+}
+
+export function sameAdPublicationIdentity(before, after) {
+  const identity = request => [request?.eventRef, request?.eventData?.id, request?.eventData?.eventRef,
+    request?.eventData?.adSubmissionId, request?.eventData?.archiveSubmissionId].map(value => value ?? null);
+  return identity(before).every((value, index) => value === identity(after)[index]);
+}
+
 export function linkedAdSubmission(event, eventId, request, requestId) {
   if (!event || !request || !eventId || !requestId) return false;
   if (request.eventData?.id && request.eventData.id !== eventId) return false;
