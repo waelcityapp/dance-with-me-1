@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { admin, getAdminDb, verifyRequestUser } from '../firebaseAdmin.js';
 import { validEventId } from '../adTrackingLinks.js';
 import {
-  adExpiryDetails, adLifecycleVersion, adSubmissionId, dateMillis, dayMs, getAdLifecycle, getPublishedAdState, isPublishedAd, linkedAdSubmission, verifiedAdExpiry,
+  adExpiryDetails, adLifecycleVersion, adSubmissionId, advertiserAdAction, dateMillis, dayMs, getAdLifecycle, getPublishedAdState, isPublishedAd, linkedAdSubmission, verifiedAdExpiry,
 } from '../../../shared/eventExpiry.js';
 import { eventForAdSubmission, pendingAdRenewal } from '../adRenewal.js';
 import { isExclusiveAd } from '../renewalProposal.js';
@@ -200,7 +200,7 @@ async function planPurge(db, eventSnapshot, submission, now, getReferences, conf
 }
 
 async function processEvent(db, snapshot, options) {
-  const { now, getReferences, config, removeMedia } = options;
+  const { now, getReferences, config, removeMedia, ownerDiscard } = options;
   const existing = snapshot.data();
   if (existing.isEmpty) return 'placeholder';
   if (!isPublishedAd(existing)) return 'unpublished';
@@ -222,6 +222,12 @@ async function processEvent(db, snapshot, options) {
 
     const expiry = verifiedAdExpiry(event, fresh.id, currentSubmission?.data(), currentSubmission?.id);
     const state = getAdLifecycle(expiry, now);
+    const ownerRequested = ownerDiscard ?? event.ownerDiscardRequested;
+    const ownerEligible = Boolean(ownerRequested && currentSubmission && currentSubmission.id === ownerRequested.submissionId
+      && currentSubmission.get('advertiserId') === ownerRequested.uid && !isExclusiveAd(event)
+      && Number.isFinite(expiry) && expiry <= now
+      && advertiserAdAction(currentSubmission.data(), event, now) === 'discard');
+    if (ownerDiscard && !ownerEligible) return 'changed';
     if (state.phase === 'unknown') {
       tx.update(fresh.ref, {
         lifecycleDueAt: iso(now + 7 * dayMs), lifecycleIssue: adExpiryDetails(event).issue ?? 'AD_SUBMISSION_OWNERSHIP_UNVERIFIED',
@@ -235,12 +241,13 @@ async function processEvent(db, snapshot, options) {
       ...(currentSubmission ? { adSubmissionId: currentSubmission.id } : {}),
     };
     if (pending) {
+      if (ownerDiscard) return 'reviewPending';
       if (pending.imported) tx.create(pending.ref, pending.data);
       tx.update(fresh.ref, { ...policy, lifecycleDueAt: null, renewalRequestId: pending.ref.id });
       return 'reviewPending';
     }
 
-    if (state.phase !== 'purge') {
+    if (state.phase !== 'purge' && !ownerEligible) {
       tx.update(fresh.ref, { ...policy, lifecycleDueAt: iso(state.deadline), renewalRequestId: null });
       return state.phase;
     }
@@ -248,8 +255,9 @@ async function processEvent(db, snapshot, options) {
     tx.update(fresh.ref, {
       ...policy, renewalRequestId: null, adPurgeStarted: true, lifecycleLeaseUntil: iso(now + leaseMs),
       lifecycleToken: token, lifecycleDueAt: iso(now + leaseMs), seoIndexable: false,
+      ...(ownerEligible ? { ownerDiscardRequested: ownerRequested } : {}),
     });
-    return { snapshot: fresh, submission: currentSubmission };
+    return { snapshot: fresh, submission: currentSubmission, ownerEligible };
   });
   if (typeof result === 'string') return result;
 
@@ -266,7 +274,9 @@ async function processEvent(db, snapshot, options) {
     }
     await db.runTransaction(async tx => {
       const fresh = await tx.get(snapshot.ref);
-      if (fresh.get('lifecycleToken') !== token || getAdLifecycle(verifiedAdExpiry(fresh.data()), now).phase !== 'purge') {
+      const expiry = verifiedAdExpiry(fresh.data());
+      if (fresh.get('lifecycleToken') !== token
+        || !(result.ownerEligible ? Number.isFinite(expiry) && expiry <= now : getAdLifecycle(expiry, now).phase === 'purge')) {
         throw new Error('AD_PURGE_LEASE_LOST');
       }
       if (result.submission) tx.delete(result.submission.ref);
@@ -297,7 +307,8 @@ async function orphanPlan(tx, db, snapshot, kind, now, immediate = false) {
   const data = snapshot.data();
   const submission = kind === 'ad_submissions';
   const rejected = submission && data.status === 'rejected' && !data.mediaChangeRequest;
-  const pendingDiscard = submission && data.status === 'pending' && (immediate || data.rejectionPurgeStarted);
+  const pendingDiscard = submission && ['pending', 'approved', 'archived'].includes(data.status)
+    && (immediate || data.rejectionPurgeStarted);
   const userDiscard = rejected || pendingDiscard;
   if (!(submission ? ['approved', 'archived', 'rejected'] : ['approved', 'rejected']).includes(data.status) && !pendingDiscard) return null;
   if (data.renewalRequest || data.renewalDetails || data.mediaChangeRequest || (!userDiscard && data.adMediaPolicyVersion === 2)) return null;
@@ -427,7 +438,7 @@ async function discoverLegacyRejections(db) {
   await state.set({ done: page.size < legacyPageSize, cursor: page.size === legacyPageSize ? page.docs.at(-1).id : null });
 }
 
-export async function sweepRejectedSubmissions(db, { now, config, removeMedia, getReferences, submissionId, advertiserId }) {
+export async function sweepRejectedSubmissions(db, { now, config, removeMedia, getReferences, submissionId, advertiserId, rejectedOnly }) {
   const submissions = db.collection('ad_submissions');
   const manual = submissionId !== undefined;
   if (!manual) await discoverLegacyRejections(db);
@@ -441,8 +452,8 @@ export async function sweepRejectedSubmissions(db, { now, config, removeMedia, g
       const locked = await db.runTransaction(async tx => {
         const fresh = await tx.get(item.ref);
         const ad = fresh.data();
-        if (!ad || (ad.status !== 'rejected' && !(ad.status === 'pending' && (manual || ad.rejectionPurgeStarted)))) return null;
-        if (manual && ad.advertiserId !== advertiserId) return null;
+        if (!ad || (ad.status !== 'rejected' && !(manual || ad.rejectionPurgeStarted))) return null;
+        if (manual && (ad.advertiserId !== advertiserId || (rejectedOnly && ad.status !== 'rejected'))) return null;
         if ((ad.rejectionPurgeStarted || !manual) && !(dateMillis(ad.rejectionDueAt) <= now)) return null;
         const plan = await orphanPlan(tx, db, fresh, 'ad_submissions', now, manual);
         if (!plan) {
@@ -458,7 +469,7 @@ export async function sweepRejectedSubmissions(db, { now, config, removeMedia, g
       const result = await removePurgeMedia(media, config, removeMedia);
       await db.runTransaction(async tx => {
         const fresh = await tx.get(item.ref);
-        if (fresh.get('rejectionPurgeToken') !== token || !['pending', 'rejected'].includes(fresh.get('status'))
+        if (fresh.get('rejectionPurgeToken') !== token || fresh.get('status') !== locked.snapshot.get('status')
           || (manual && fresh.get('advertiserId') !== advertiserId)) {
           throw new Error('REJECTION_PURGE_LEASE_LOST');
         }
@@ -677,8 +688,23 @@ export function createAdCleanupHandler({
         if (!validEventId(submissionId)) return res.status(400).json({ error: 'INVALID_SUBMISSION_ID' });
         if (!canWrite()) return res.status(503).json({ error: 'AD_PURGE_DISABLED' });
         const config = getMediaConfig();
+        let references;
+        const getReferences = () => references ??= loadAssetReferences(db, config.cloudName);
+        if (req.body.action === 'discard-unpublished-ad') {
+          const publication = await db.runTransaction(async tx => {
+            const submission = await tx.get(db.collection('ad_submissions').doc(submissionId));
+            return submission.get('advertiserId') === actor.uid ? eventForAdSubmission(tx, db, submission) : null;
+          }, { readOnly: true });
+          if (publication) {
+            const outcome = await processEvent(db, publication, { now: clock(), config, removeMedia, getReferences,
+              ownerDiscard: { submissionId, uid: actor.uid } });
+            if (outcome === 'failed') return res.status(503).json({ error: 'AD_LIFECYCLE_UNAVAILABLE' });
+            if (!outcome.report) return res.status(409).json({ error: 'AD_DISCARD_UNVERIFIED' });
+            return res.status(200).json({ success: true, skipped: outcome.report.skipped.length });
+          }
+        }
         const result = await sweepRejectedSubmissions(db, { now: clock(), config, removeMedia,
-          getReferences: () => loadAssetReferences(db, config.cloudName), submissionId, advertiserId: actor.uid });
+          getReferences, submissionId, advertiserId: actor.uid, rejectedOnly: req.body.action === 'discard-rejected-ad' });
         if (result.failed) return res.status(503).json({ error: 'AD_LIFECYCLE_UNAVAILABLE' });
         if (!result.removed.length) return res.status(409).json({ error: 'AD_DISCARD_UNVERIFIED' });
         return res.status(200).json({ success: true, skipped: result.removed[0].skipped.length });
@@ -695,6 +721,10 @@ export function createAdCleanupHandler({
       if (action !== 'inventory' || (cursor && !validEventId(cursor))) return res.status(400).json({ error: 'INVALID_ACTION' });
       return res.status(200).json(await inventoryAds(db, cursor, clock(), getMediaConfig()));
     } catch (error) {
+      if (req.body?.action === 'discard-unpublished-ad' && ['AD_PUBLICATION_OR_LINK_UNVERIFIED', 'AD_SUBMISSION_OWNERSHIP_UNVERIFIED',
+        'AMBIGUOUS_AD_SUBMISSION', 'AMBIGUOUS_AD_PUBLICATION', 'LINKED_AD_SUBMISSION_MISSING'].includes(error.message)) {
+        return res.status(409).json({ error: 'AD_DISCARD_UNVERIFIED' });
+      }
       if (error.message === 'UNAUTHENTICATED' || String(error.code).startsWith('auth/')) {
         return res.status(401).json({ success: false, error: 'UNAUTHENTICATED' });
       }

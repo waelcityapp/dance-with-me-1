@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { adExpiryDetails, adLifecycleVersion, adRenewalDeadline, dateMillis, dayMs, findLinkedPublishedAd, formatRenewalCountdown, getAdLifecycle, getAdSubmissionState, getPublishedAdState, hourMs, isPublishedAdExpired, legacyEventExpiry, verifiedAdExpiry } from '../shared/eventExpiry.js';
+import { adExpiryDetails, adLifecycleVersion, adRenewalDeadline, advertiserAdAction, dateMillis, dayMs, findLinkedPublishedAd, formatRenewalCountdown, getAdLifecycle, getAdSubmissionState, getPublishedAdState, hourMs, isPublishedAdExpired, legacyEventExpiry, verifiedAdExpiry } from '../shared/eventExpiry.js';
 import { auditAdReference, createAdCleanupHandler, inventoryAds, resolvePurgeMedia, runAdLifecycle } from '../api/_lib/handlers/cleanup-expired-ads.js';
 import { reserveEventReference } from '../api/_lib/adReferences.js';
 import { createAdChangeRequestsHandler } from '../api/_lib/handlers/ad-change-requests.js';
@@ -685,4 +685,29 @@ test('owners can discard pending unpublished requests but only pause and resume 
   assert.equal((await discard('pending')).code, 200);
   assert.equal(db.records.has('ad_submissions/pending'), false);
   assert.equal(db.records.has('ad_change_requests/edit'), false);
+});
+
+test('legacy approved cards follow visibility and never delete an unverified publication by reference', async () => {
+  const db = store({
+    ...eventRecords({ adExpiresAt: iso(now - dayMs) }),
+    'ad_submissions/detached': { status: 'approved', advertiserId: 'owner', eventRef: 3971 },
+    'ad_submissions/legacy-ambiguous': { status: 'approved', advertiserId: 'owner', eventRef: 3972 },
+    'events/legacy-record': { eventRef: '3972', createdSource: 'admin', adExpiresAt: iso(now - dayMs) },
+  });
+  assert.equal(advertiserAdAction(db.records.get('ad_submissions/detached'), undefined, now), 'discard');
+  assert.equal(advertiserAdAction(db.records.get('ad_submissions/request'), db.records.get('events/example'), now), 'discard');
+  const handler = createAdCleanupHandler({
+    getDb: () => db, verifyUser: async req => ({ uid: req.actor }),
+    getMediaConfig: () => config, canWrite: () => true, clock: () => now,
+  });
+  const discard = submissionId => invoke(handler, { method: 'POST', actor: 'owner',
+    body: { action: 'discard-unpublished-ad', submissionId } });
+  assert.equal((await discard('legacy-ambiguous')).code, 409);
+  assert.equal(db.records.has('events/legacy-record'), true);
+  assert.equal(db.records.has('ad_submissions/legacy-ambiguous'), true);
+  assert.equal((await discard('detached')).code, 200);
+  assert.equal(db.records.has('ad_submissions/detached'), false);
+  assert.equal((await discard('request')).code, 200);
+  assert.equal(db.records.has('events/example'), false);
+  assert.equal(db.records.has('ad_submissions/request'), false);
 });

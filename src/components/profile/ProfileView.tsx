@@ -18,7 +18,7 @@ import type { AdRenewalDraft } from '../../types';
 import { getAdSubmissionReviewKind } from '../../lib/reviewAdSubmission';
 
 import {
-  adRenewalDeadline, dayMs, findLinkedPublishedAd, formatRenewalCountdown, getAdLifecycle, getAdSubmissionState, getPublishedAdState, hourMs,
+  adRenewalDeadline, advertiserAdAction, dateMillis, dayMs, findLinkedPublishedAd, formatRenewalCountdown, getAdLifecycle, getAdSubmissionState, hourMs,
   isAdPurgeLocked, verifiedAdExpiry,
 } from '../../../shared/eventExpiry.js';
 
@@ -144,8 +144,11 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
       alert(skipped
         ? (lang === 'ar' ? 'تم حذف الطلب وفاتورته. تعذّر حذف بعض الوسائط القديمة.' : 'Submission and invoice deleted. Some older media could not be removed.')
         : (lang === 'ar' ? 'تم حذف الطلب وفاتورته ووسائطه.' : 'Submission, invoice and media deleted.'));
-    } catch {
-      alert(lang === 'ar' ? 'تعذّر تأكيد حذف الطلب. راجع حالة الطلب أو حاول مرة أخرى.' : 'Deletion could not be confirmed. Check the request or try again.');
+    } catch (error) {
+      const unverified = error instanceof Error && error.message === 'AD_DISCARD_UNVERIFIED';
+      alert(unverified
+        ? (lang === 'ar' ? 'يتطلب هذا الإعلان مراجعة الإدارة للتحقق من سجل النشر أو البيانات المرتبطة قبل الحذف.' : 'An admin must verify the publication or linked records before this ad can be deleted.')
+        : (lang === 'ar' ? 'تعذّر تأكيد حذف الطلب. حاول مرة أخرى.' : 'Deletion could not be confirmed. Try again.'));
     } finally {
       setActionLoading(null);
     }
@@ -935,12 +938,14 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
               const canRenew = !isAdminView && Boolean(onOpenRenewal && linkedEvent)
                 && renewal.phase === 'renewal' && !linkedEvent?.renewalFormSubmitted && !isAdPurgeLocked(linkedEvent)
                 && linkedEvent?.isWeeklyPromo !== true && Number(linkedEvent?.position) !== 1;
-              const canDiscard = !isAdminView && !linkedEvent && !sub.renewalRequest && !sub.mediaChangeRequest
-                && (sub.status === 'pending' || sub.status === 'rejected');
+              const adAction = !isAdminView && sub.advertiserId === user?.id && eventsVerified
+                ? advertiserAdAction(sub, linkedEvent, renewalNow) : null;
+              const canDiscard = adAction === 'discard';
               const advertiserPaused = Boolean(linkedEvent?.advertiserPausedAt);
-              const canSetPause = !isAdminView && eventsVerified && linkedEvent
-                && linkedEvent.isWeeklyPromo !== true && Number(linkedEvent.position) !== 1
-                && getPublishedAdState({ ...linkedEvent, advertiserPausedAt: null }, renewalNow) === 'active';
+              const canSetPause = linkedEvent?.isWeeklyPromo !== true && Number(linkedEvent?.position) !== 1
+                && (adAction === 'pause' || adAction === 'resume');
+              const submissionDate = [sub.submittedAt, sub.reviewedAt, linkedEvent?.uploadDate, sub.eventData?.uploadDate]
+                .map(dateMillis).find(Number.isFinite);
               const statusText = state === 'paused' && advertiserPaused
                 ? (lang === 'ar' ? 'أوقف المعلن العرض' : 'Paused by advertiser')
                 : eventsVerified || ['pending', 'rejected'].includes(state) ? adStateLabel(state, lang)
@@ -1098,7 +1103,9 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
 
                     <div className="text-xs text-slate-500 dark:text-neutral-400 font-mono flex items-center gap-1.5">
                       <Clock className="h-3.5 w-3.5 text-amber-400" />
-                      <span>{new Date(sub.submittedAt).toLocaleDateString(lang === 'ar' ? 'ar-EG' : 'en-US')}</span>
+                      <span>{submissionDate === undefined
+                        ? (lang === 'ar' ? 'التاريخ غير متاح' : 'Date unavailable')
+                        : new Date(submissionDate).toLocaleDateString(lang === 'ar' ? 'ar-EG' : 'en-US')}</span>
                     </div>
                   </div>
 

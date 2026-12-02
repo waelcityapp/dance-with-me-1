@@ -146,6 +146,17 @@ export function getAdSubmissionState(submission, event, now = Date.now()) {
   return 'unpublished';
 }
 
+export function advertiserAdAction(submission, event, now = Date.now()) {
+  const state = getPublishedAdState(event, now);
+  if (state === 'active') return 'pause';
+  if (state === 'paused' && event.advertiserPausedAt
+    && getPublishedAdState({ ...event, advertiserPausedAt: null }, now) === 'active') return 'resume';
+  if (state === 'expired' || state === 'unpublished') {
+    if (!submission.renewalRequest && !submission.mediaChangeRequest && !event?.renewalRequestId) return 'discard';
+  }
+  return null;
+}
+
 export function isPublishedAdExpired(event, now = Date.now()) {
   return getPublishedAdState(event, now) === 'expired';
 }
