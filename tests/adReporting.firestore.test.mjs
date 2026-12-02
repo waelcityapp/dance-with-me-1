@@ -4,7 +4,7 @@ import { request as sendRawRequest } from 'node:http';
 import test, { after, before } from 'node:test';
 import express from 'express';
 import { assertFails, assertSucceeds, initializeTestEnvironment } from '@firebase/rules-unit-testing';
-import { doc, getDoc, setDoc } from 'firebase/firestore';
+import { deleteDoc, doc, getDoc, setDoc, updateDoc } from 'firebase/firestore';
 import { admin } from '../api/_lib/firebaseAdmin.js';
 import { createAdCleanupHandler } from '../api/_lib/handlers/cleanup-expired-ads.js';
 import { createAdChangeRequestsHandler } from '../api/_lib/handlers/ad-change-requests.js';
@@ -458,6 +458,25 @@ test('a regular account cannot grant itself admin access to overwrite the renewa
   await assertFails(setDoc(profile, { isAdmin: true }, { merge: true }));
   await assertSucceeds(setDoc(profile, { name: 'Updated' }, { merge: true }));
   await assertFails(setDoc(doc(client, 'events', eventId), { renewalRequestId: 'forged', lifecycleDueAt: '2026-01-01' }, { merge: true }));
+});
+
+test('advertisers cannot bypass withdrawal or edit a request once cleanup owns it', async () => {
+  const uid = 'owner-withdrawal-rules';
+  const client = ruleTest.authenticatedContext(uid, { email: 'owner@example.test' }).firestore();
+  const id = 'owner-withdrawal-rules';
+  const submission = doc(client, 'ad_submissions', id);
+  await assertSucceeds(setDoc(submission, { advertiserId: uid, status: 'pending' }));
+  await assertFails(deleteDoc(submission));
+  await assertSucceeds(updateDoc(submission, { titleEn: 'Edited before withdrawal' }));
+  const serverSubmission = db.doc(`ad_submissions/${id}`);
+  await serverSubmission.update({ rejectionPurgeStarted: true });
+  await assertFails(updateDoc(submission, { titleEn: 'Edited during withdrawal' }));
+  await serverSubmission.update({ status: 'approved', eventRef: 3900, rejectionPurgeStarted: false });
+  await assertFails(updateDoc(submission, { status: 'pending', eventRef: 3901, mediaChangeRequest: true }));
+  await assertFails(updateDoc(submission, { status: 'pending' }));
+  await assertSucceeds(updateDoc(submission, { status: 'pending', mediaChangeRequest: true }));
+  await assertFails(updateDoc(submission, { mediaChangeRequest: false }));
+  await serverSubmission.delete();
 });
 
 test('authorized lifecycle cron deletes a verified event and all its reports, without trusting submitted expiry or media', async () => {

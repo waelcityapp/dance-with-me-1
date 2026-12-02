@@ -40,7 +40,7 @@ export const CATEGORIES = [
 // This is the same explicit approval requirement used by the original sitemap.
 export function isPublicEvent(event) {
   return Boolean(event?.seoIndexable === true && isPublishedAd(event)
-    && !event.isPaused && !event.paused && !event.isArchived && !event.archived && event.status !== 'archived');
+    && !event.advertiserPausedAt && !event.isPaused && !event.paused && !event.isArchived && !event.archived && event.status !== 'archived');
 }
 
 export const isEndedEvent = (event, now) => getPublishedAdState(event, now) === 'expired';

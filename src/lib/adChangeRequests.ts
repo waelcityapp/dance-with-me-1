@@ -76,8 +76,12 @@ async function lifecycleRequest<T>(body: Record<string, unknown>): Promise<T> {
   return result;
 }
 
-export function discardRejectedAd(submissionId: string) {
-  return lifecycleRequest<{ success: true; skipped: number }>({ action: 'discard-rejected-ad', submissionId });
+export function discardUnpublishedAd(submissionId: string) {
+  return lifecycleRequest<{ success: true; skipped: number }>({ action: 'discard-unpublished-ad', submissionId });
+}
+
+export function setAdvertiserAdPaused(submissionId: string, paused: boolean) {
+  return lifecycleRequest<{ success: true }>({ action: 'set-advertiser-pause', submissionId, paused });
 }
 
 export async function loadAdLifecycleInventory(cursor?: string) {

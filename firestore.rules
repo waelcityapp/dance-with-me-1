@@ -46,16 +46,20 @@ service cloud.firestore {
         && request.resource.data.status == 'pending'
         && !request.resource.data.keys().hasAny(rejectionFields()));
       allow update: if isAdmin() || (owner()
+        && resource.data.get('rejectionPurgeStarted', false) != true
         && request.resource.data.advertiserId == resource.data.advertiserId
+        && request.resource.data.get('eventRef', null) == resource.data.get('eventRef', null)
+        && (resource.data.get('mediaChangeRequest', false) != true || request.resource.data.get('mediaChangeRequest', false) == true)
         && !request.resource.data.diff(resource.data).affectedKeys().hasAny(rejectionFields())
         && (
           (resource.data.status == 'rejected' && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['userRead']))
           || (resource.data.status != 'rejected' && (request.resource.data.status == resource.data.status
-            || (resource.data.status == 'approved' && request.resource.data.status == 'pending')))
+            || (resource.data.status == 'approved' && request.resource.data.status == 'pending'
+              && request.resource.data.get('mediaChangeRequest', false) == true)))
           || (resource.data.status == 'rejected' && resource.data.get('rejectionPolicyVersion', 0) != 1
             && resource.data.get('mediaChangeRequest', false) == true && request.resource.data.status == 'pending')
         ));
-      allow delete: if isAdmin() || (owner() && resource.data.status != 'rejected' && resource.data.get('rejectionPolicyVersion', 0) != 1);
+      allow delete: if isAdmin();
     }
 
     match /bookings/{bookingId} {

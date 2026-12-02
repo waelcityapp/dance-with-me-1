@@ -655,3 +655,34 @@ test('an advertiser can discard only their detached rejected submission with an 
   assert.equal(db.records.has('ad_submissions/linked'), true);
   assert.equal(db.records.has('events/active'), true);
 });
+
+test('owners can discard pending unpublished requests but only pause and resume live publications', async () => {
+  const db = store({
+    ...eventRecords({ adExpiresAt: iso(now + dayMs) }),
+    'ad_submissions/pending': { status: 'pending', advertiserId: 'owner', eventRef: 3970 },
+    'ad_change_requests/edit': { status: 'pending', advertiserId: 'owner', targetId: 'pending', requestType: 'edit' },
+    'bookings/kept': { eventId: 'example' },
+  });
+  const handler = createAdCleanupHandler({
+    getDb: () => db, verifyUser: async req => ({ uid: req.actor }),
+    getMediaConfig: () => config, canWrite: () => true, clock: () => now,
+  });
+  const request = (actor, body) => invoke(handler, { method: 'POST', actor, body });
+  const discard = submissionId => request('owner', { action: 'discard-unpublished-ad', submissionId });
+  const pause = (actor, paused) => request(actor, { action: 'set-advertiser-pause', submissionId: 'request', paused });
+  assert.equal((await discard('request')).code, 409);
+  assert.equal((await pause('someone-else', true)).code, 409);
+  assert.equal((await pause('owner', true)).code, 200);
+  const paused = db.records.get('events/example');
+  assert.equal(getPublishedAdState(paused, now), 'paused');
+  assert.equal(paused.adExpiresAt, iso(now + dayMs));
+  assert.equal(db.records.has('bookings/kept'), true);
+  assert.equal((await discard('request')).code, 409);
+  assert.equal((await pause('owner', false)).code, 200);
+  assert.equal(getPublishedAdState(db.records.get('events/example'), now), 'active');
+  db.records.set('events/example', { ...paused, isPaused: true });
+  assert.equal((await pause('owner', false)).code, 409);
+  assert.equal((await discard('pending')).code, 200);
+  assert.equal(db.records.has('ad_submissions/pending'), false);
+  assert.equal(db.records.has('ad_change_requests/edit'), false);
+});

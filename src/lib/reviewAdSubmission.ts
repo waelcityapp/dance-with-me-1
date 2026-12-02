@@ -133,7 +133,7 @@ export async function reviewAdSubmission(
     const reviewedAt = new Date(timestamp).toISOString();
     if (!snapshot.exists()) throw new Error('AD_SUBMISSION_NOT_FOUND');
     const request = { ...snapshot.data(), id: snapshot.id } as AdSubmission;
-    if (request.status !== 'pending' || getAdSubmissionReviewKind(request) !== expected.kind || request.submittedAt !== expected.submittedAt) {
+    if (request.rejectionPurgeStarted || request.status !== 'pending' || getAdSubmissionReviewKind(request) !== expected.kind || request.submittedAt !== expected.submittedAt) {
       throw new Error('AD_SUBMISSION_ALREADY_REVIEWED');
     }
     if (decision === 'reject') {

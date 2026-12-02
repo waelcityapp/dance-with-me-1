@@ -1,5 +1,5 @@
 import { canResubmitRejectedAd, rejectionDeadline, adResubmissionCount, maxAdResubmissions } from '../../../shared/adRejection.js';
-import { discardRejectedAd, resubmitRejectedAd } from '../../lib/adChangeRequests';
+import { discardUnpublishedAd, resubmitRejectedAd, setAdvertiserAdPaused } from '../../lib/adChangeRequests';
 import { isBookingForOccurrence } from '../../../shared/bookingOccurrence.js';
 import { EventStartTimeField } from '../events/EventStartTimeField';
 import React, { useState, useEffect, useMemo } from 'react';
@@ -10,15 +10,15 @@ import { EventCard } from '../events/EventCard';
 import { ActualAttendanceModal } from '../modals/ActualAttendanceModal';
 import { StaffManagementModal } from '../modals/StaffManagementModal';
 import { DanceEvent, AdSubmission, EventBooking, DanceStyle, ALL_DANCE_STYLES, AccountTier } from '../../types';
-import { subscribeToAdSubmissions, saveAdSubmissionToFirestore, saveNotificationToFirestore, deleteAdSubmissionFromFirestore, deleteSupportMessageFromFirestore } from '../../lib/firebase';
+import { subscribeToAdSubmissions, saveAdSubmissionToFirestore, saveNotificationToFirestore, deleteSupportMessageFromFirestore } from '../../lib/firebase';
 import { GENDER_NEUTRAL_AVATARS, DEFAULT_NEUTRAL_AVATAR } from '../../utils/avatars';
-import { compressImage, uploadToCloudinary, uploadLifecycleMedia, deleteFromCloudinary, retainReplacedMedia } from '../../utils/cloudinary';
+import { compressImage, uploadToCloudinary, uploadLifecycleMedia, retainReplacedMedia } from '../../utils/cloudinary';
 
 import type { AdRenewalDraft } from '../../types';
 import { getAdSubmissionReviewKind } from '../../lib/reviewAdSubmission';
 
 import {
-  adRenewalDeadline, dayMs, findLinkedPublishedAd, formatRenewalCountdown, getAdLifecycle, getAdSubmissionState, hourMs,
+  adRenewalDeadline, dayMs, findLinkedPublishedAd, formatRenewalCountdown, getAdLifecycle, getAdSubmissionState, getPublishedAdState, hourMs,
   isAdPurgeLocked, verifiedAdExpiry,
 } from '../../../shared/eventExpiry.js';
 
@@ -128,77 +128,14 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
     alert(lang === 'ar' ? `في حسابك ${count} طلب بدون وسائط.` : `Your account has ${count} submissions without media.`);
   };
 
-  const deleteOwnedSubmissionMedia = async (sub: AdSubmission): Promise<{ ok: boolean; reason?: string }> => {
-    const media: Array<[string | undefined, 'image' | 'video']> = [
-      [sub.mediaUrl, sub.mediaType || 'image'],
-      [sub.previousMediaUrl, sub.mediaType || 'image'],
-      [sub.eventData?.mediaUrl, sub.eventData?.mediaType || sub.mediaType || 'image'],
-      [sub.eventData?.thumbnailUrl, 'image'],
-      [sub.receiptImage, 'image'],
-      ...(sub.retiredMediaUrls || []).map((url): [string, 'image'] => [url, 'image']),
-    ];
-    const seen = new Set<string>();
-    let failureReason = '';
-    for (const [url, type] of media) {
-      if (!url || seen.has(url)) continue;
-      seen.add(url);
-      const deleted = await deleteFromCloudinary(url, type, sub.id, reason => {
-        failureReason = reason;
-      });
-      if (!deleted) {
-        return { ok: false, reason: failureReason || 'لم يؤكد Cloudinary حذف الوسيط' };
-      }
-    }
-    return { ok: true };
-  };
-
-  const handleDeleteAdSubmission = async (submissionId: string) => {
-    const subToDelete = adSubmissions.find(sub => sub.id === submissionId);
-    if (!subToDelete) return;
-    if (['approved', 'archived', 'rejected'].includes(subToDelete.status) || subToDelete.rejectionPolicyVersion === 1 || subToDelete.eventData?.id || subToDelete.eventRef != null || findLinkedEvent(subToDelete)) {
-      alert(lang === 'ar'
-        ? 'لا يمكن حذف إعلان نشط من حساب المستخدم.'
-        : 'An active ad cannot be deleted from the user account.');
-      return;
-    }
-    const confirmed = await triggerConfirm(lang === 'ar'
-      ? 'سيتم حذف إعلانك غير المنشور وصوره وفيديوهاته نهائيًا. هل تريد المتابعة؟'
-      : 'This will permanently delete your unpublished ad and its media. Continue?');
-    if (!confirmed) return;
-    try {
-      const mediaResult = await deleteOwnedSubmissionMedia(subToDelete);
-      if (!mediaResult.ok) {
-        alert(lang === 'ar'
-          ? 'فشل الحذف: ' + mediaResult.reason
-          : 'Deletion failed: ' + mediaResult.reason);
-        return;
-      }
-
-      const recordDeleted = await deleteAdSubmissionFromFirestore(submissionId);
-      if (!recordDeleted) {
-        alert(lang === 'ar' ? 'فشل الحذف: تعذر حذف سجل الإعلان من Firebase.' : 'Deletion failed: the ad record could not be deleted from Firebase.');
-        return;
-      }
-      alert(lang === 'ar' ? 'تم حذف الإعلان ووسائطه بنجاح.' : 'The ad and its media were deleted successfully.');
-      setAdSubmissions(prev => prev.filter(sub => sub.id !== submissionId));
-      try {
-        const local: AdSubmission[] = JSON.parse(localStorage.getItem('dwm_ad_submissions') || '[]');
-        localStorage.setItem('dwm_ad_submissions', JSON.stringify(local.filter(item => item.id !== submissionId)));
-      } catch (e) {}
-    } catch (err) {
-      console.error('Error deleting ad:', err);
-      alert(lang === 'ar' ? 'تعذر حذف الإعلان بأمان.' : 'The ad could not be safely deleted.');
-    }
-  };
-
-  const handleDiscardRejectedAd = async (submissionId: string) => {
+  const handleDiscardUnpublishedAd = async (submissionId: string) => {
     const confirmed = await triggerConfirm(lang === 'ar'
       ? 'سيُحذف الطلب وفاتورته وبياناته نهائيًا، وتُحذف وسائطه التابعة التي يمكن التحقق من ملكيتها. قد يتعذر حذف بعض الوسائط القديمة. هل تريد المتابعة؟'
       : 'Permanently delete this submission, its invoice, data and verified media? Some older media may be unavailable for deletion.');
     if (!confirmed) return;
     setActionLoading(submissionId);
     try {
-      const { skipped } = await discardRejectedAd(submissionId);
+      const { skipped } = await discardUnpublishedAd(submissionId);
       setAdSubmissions(previous => previous.filter(item => item.id !== submissionId));
       try {
         const cached: AdSubmission[] = JSON.parse(localStorage.getItem('dwm_ad_submissions') || '[]');
@@ -214,6 +151,20 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
     }
   };
 
+  const handleAdvertiserPause = async (submissionId: string, paused: boolean) => {
+    if (paused && !await triggerConfirm(lang === 'ar'
+      ? 'إيقاف عرض الإعلان للجمهور؟ ستظل بياناته وحجوزاته محفوظة، وتستمر مدته الأصلية.'
+      : 'Pause public display? The ad and its bookings will be kept, and its original term will continue.')) return;
+    setActionLoading(submissionId);
+    try {
+      await setAdvertiserAdPaused(submissionId, paused);
+    } catch {
+      alert(lang === 'ar' ? 'لم يتم تغيير حالة عرض الإعلان.' : 'The ad visibility could not be changed.');
+    } finally {
+      setActionLoading(null);
+    }
+  };
+
   const handleDeleteAllAdSubmissions = async () => {
     const confirmed = await triggerConfirm(lang === 'ar'
       ? 'سيتم حذف إعلاناتك غير المنشورة ووسائطها نهائيًا. هل تريد المتابعة؟'
@@ -223,11 +174,12 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
       const removed = new Set<string>();
       for (const sub of myUserAdSubmissions) {
         if (['approved', 'archived', 'rejected'].includes(sub.status) || sub.rejectionPolicyVersion === 1 || sub.eventData?.id || sub.eventRef != null || findLinkedEvent(sub)) continue;
-        const mediaResult = await deleteOwnedSubmissionMedia(sub);
-        if (!mediaResult.ok) continue;
-        const recordDeleted = await deleteAdSubmissionFromFirestore(sub.id);
-        if (recordDeleted) removed.add(sub.id);
-        else console.warn('Ad record deletion was not confirmed:', sub.id);
+        try {
+          await discardUnpublishedAd(sub.id);
+          removed.add(sub.id);
+        } catch (error) {
+          console.warn('Ad record deletion was not confirmed:', sub.id, error);
+        }
       }
       setAdSubmissions(prev => prev.filter(sub => !removed.has(sub.id)));
       const cached: AdSubmission[] = JSON.parse(localStorage.getItem('dwm_ad_submissions') || '[]');
@@ -983,9 +935,15 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
               const canRenew = !isAdminView && Boolean(onOpenRenewal && linkedEvent)
                 && renewal.phase === 'renewal' && !linkedEvent?.renewalFormSubmitted && !isAdPurgeLocked(linkedEvent)
                 && linkedEvent?.isWeeklyPromo !== true && Number(linkedEvent?.position) !== 1;
-              const canDiscard = !isAdminView && !linkedEvent && !sub.eventData?.id && sub.eventRef == null
-                && !['approved', 'archived', 'rejected'].includes(sub.status) && sub.rejectionPolicyVersion !== 1;
-              const statusText = eventsVerified || ['pending', 'rejected'].includes(state) ? adStateLabel(state, lang)
+              const canDiscard = !isAdminView && !linkedEvent && !sub.renewalRequest && !sub.mediaChangeRequest
+                && (sub.status === 'pending' || sub.status === 'rejected');
+              const advertiserPaused = Boolean(linkedEvent?.advertiserPausedAt);
+              const canSetPause = !isAdminView && eventsVerified && linkedEvent
+                && linkedEvent.isWeeklyPromo !== true && Number(linkedEvent.position) !== 1
+                && getPublishedAdState({ ...linkedEvent, advertiserPausedAt: null }, renewalNow) === 'active';
+              const statusText = state === 'paused' && advertiserPaused
+                ? (lang === 'ar' ? 'أوقف المعلن العرض' : 'Paused by advertiser')
+                : eventsVerified || ['pending', 'rejected'].includes(state) ? adStateLabel(state, lang)
                 : (lang === 'ar' ? 'حالة النشر قيد التحقق' : 'Publication status unconfirmed');
               const rejectedSubmission = sub.status === 'rejected' && getAdSubmissionReviewKind(sub) === 'new' && !linkedEvent;
               const rejectedDeadline = rejectedSubmission ? rejectionDeadline(sub) : NaN;
@@ -1575,8 +1533,17 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                         </div>
                       )}
 
-                      {(canDiscard || (rejectedSubmission && !isAdminView)) && <button
-                        onClick={() => rejectedSubmission ? handleDiscardRejectedAd(sub.id) : handleDeleteAdSubmission(sub.id)}
+                      {canSetPause && <button
+                        type="button"
+                        disabled={Boolean(actionLoading)}
+                        onClick={() => handleAdvertiserPause(sub.id, !advertiserPaused)}
+                        className="flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl border border-amber-500/30 bg-amber-500/10 text-amber-800 dark:text-amber-300 font-bold text-xs disabled:opacity-50"
+                      >
+                        {advertiserPaused ? (lang === 'ar' ? 'استئناف العرض' : 'Resume ad') : (lang === 'ar' ? 'إيقاف العرض' : 'Pause ad')}
+                      </button>}
+
+                      {canDiscard && <button
+                        onClick={() => handleDiscardUnpublishedAd(sub.id)}
                         disabled={Boolean(actionLoading)}
                         className="flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl border border-red-500/20 bg-red-500/5 hover:bg-red-500/15 text-red-400 hover:text-red-300 font-bold text-xs transition-all cursor-pointer"
                         title={lang === 'ar' ? 'حذف هذا الإعلان' : 'Delete this ad'}

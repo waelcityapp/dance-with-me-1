@@ -142,6 +142,7 @@ export interface DanceEvent {
   isExpiredBy15DaysRule?: boolean; // Calculated or manually overridden
   isEmpty?: boolean;
   isPaused?: boolean;
+  advertiserPausedAt?: string | null;
   position?: number;
   adNumber?: string;
   adType?: 'vip' | 'standard' | 'free';

@@ -132,7 +132,7 @@ export function getPublishedAdState(event, now = Date.now()) {
   const lifecycle = getAdLifecycle(verifiedAdExpiry(event), now);
   if (!isPublishedAd(event)) return 'unpublished';
   if (isAdPurgeLocked(event) || lifecycle.phase === 'renewal' || lifecycle.phase === 'purge') return 'expired';
-  if (event.isPaused || event.paused || event.isArchived || event.archived || event.status === 'archived' || event.isExpiredBy15DaysRule) return 'paused';
+  if (event.advertiserPausedAt || event.isPaused || event.paused || event.isArchived || event.archived || event.status === 'archived' || event.isExpiredBy15DaysRule) return 'paused';
   if (lifecycle.phase === 'unknown') return 'unknown';
   if (![event.mediaUrl, event.thumbnailUrl].some(isValidMediaUrl)) return 'unpublished';
   return 'active';

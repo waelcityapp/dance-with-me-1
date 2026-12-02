@@ -67,6 +67,7 @@ async function reviewRequest(db, requestId, decision, actor, reviewNote, clock) 
     const submission = await tx.get(db.collection('ad_submissions').doc(request.targetId));
     if (!submission.exists) throw new Error('AD_NOT_FOUND');
     const ad = submission.data();
+    if (ad.rejectionPurgeStarted) throw new Error('AD_REMOVED');
     if (ad.advertiserId !== request.advertiserId) throw new Error('FORBIDDEN');
     const published = await eventForAdSubmission(tx, db, submission);
     const event = published?.data();
@@ -166,6 +167,7 @@ async function createRequest(db, targetId, requestType, proposedData, actor, clo
     if (!submission.exists) throw new Error('AD_NOT_FOUND');
     const ad = submission.data();
     if (ad.advertiserId !== actor.uid) throw new Error('FORBIDDEN');
+    if (ad.rejectionPurgeStarted) throw new Error('AD_REMOVED');
     if (ad.status === 'rejected' && ad.rejectionPolicyVersion === 1) throw new Error('AD_RESUBMISSION_CLOSED');
     const published = await eventForAdSubmission(tx, db, submission);
     const event = published?.data();
@@ -235,7 +237,7 @@ async function rejectSubmission(db, targetId, expectedSubmittedAt, reason, final
   return db.runTransaction(async tx => {
     const snap = await tx.get(ref);
     const ad = snap.data();
-    if (!ad || ad.status !== 'pending' || ad.submittedAt !== expectedSubmittedAt || ad.renewalRequest || ad.mediaChangeRequest) throw new Error('AD_SUBMISSION_ALREADY_REVIEWED');
+    if (!ad || ad.rejectionPurgeStarted || ad.status !== 'pending' || ad.submittedAt !== expectedSubmittedAt || ad.renewalRequest || ad.mediaChangeRequest) throw new Error('AD_SUBMISSION_ALREADY_REVIEWED');
     const linked = await eventForAdSubmission(tx, db, snap);
     if (linked?.exists) throw new Error('INVALID_REJECTION_TARGET');
     const now = clock();
