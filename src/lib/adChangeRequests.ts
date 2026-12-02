@@ -90,6 +90,13 @@ export async function loadAdLifecycleInventory(cursor?: string) {
   });
 }
 
+export type HistoricalMaintenanceRow = { reference: number; id: string; eventId?: string; state: 'ready' | 'blocked' | 'done'; reason?: string; records?: number; repaired?: boolean; skippedMedia?: number };
+export function planApprovedAdMaintenance() {
+  return lifecycleRequest<{readOnly: true; rows: HistoricalMaintenanceRow[]}>({action:'plan-approved-ad-maintenance'});
+}
+export function applyApprovedAdMaintenance(reference: number) {
+  return lifecycleRequest<{row: HistoricalMaintenanceRow}>({action:'apply-approved-ad-maintenance',reference,confirmation:'APPLY_APPROVED_AD_MAINTENANCE'});
+}
 export function scanAdLifecyclePage(cursor?: string) {
   return lifecycleRequest<{ readOnly: true; collection: string; scanned: number; items: Record<string, unknown>[]; nextCursor: string | null }>({
     action: 'scan-all-ads', cursor,

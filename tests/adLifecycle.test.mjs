@@ -25,6 +25,7 @@ function store(initial = {}, updateTimes = {}) {
       id, path,
       get: async () => snapshot(path),
       collection: name => query(path + '/' + name),
+      listCollections: async () => [...new Set([...records.keys()].filter(key=>key.startsWith(path+'/')).map(key=>key.slice(path.length+1).split('/')[0]))],
       update: async patch => {
         effects.push(['update', path]);
         const data = { ...records.get(path), ...patch };
@@ -901,4 +902,63 @@ test('full ad scan visits all three collections including active records, old co
   assert.equal((await invoke(handler, { method: 'POST', body: { action: 'scan-all-ads' }, actor: 'admin' })).code, 200);
   assert.equal((await invoke(handler, { method: 'POST', body: { action: 'scan-all-ads', cursor: 'users:' }, actor: 'admin' })).code, 400);
   assert.deepEqual(db.effects, []);
+});
+
+function historicalMaintenanceFixture() {
+  const id='ev-adm-1795360242334', sub='sub-adm-1795360243041';
+  const e={id,eventRef:3878,createdSource:'admin',titleEn:'Disco Night – Free Dance',mediaUrl:'https://example.test/old.jpg',eventDate:'2026-11-24'};
+  return {
+    'users/owner':{isAdmin:true}, 'users/other':{isAdmin:true},
+    ['events/'+id]:e,
+    ['ad_submissions/'+sub]:{advertiserId:'owner',status:'approved',eventRef:3878,invoiceNumber:'DWM-ADM-484246',eventData:{...e}},
+    'ad_submissions/sub_1785669741309':{advertiserId:'other-advertiser',status:'archived',eventRef:1015,eventData:{id:'ev_vip_1785673506879',eventRef:1015}},
+    'ad_submissions/sub_1788176872121':{advertiserId:'other-advertiser',status:'approved',eventRef:1022,eventData:{id:'ev_free_1788176994974',eventRef:1022}},
+    'events/live':{eventRef:3881,titleEn:'Keep'},
+  };
+}
+const maintenanceHandler=db=>createAdCleanupHandler({getDb:()=>db,verifyUser:async req=>({uid:req.actor,email:req.actor==='owner'?'waelvts@gmail.com':'other@example.test',email_verified:true}),canWrite:()=>false,allowHistoricalMaintenance:()=>true,clock:()=>now,getMediaConfig:()=>config,removeMedia:async()=>assert.fail('No verified media in fixture')});
+const maintenanceApply=reference=>({action:'apply-approved-ad-maintenance',reference,confirmation:'APPLY_APPROVED_AD_MAINTENANCE'});
+test('approved historical maintenance repairs unique admin publication and deletes detached requests via existing pipeline',async()=>{
+  const db=store(historicalMaintenanceFixture()), handler=maintenanceHandler(db);
+  const plan=await invoke(handler,{method:'POST',actor:'owner',body:{action:'plan-approved-ad-maintenance'}});
+  assert.equal(plan.code,200);assert.deepEqual(db.effects,[]);
+  assert.equal((await invoke(handler,{method:'POST',actor:'owner',body:maintenanceApply(1015)})).code,200);
+  assert.equal((await invoke(handler,{method:'POST',actor:'owner',body:maintenanceApply(1022)})).code,200);
+  assert.equal((await invoke(handler,{method:'POST',actor:'owner',body:maintenanceApply(3878)})).code,200);
+  assert.equal(db.records.has('ad_submissions/sub_1785669741309'),false);
+  assert.equal(db.records.has('ad_submissions/sub_1788176872121'),false);
+  const event=db.records.get('events/ev-adm-1795360242334');
+  assert.equal(event.creatorId,'owner');assert.equal(event.adSubmissionId,'sub-adm-1795360243041');assert.equal(event.titleEn,'Disco Night – Free Dance');
+  assert.equal(db.records.get('events/live').titleEn,'Keep');
+  const scan=await scanAdLifecyclePage(db,null,now);
+  assert.equal(scan.items.find(row=>row.reference===3878).verifiedSubmissionId,'sub-adm-1795360243041');
+});
+test('historical maintenance refuses another admin, other records, missing provenance or competing claims',async()=>{
+  const fixture=historicalMaintenanceFixture();
+  const db=store(fixture),handler=maintenanceHandler(db);
+  assert.equal((await invoke(handler,{method:'POST',actor:'other',body:maintenanceApply(3878)})).code,403);
+  assert.equal((await invoke(handler,{method:'POST',actor:'owner',body:maintenanceApply(3881)})).code,400);
+  assert.deepEqual(db.effects,[]);
+  for(const extra of [
+    {'events/ev-adm-1795360242334':{...fixture['events/ev-adm-1795360242334'],creatorId:'other'}},
+    {'ad_submissions/competing':{eventRef:3878,eventData:{id:'ev-adm-1795360242334'}}},
+    {'ad_submissions/sub-adm-1795360243041':{...fixture['ad_submissions/sub-adm-1795360243041'],invoiceNumber:'wrong'}},
+  ]){
+    const changed=store({...fixture,...extra});
+    assert.equal((await invoke(maintenanceHandler(changed),{method:'POST',actor:'owner',body:maintenanceApply(3878)})).code,409);
+    assert.deepEqual(changed.effects,[]);
+  }
+});
+test('detached maintenance blocks publication, competing request, financial or nested dependencies',async()=>{
+  for(const extra of [
+    {'events/ev_vip_1785673506879':{eventRef:1015}},
+    {'events/ev-1785673506880':{isEmpty:true,eventRef:1015}},
+    {'ad_submissions/competitor':{eventRef:1015}},
+    {'marketer_ledger/keep':{eventId:'ev_vip_1785673506879'}},
+    {'ad_submissions/sub_1785669741309/nested/keep':{value:1}},
+  ]){
+    const db=store({...historicalMaintenanceFixture(),...extra});
+    assert.equal((await invoke(maintenanceHandler(db),{method:'POST',actor:'owner',body:maintenanceApply(1015)})).code,409);
+    assert.deepEqual(db.effects,[]);
+  }
 });
