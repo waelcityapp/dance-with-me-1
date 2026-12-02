@@ -1,5 +1,5 @@
 import { canResubmitRejectedAd, rejectionDeadline, adResubmissionCount, maxAdResubmissions } from '../../../shared/adRejection.js';
-import { resubmitRejectedAd } from '../../lib/adChangeRequests';
+import { discardRejectedAd, resubmitRejectedAd } from '../../lib/adChangeRequests';
 import { isBookingForOccurrence } from '../../../shared/bookingOccurrence.js';
 import { EventStartTimeField } from '../events/EventStartTimeField';
 import React, { useState, useEffect, useMemo } from 'react';
@@ -188,6 +188,29 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
     } catch (err) {
       console.error('Error deleting ad:', err);
       alert(lang === 'ar' ? 'تعذر حذف الإعلان بأمان.' : 'The ad could not be safely deleted.');
+    }
+  };
+
+  const handleDiscardRejectedAd = async (submissionId: string) => {
+    const confirmed = await triggerConfirm(lang === 'ar'
+      ? 'سيُحذف الطلب وفاتورته وبياناته نهائيًا، وتُحذف وسائطه التابعة التي يمكن التحقق من ملكيتها. قد يتعذر حذف بعض الوسائط القديمة. هل تريد المتابعة؟'
+      : 'Permanently delete this submission, its invoice, data and verified media? Some older media may be unavailable for deletion.');
+    if (!confirmed) return;
+    setActionLoading(submissionId);
+    try {
+      const { skipped } = await discardRejectedAd(submissionId);
+      setAdSubmissions(previous => previous.filter(item => item.id !== submissionId));
+      try {
+        const cached: AdSubmission[] = JSON.parse(localStorage.getItem('dwm_ad_submissions') || '[]');
+        localStorage.setItem('dwm_ad_submissions', JSON.stringify(cached.filter(item => item.id !== submissionId)));
+      } catch {}
+      alert(skipped
+        ? (lang === 'ar' ? 'تم حذف الطلب وفاتورته. تعذّر حذف بعض الوسائط القديمة.' : 'Submission and invoice deleted. Some older media could not be removed.')
+        : (lang === 'ar' ? 'تم حذف الطلب وفاتورته ووسائطه.' : 'Submission, invoice and media deleted.'));
+    } catch {
+      alert(lang === 'ar' ? 'تعذّر تأكيد حذف الطلب. راجع حالة الطلب أو حاول مرة أخرى.' : 'Deletion could not be confirmed. Check the request or try again.');
+    } finally {
+      setActionLoading(null);
     }
   };
 
@@ -1552,13 +1575,15 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                         </div>
                       )}
 
-                      {canDiscard && !rejectedSubmission && <button
-                        onClick={() => handleDeleteAdSubmission(sub.id)}
+                      {(canDiscard || (rejectedSubmission && !isAdminView)) && <button
+                        onClick={() => rejectedSubmission ? handleDiscardRejectedAd(sub.id) : handleDeleteAdSubmission(sub.id)}
+                        disabled={Boolean(actionLoading)}
                         className="flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl border border-red-500/20 bg-red-500/5 hover:bg-red-500/15 text-red-400 hover:text-red-300 font-bold text-xs transition-all cursor-pointer"
                         title={lang === 'ar' ? 'حذف هذا الإعلان' : 'Delete this ad'}
                       >
                         <Trash2 className="h-4 w-4 text-red-500" />
-                        <span>{lang === 'ar' ? 'حذف' : 'Delete'}</span>
+                        <span>{actionLoading === sub.id ? (lang === 'ar' ? 'جارٍ الحذف…' : 'Deleting…')
+                          : (lang === 'ar' ? 'حذف نهائي' : 'Delete permanently')}</span>
                       </button>}
 
                     </div>

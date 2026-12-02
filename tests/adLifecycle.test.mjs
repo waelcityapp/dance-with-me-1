@@ -626,3 +626,32 @@ test('orphan cleanup removes only old verified detached records and preserves ea
   const second = await run(db);
   assert.deepEqual(second.orphans.removed.map(item => item.id), ['standalone']);
 });
+
+test('an advertiser can discard only their detached rejected submission with an assigned reference', async () => {
+  const rejected = {
+    status: 'rejected', advertiserId: 'owner', eventRef: 3871, invoiceNumber: 'DWM-INV-483200',
+    submittedAt: iso(now), mediaUrl: cloud('unverified-legacy.jpg'),
+  };
+  const db = store({
+    'ad_submissions/rejected': rejected,
+    'ad_submissions/linked': { ...rejected, eventRef: 3872 },
+    'ad_submissions/unrelated': { ...rejected, eventRef: 3873 },
+    'events/active': { eventRef: '3872' },
+  });
+  const handler = createAdCleanupHandler({
+    getDb: () => db, verifyUser: async req => ({ uid: req.actor }),
+    getMediaConfig: () => config, canWrite: () => true, clock: () => now,
+    removeMedia: async () => assert.fail('Unverified media must be retained'),
+  });
+  const discard = (actor, submissionId) => invoke(handler, {
+    method: 'POST', actor, body: { action: 'discard-rejected-ad', submissionId },
+  });
+  assert.equal((await discard('other', 'rejected')).code, 409);
+  assert.equal((await discard('owner', 'linked')).code, 409);
+  assert.deepEqual(db.effects, []);
+  assert.deepEqual(await discard('owner', 'rejected'), { code: 200, result: { success: true, skipped: 1 } });
+  assert.equal(db.records.has('ad_submissions/rejected'), false);
+  assert.equal(db.records.has('ad_submissions/unrelated'), true);
+  assert.equal(db.records.has('ad_submissions/linked'), true);
+  assert.equal(db.records.has('events/active'), true);
+});
