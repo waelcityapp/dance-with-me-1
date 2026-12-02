@@ -24,6 +24,7 @@ import {
   X,
   FileCheck
 } from 'lucide-react';
+import { hasValidSubmissionEnd } from '../../../shared/eventExpiry.js';
 import { saveAdSubmissionToFirestore, saveNotificationToFirestore } from '../../lib/firebase';
 import { submitAdChangeRequest } from '../../lib/adChangeRequests';
 import type { AdSubmission, DanceEvent, DanceStyle, UserProfile } from '../../types';
@@ -205,6 +206,10 @@ export const EventPaymentCheckout: React.FC<EventPaymentCheckoutProps> = ({
 
   const handleSubmitReview = async () => {
     if (!isFormValid || isSubmitting) return;
+    if (!hasValidSubmissionEnd(eventData)) {
+      alert(lang === 'ar' ? 'ارجع إلى بيانات الإعلان وحدد تاريخ انتهاء صالحًا قبل الإرسال.' : 'Return to the ad form and enter a valid end date before submitting.');
+      return;
+    }
     setIsSubmitting(true);
     setSubmitError('');
     

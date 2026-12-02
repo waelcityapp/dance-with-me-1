@@ -1,7 +1,7 @@
 import { canResubmitRejectedAd, rejectionDeadline, adResubmissionCount, maxAdResubmissions } from '../../../shared/adRejection.js';
 import { discardUnpublishedAd, resubmitRejectedAd, setAdvertiserAdPaused } from '../../lib/adChangeRequests';
 import { isBookingForOccurrence } from '../../../shared/bookingOccurrence.js';
-import { EventStartTimeField } from '../events/EventStartTimeField';
+import { EventEndFields, EventStartTimeField } from '../events/EventStartTimeField';
 import React, { useState, useEffect, useMemo } from 'react';
 import { useApp } from '../../context/AppContext';
 import { User, Users, PlusCircle, Heart, Ticket, ShieldAlert, ShieldCheck, Sparkles, Clock, Trash2, LogOut, CheckCircle, RotateCcw, FileText, Edit3, RefreshCw, AlertTriangle, Check, X, Upload, MessageSquare, Camera, Loader2, Info, Crown, ChevronDown } from 'lucide-react';
@@ -18,7 +18,7 @@ import type { AdRenewalDraft } from '../../types';
 import { getAdSubmissionReviewKind } from '../../lib/reviewAdSubmission';
 
 import {
-  adRenewalDeadline, advertiserAdAction, dateMillis, dayMs, findLinkedPublishedAd, formatRenewalCountdown, getAdLifecycle, getAdSubmissionState, hourMs,
+  adRenewalDeadline, advertiserAdAction, dateMillis, dayMs, findLinkedPublishedAd, formatRenewalCountdown, getAdLifecycle, getAdSubmissionState, hasValidSubmissionEnd, hourMs,
   isAdPurgeLocked, verifiedAdExpiry,
 } from '../../../shared/eventExpiry.js';
 
@@ -224,6 +224,8 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
   const [editPriceEn, setEditPriceEn] = useState('');
   const [editEventStartTime, setEditEventStartTime] = useState('');
   const [editEventDate, setEditEventDate] = useState('');
+  const [editEventEndDate, setEditEventEndDate] = useState('');
+  const [editEventEndTime, setEditEventEndTime] = useState('');
   const [editLocationAr, setEditLocationAr] = useState('');
   const [editLocationEn, setEditLocationEn] = useState('');
   const [editContactPhone, setEditContactPhone] = useState('');
@@ -407,6 +409,8 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
     setEditPriceEn(sub.eventData?.priceEn || '');
     setEditEventStartTime(sub.eventData?.eventStartTime ?? '');
     setEditEventDate(sub.eventData?.eventDate ? sub.eventData.eventDate.split('T')[0] : '');
+    setEditEventEndDate(sub.eventData?.eventEndDate?.slice(0, 10) ?? '');
+    setEditEventEndTime(sub.eventData?.eventEndTime ?? '');
     setEditLocationAr(sub.eventData?.location?.nameAr || '');
     setEditLocationEn(sub.eventData?.location?.nameEn || '');
     setEditContactPhone(sub.eventData?.contact?.phone || sub.phone || '');
@@ -471,7 +475,13 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
         && getAdSubmissionReviewKind(sub) === 'media-edit';
       const stageMediaReview = pendingMediaReview || (Boolean(mediaChanged) && sub.status === 'approved');
       const stagedEvent = stageMediaReview ? findLinkedEvent(sub) : undefined;
-      const eventData = sub.eventData || stagedEvent;
+      const eventData = sub.eventData || stagedEvent || {};
+      const schedule = { eventDate: editEventDate ? new Date(editEventDate).toISOString() : eventData.eventDate,
+        eventStartTime: editEventStartTime, eventEndDate: editEventEndDate, eventEndTime: editEventEndTime };
+      if ((rejectedSubmission || stageMediaReview || sub.status === 'pending') && !hasValidSubmissionEnd(schedule)) {
+        alert(lang === 'ar' ? 'حدد تاريخ انتهاء صالحًا قبل إرسال الإعلان للمراجعة.' : 'Enter a valid end date before sending the ad for review.');
+        return;
+      }
       const location = eventData?.location || stagedEvent?.location;
       const finalOrganizerName = editOrganizerName.trim() || sub.eventData?.contact?.organizerName || sub.advertiserName || '';
       
@@ -484,7 +494,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
         retiredMediaUrls: mediaChanged ? retainReplacedMedia({ ...sub, mediaUrl: oldMediaUrl }, editMediaUrl) : sub.retiredMediaUrls,
         previousMediaUrl: pendingMediaReview ? sub.previousMediaUrl : mediaChanged ? oldMediaUrl : sub.previousMediaUrl,
         ...(stageMediaReview ? { status: 'pending', renewalRequest: false, mediaChangeRequest: true, submittedAt: new Date().toISOString() } : {}),
-        eventData: eventData ? {
+        eventData: {
           ...eventData,
           id: eventData.id || stagedEvent?.id,
           titleAr: editTitleAr || eventData.titleAr || sub.titleAr,
@@ -493,8 +503,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
           descriptionEn: editDescEn || eventData.descriptionEn,
           priceAr: editPriceAr || eventData.priceAr,
           priceEn: editPriceEn || eventData.priceEn,
-          eventDate: editEventDate ? new Date(editEventDate).toISOString() : eventData.eventDate,
-          eventStartTime: editEventStartTime,
+          ...schedule,
           location: location ? {
             ...location,
             nameAr: editLocationAr || location.nameAr,
@@ -508,7 +517,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
           },
           mediaUrl: mediaChanged ? editMediaUrl : eventData.mediaUrl,
           mediaType: editMediaType
-        } : undefined
+        }
       };
 
       if (rejectedSubmission) {
@@ -1253,6 +1262,9 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                         />
                       </div>
                       <EventStartTimeField lang={lang} value={editEventStartTime} onChange={setEditEventStartTime} />
+                      <EventEndFields lang={lang} required={sub.status === 'pending' || sub.status === 'rejected'}
+                        date={editEventEndDate} time={editEventEndTime}
+                        onDateChange={setEditEventEndDate} onTimeChange={setEditEventEndTime} />
 
                       {/* Location */}
                       <div className="grid grid-cols-2 gap-4">

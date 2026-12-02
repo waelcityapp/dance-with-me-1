@@ -1,6 +1,6 @@
 import { adCategories } from '../../shared/adCategories.js';
 import { quoteAd } from '../../shared/adPricing.js';
-import { dateMillis, dayMs, scheduledEventEnd, verifiedAdExpiry } from '../../shared/eventExpiry.js';
+import { dateMillis, dayMs, hasValidSubmissionEnd, scheduledEventEnd, verifiedAdExpiry } from '../../shared/eventExpiry.js';
 import { cairoEventStart } from '../../shared/eventStartTime.js';
 import { isOwnedAdMedia, parseCloudinaryAsset } from './lifecycleMedia.js';
 
@@ -99,6 +99,7 @@ export function validateRenewalProposal(input, event, adId, config, mediaConfig,
     contact: { organizerName: free ? '' : text(draft.contact?.organizerName), phone: free ? '' : text(draft.contact?.phone, 30), whatsapp: free ? '' : text(draft.contact?.whatsapp, 30) },
     showBookingButton: !free && draft.showBookingButton !== false, showViewsCount: draft.showViewsCount !== false,
   };
+  if (!hasValidSubmissionEnd(next, now)) throw new Error('INVALID_RENEWAL_SCHEDULE');
   renewalExpiry(event, next, pricing.days, now);
   return { ...localized, adType, contentLangMode: mode, category: category.id, subcategory: subcategory.id,
     mediaType, mediaUrl, thumbnailUrl, styles: next.styles, searchKeywords: next.searchKeywords,

@@ -101,6 +101,17 @@ export function scheduledEventEnd(event) {
   return legacyEventExpiry(recordedEventDate(event));
 }
 
+// Require a date entered for the end. Legacy ads may still use the start-day fallback for visibility.
+export function hasValidSubmissionEnd(event, now = Date.now()) {
+  const endDate = event?.eventEndDate;
+  if (typeof endDate !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(endDate) || !Number.isFinite(publicationDateMillis(endDate))) return false;
+  const end = scheduledEventEnd(event);
+  const startDate = cairoDay(recordedEventDate(event));
+  const start = Date.parse(cairoEventStart(startDate, event.eventStartTime || '00:00'));
+  return Number.isFinite(end) && end > now
+    && (startDate ? Number.isFinite(start) && end > start : !event.eventStartTime);
+}
+
 export function adExpiryDetails(event) {
   const publication = recordedAdExpiry(event);
   const publicationEnd = publicationDateMillis(publication);

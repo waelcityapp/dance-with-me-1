@@ -3,7 +3,7 @@ import { cairoEventStart } from '../../../shared/eventStartTime.js';
 import type { AdRenewalDraft } from '../../types';
 import { adCategories as AD_CATEGORIES } from '../../../shared/adCategories.js';
 import { maxAdDays, minAdDays, quoteAd } from '../../../shared/adPricing.js';
-import { dateMillis, recordedEventDate, scheduledEventEnd } from '../../../shared/eventExpiry.js';
+import { dateMillis, hasValidSubmissionEnd, recordedEventDate, scheduledEventEnd } from '../../../shared/eventExpiry.js';
 import { prepareLifecycleUpload, retainReplacedMedia } from '../../utils/cloudinary';
 import { EventEndFields, EventStartTimeField } from './EventStartTimeField';
 import React, { useEffect, useState, useRef } from 'react';
@@ -569,9 +569,16 @@ export const CreateEventPage: React.FC<CreateEventPageProps> = ({ onComplete, on
   const currentQuote = quoteAd(pricingConfig, adType, days, mediaType);
   const pricing = currentQuote || quoteAd({}, 'free', minAdDays, 'image')!;
 
+  const validateEndDate = () => {
+    if (hasValidSubmissionEnd({ eventDate, eventStartTime, eventEndDate, eventEndTime })) return true;
+    alert(lang === 'ar' ? 'حدد تاريخ انتهاء صالحًا بعد بداية الفعالية وفي المستقبل.' : 'Enter a valid future end date after the event starts.');
+    setCreateTab('form');
+    return false;
+  };
+
   const handleProceedToPayment = (e?: React.FormEvent | React.MouseEvent) => {
     if (e && e.preventDefault) e.preventDefault();
-    if (hasUrlViolation || mapsUrlError || !validateClassification()) return;
+    if (hasUrlViolation || mapsUrlError || !validateClassification() || !validateEndDate()) return;
     if (renewal) {
       const requiredAr = contentLangMode !== 'en';
       const requiredEn = contentLangMode !== 'ar';
@@ -616,7 +623,7 @@ export const CreateEventPage: React.FC<CreateEventPageProps> = ({ onComplete, on
 
   const handleFormSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (checkLinksAndWarn() || !validateClassification()) return;
+    if (checkLinksAndWarn() || !validateClassification() || (!editingEvent && !validateEndDate())) return;
     
     if (editingEvent) {
       if (!isUploadingMedia) {
@@ -640,7 +647,7 @@ export const CreateEventPage: React.FC<CreateEventPageProps> = ({ onComplete, on
     : generatedMediaUrl;
 
   const handleFinalPublish = async () => {
-    if (isFreeAd && !validateClassification()) return;
+    if ((isFreeAd && !validateClassification()) || (!editingEvent && !validateEndDate())) return;
     setIsUploadingMedia(true);
     let finalMediaUrl = mediaUrl;
     
@@ -2074,7 +2081,7 @@ export const CreateEventPage: React.FC<CreateEventPageProps> = ({ onComplete, on
                 />
               </div>
               <EventStartTimeField lang={lang} value={eventStartTime} onChange={setEventStartTime} />
-              <EventEndFields lang={lang} date={eventEndDate} time={eventEndTime}
+              <EventEndFields lang={lang} required={!editingEvent} date={eventEndDate} time={eventEndTime}
                 onDateChange={setEventEndDate} onTimeChange={setEventEndTime} />
               {!isFreeAd && (
               <div>

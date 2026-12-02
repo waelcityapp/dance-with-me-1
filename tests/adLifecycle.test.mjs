@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { adExpiryDetails, adLifecycleVersion, adRenewalDeadline, advertiserAdAction, dateMillis, dayMs, findLinkedPublishedAd, formatRenewalCountdown, getAdLifecycle, getAdSubmissionState, getPublishedAdState, hourMs, isPublishedAdExpired, legacyEventExpiry, verifiedAdExpiry } from '../shared/eventExpiry.js';
+import { adExpiryDetails, adLifecycleVersion, adRenewalDeadline, advertiserAdAction, dateMillis, dayMs, findLinkedPublishedAd, formatRenewalCountdown, getAdLifecycle, getAdSubmissionState, getPublishedAdState, hasValidSubmissionEnd, hourMs, isPublishedAdExpired, legacyEventExpiry, verifiedAdExpiry } from '../shared/eventExpiry.js';
 import { auditAdReference, createAdCleanupHandler, inventoryAds, resolvePurgeMedia, runAdLifecycle } from '../api/_lib/handlers/cleanup-expired-ads.js';
 import { reserveEventReference } from '../api/_lib/adReferences.js';
 import { createAdChangeRequestsHandler } from '../api/_lib/handlers/ad-change-requests.js';
@@ -393,7 +393,7 @@ function renewalInput(event, options = {}) {
     pricing: { days, total }, receiptImage,
     eventData: {
       category: 'party', subcategory: 'latin-party', eventDate: event.eventDate?.slice(0, 10) || '2027-02-02',
-      eventStartTime: event.eventStartTime || '', eventEndDate: event.eventEndDate || '',
+      eventStartTime: event.eventStartTime || '', eventEndDate: event.eventEndDate || event.eventDate?.slice(0, 10) || '2027-02-02',
       mediaType: event.mediaType, mediaUrl: event.mediaUrl,
       titleAr: 'سهرة القاهرة', descriptionAr: 'تفاصيل الموعد', titleEn: 'Cairo event', descriptionEn: 'New event details',
       ...eventData,
@@ -465,6 +465,16 @@ test('rejection keeps the original deadline and does not leave either a pending 
   assert.equal((await run(db, { now: clock })).purged, 1);
 });
 
+
+test('new submissions need an explicit valid future end date, while old ads retain their cutoff', () => {
+  const event = { eventDate: '2026-12-02', eventStartTime: '20:00' };
+  assert.equal(hasValidSubmissionEnd(event, now), false);
+  assert.ok(Number.isFinite(verifiedAdExpiry(event)));
+  assert.equal(hasValidSubmissionEnd({ ...event, eventEndDate: '2026-02-31' }, now), false);
+  assert.equal(hasValidSubmissionEnd({ ...event, eventEndDate: '2026-12-02', eventEndTime: '19:00' }, now), false);
+  assert.equal(hasValidSubmissionEnd({ ...event, eventEndDate: '2026-12-02' }, now), true);
+  assert.equal(hasValidSubmissionEnd({ eventEndDate: '2026-12-02' }, now), true);
+});
 
 test('one lifecycle uses the earlier of publication and scheduled ending and distinguishes request approval', () => {
   const event = {

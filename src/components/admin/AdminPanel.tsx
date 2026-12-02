@@ -1,7 +1,7 @@
 import { rejectAdSubmission } from '../../lib/adChangeRequests';
 import { isCurrentEventBooking } from '../../../shared/bookingOccurrence.js';
 import { adStateLabel } from '../../utils/adStateLabel';
-import { adLifecycleVersion, adRenewalDeadline, findLinkedPublishedAd, getAdSubmissionState, getPublishedAdState, verifiedAdExpiry } from '../../../shared/eventExpiry.js';
+import { adLifecycleVersion, adRenewalDeadline, findLinkedPublishedAd, getAdSubmissionState, getPublishedAdState, hasValidSubmissionEnd, verifiedAdExpiry } from '../../../shared/eventExpiry.js';
 import { prepareLifecycleUpload } from '../../utils/cloudinary';
 import { EventEndFields, EventStartTimeField } from '../events/EventStartTimeField';
 import { resolveSubmissionLanguage } from '../../../shared/adLanguage.js';
@@ -718,6 +718,11 @@ export const AdminPanel: React.FC = () => {
       return;
     }
 
+    if (!hasValidSubmissionEnd({ eventDate: adminEventDate, eventStartTime: adminEventStartTime,
+      eventEndDate: adminEventEndDate, eventEndTime: adminEventEndTime })) {
+      alert(lang === 'ar' ? 'حدد تاريخ انتهاء صالحًا قبل نشر الإعلان.' : 'Enter a valid end date before publishing the ad.');
+      return;
+    }
     setAdminSaveStatus('loading');
     try {
       let finalMediaUrl = adminMediaUrl.trim();
@@ -1450,6 +1455,10 @@ export const AdminPanel: React.FC = () => {
       alert(lang === 'ar' ? `✅ تم قبول ونشر الإعلان "${publishedEvent.titleAr}" بنجاح!` : `✅ Ad "${publishedEvent.titleEn}" approved and published successfully!`);
     } catch (err) {
       console.error('Error approving ad:', err);
+      if (err instanceof Error && err.message === 'INVALID_AD_END_DATE') {
+        alert(lang === 'ar' ? 'يتعذر نشر الطلب قبل تحديد تاريخ انتهاء صالح.' : 'The ad requires a valid end date before it can be published.');
+        return;
+      }
       const missingEvent = err instanceof Error && err.message === 'LINKED_AD_NOT_FOUND';
       alert(missingEvent
         ? (lang === 'ar' ? 'تعذر اعتماد الطلب لأن الإعلان المرتبط غير موجود.' : 'The request could not be approved because its linked ad is missing.')
@@ -6038,7 +6047,7 @@ export const AdminPanel: React.FC = () => {
                       />
                     </div>
                     <EventStartTimeField lang={lang} value={adminEventStartTime} onChange={setAdminEventStartTime} />
-                    <EventEndFields lang={lang} date={adminEventEndDate} time={adminEventEndTime}
+                    <EventEndFields lang={lang} required date={adminEventEndDate} time={adminEventEndTime}
                       onDateChange={setAdminEventEndDate} onTimeChange={setAdminEventEndTime} />
 
                     {/* Price Arabic */}

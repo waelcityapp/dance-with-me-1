@@ -3,7 +3,7 @@ import { isOwnedAdMedia, parseCloudinaryAsset } from '../lifecycleMedia.js';
 import { admin, getAdminDb, verifyRequestUser } from '../firebaseAdmin.js';
 
 import {
-  adLifecycleVersion, adRenewalDeadline, canRequestAdRenewal, dateMillis, dayMs, isAdPurgeLocked, isPublishedAd, verifiedAdExpiry,
+  adLifecycleVersion, adRenewalDeadline, canRequestAdRenewal, dateMillis, dayMs, hasValidSubmissionEnd, isAdPurgeLocked, isPublishedAd, verifiedAdExpiry,
 } from '../../../shared/eventExpiry.js';
 import { eventForAdSubmission, isRenewalRequest, pendingAdRenewal, validPendingRenewal } from '../adRenewal.js';
 import { reserveEventReference } from '../adReferences.js';
@@ -283,6 +283,7 @@ async function resubmitRejected(db, targetId, input, actor, clock, getMediaConfi
       ...(proposed.eventData?.location ? { location: { ...(ad.eventData?.location || {}), ...proposed.eventData.location } } : {}),
       ...(proposed.eventData?.contact ? { contact: { ...(ad.eventData?.contact || {}), ...proposed.eventData.contact } } : {}),
     };
+    if (!hasValidSubmissionEnd(eventData, clock())) throw new Error('INVALID_AD_END_DATE');
     const mediaUrl = data.mediaUrl || ad.mediaUrl;
     const mediaType = data.mediaType || ad.mediaType;
     if (!['image', 'video'].includes(mediaType) || (ad.adType === 'free' && mediaType !== 'image') || !mediaUrl) throw new Error('INVALID_AD_MEDIA');

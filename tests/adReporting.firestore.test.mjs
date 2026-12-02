@@ -116,7 +116,8 @@ test('main Firestore rules accept publication with the direct admin publishing f
   const publisher = ruleTest.authenticatedContext(uid).firestore();
   const visitor = ruleTest.authenticatedContext('no-publish-access').firestore();
   const event = { uploadDate: '2026-11-29T14:00:00Z', eventDate: '2099-12-02', mediaUrl: 'https://example.test/poster.jpg', seoIndexable: true };
-  const published = { ...event, createdSource: 'admin' };
+  const published = { ...event, createdSource: 'admin', eventEndDate: event.eventDate };
+  await assertFails(setDoc(doc(publisher, 'events', 'missing-end-date'), { ...event, createdSource: 'admin' }));
   await assertFails(setDoc(doc(publisher, 'events', 'no-audit-source'), event));
   await assertFails(setDoc(doc(visitor, 'events', 'not-an-admin'), published));
   await assertSucceeds(setDoc(doc(publisher, 'events', 'direct-publish'), published));
@@ -465,7 +466,11 @@ test('advertisers cannot bypass withdrawal or edit a request once cleanup owns i
   const client = ruleTest.authenticatedContext(uid, { email: 'owner@example.test' }).firestore();
   const id = 'owner-withdrawal-rules';
   const submission = doc(client, 'ad_submissions', id);
-  await assertSucceeds(setDoc(submission, { advertiserId: uid, status: 'pending' }));
+  const pending = { advertiserId: uid, status: 'pending' };
+  await assertFails(setDoc(submission, pending));
+  await assertFails(setDoc(submission, { ...pending, eventData: { eventEndDate: '2099-02-31' } }));
+  await assertSucceeds(setDoc(submission, { ...pending, eventData: { eventEndDate: '2099-12-02' } }));
+  await assertFails(updateDoc(submission, { 'eventData.eventEndDate': '' }));
   await assertFails(deleteDoc(submission));
   await assertSucceeds(updateDoc(submission, { titleEn: 'Edited before withdrawal' }));
   const serverSubmission = db.doc(`ad_submissions/${id}`);
@@ -582,7 +587,7 @@ test('concurrent renewals serialize in Firestore and cannot bypass the original 
   };
   const body = { targetId: submission.id, requestType: 'renew', proposedData: {
     adType: 'free', contentLangMode: 'en', phone: '01012345678', pricing: { days: 7, total: 0 },
-    eventData: { category: 'party', subcategory: 'latin-party', eventDate: '2027-02-02', titleEn: 'Future event',
+    eventData: { category: 'party', subcategory: 'latin-party', eventDate: '2027-02-02', eventEndDate: '2027-02-02', titleEn: 'Future event',
       descriptionEn: 'Details for future event', mediaType: 'image', mediaUrl: 'https://example.test/local-legacy-ad.jpg' },
   } };
   const [first, second] = await Promise.all([post('test-advertiser', body), post('test-advertiser', body)]);

@@ -1,5 +1,5 @@
 import { defaultAdPricing } from '../../shared/adPricing.js';
-import { isValidMediaUrl, isAdPurgeLocked, verifiedAdExpiry, adLifecycleVersion, adRenewalDeadline } from '../../shared/eventExpiry.js';
+import { hasValidSubmissionEnd, isValidMediaUrl, isAdPurgeLocked, verifiedAdExpiry, adLifecycleVersion, adRenewalDeadline } from '../../shared/eventExpiry.js';
 export { isValidMediaUrl };
 import { initializeApp, getApps } from 'firebase/app';
 import { 
@@ -251,6 +251,7 @@ export async function saveEventToFirestore(event: DanceEvent, { publish = false,
     if (!eventId) return false;
     const docRef = doc(db, COLLECTIONS.EVENTS, eventId);
     if (publish) {
+      if (!hasValidSubmissionEnd(event)) throw new Error('INVALID_AD_END_DATE');
       if (!event.mediaUrl) throw new Error('AD_MEDIA_REQUIRED');
       await validateAdMedia(submission?.id || eventId, [event, ...(submission ? [submission] : [])]);
       await runTransaction(db, async tx => {
@@ -520,6 +521,13 @@ export async function saveAdSubmissionToFirestore(submission: AdSubmission): Pro
     const docRef = doc(db, COLLECTIONS.AD_SUBMISSIONS, subId);
     await runTransaction(db, async tx => {
       const current = (await tx.get(docRef)).data() as AdSubmission | undefined;
+      const newReview = !current || (submission.status === 'pending'
+        && (current.status !== 'pending' || current.submittedAt !== submission.submittedAt));
+      const scheduleFields = ['eventDate', 'eventStartTime', 'eventEndDate', 'eventEndTime', 'endDate'] as const;
+      const endChanged = scheduleFields.some(field => current?.eventData?.[field] !== submission.eventData?.[field]);
+      if ((newReview || (submission.status === 'pending' && endChanged)) && !hasValidSubmissionEnd(submission.eventData)) {
+        throw new Error('INVALID_AD_END_DATE');
+      }
       const records = [submission, ...(submission.eventData ? [submission.eventData] : [])];
       const previous = [current?.mediaUrl, current?.thumbnailUrl, current?.receiptImage, current?.receiptUrl,
         current?.eventData?.mediaUrl, current?.eventData?.thumbnailUrl].filter((url): url is string => Boolean(url));

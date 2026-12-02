@@ -1,4 +1,4 @@
-import { adLifecycleVersion, adRenewalDeadline, verifiedAdExpiry, dayMs, isAdPurgeLocked, linkedAdSubmission } from '../../shared/eventExpiry.js';
+import { adLifecycleVersion, adRenewalDeadline, hasValidSubmissionEnd, verifiedAdExpiry, dayMs, isAdPurgeLocked, linkedAdSubmission } from '../../shared/eventExpiry.js';
 import { retainReplacedMedia } from '../utils/cloudinary';
 import { doc, runTransaction } from 'firebase/firestore';
 import { db, sanitizeForFirestore, validateAdMedia } from './firebase';
@@ -173,6 +173,7 @@ export async function reviewAdSubmission(
       return { status: 'approved' as const, event, request, edited: true };
     }
 
+    if (!hasValidSubmissionEnd(request.eventData, timestamp)) throw new Error('INVALID_AD_END_DATE');
     const days = request.pricing?.days || 30;
     const expiresAt = new Date(timestamp + days * dayMs).toISOString();
     const schedule = request.eventData;
