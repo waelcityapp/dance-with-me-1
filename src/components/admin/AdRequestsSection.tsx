@@ -1,5 +1,5 @@
 import { useMemo, useState, type ReactNode } from 'react';
-import { Check, ChevronDown, FileText, Image as ImageIcon, RefreshCw, Trash2, X } from 'lucide-react';
+import { Check, ChevronDown, FileText, Image as ImageIcon, RefreshCw, X } from 'lucide-react';
 import { resolveSubmissionLanguage } from '../../../shared/adLanguage.js';
 import { getSubcategoriesForCategory } from '../../data/categoriesConfig';
 import { getAdSubmissionReviewKind } from '../../lib/reviewAdSubmission';
@@ -7,7 +7,7 @@ import type { AdChangeRequest, AdSubmission, Language } from '../../types';
 
 export type RequestLoadState = 'loading' | 'ready' | 'error';
 type Decision = 'approve' | 'reject';
-type RequestStatus = AdSubmission['status'] | 'unknown';
+type RequestStatus = Exclude<AdSubmission['status'], 'archived'> | 'unknown';
 type Filter = RequestStatus | 'all';
 
 type ReviewItem =
@@ -29,10 +29,9 @@ interface Props {
   onReviewSubmission: (sub: AdSubmission, decision: Decision) => void;
   onReviewChange: (request: AdChangeRequest, decision: Decision) => void;
   onOpenReceipt: (url: string) => void;
-  onDelete: (id: string) => void;
 }
 
-const states = ['pending', 'approved', 'rejected', 'archived', 'unknown'] as const;
+const states = ['pending', 'approved', 'rejected', 'unknown'] as const;
 const categories = {
   party: { ar: 'الحفلات والسهرات', en: 'Parties & Socials' },
   course: { ar: 'الكورسات وورش العمل', en: 'Courses & Workshops' },
@@ -44,29 +43,29 @@ const categories = {
 const copy = {
   ar: {
     newAds: 'طلبات الإعلانات', changes: 'طلبات التعديل والتجديد', all: 'الكل', pending: 'قيد المراجعة',
-    approved: 'المقبولة', rejected: 'المرفوضة', archived: 'المؤرشفة', unknown: 'حالة غير معروفة',
+    approved: 'المقبولة', rejected: 'المرفوضة', unknown: 'حالة غير معروفة',
     loading: 'جاري تحميل الطلبات من Firebase…', error: 'تعذر تأكيد الطلبات من Firebase. أعد المحاولة.',
     empty: 'لا توجد طلبات في هذه الحالة.', retry: 'إعادة المحاولة', refresh: 'تحديث',
     preview: 'عرض التفاصيل والمعاينة', receipt: 'عرض الإيصال', approve: 'قبول ونشر', reject: 'رفض',
     approveChange: 'قبول الطلب', position: 'الترتيب', advertiser: 'المعلن', category: 'القسم الرئيسي',
     subcategory: 'القسم الفرعي', amount: 'المبلغ', days: 'المدة بالأيام', renewal: 'تجديد',
-    edit: 'تعديل', renew: 'تجديد', republish: 'إعادة نشر', reactivate: 'إعادة تفعيل', archive: 'طلب أرشفة',
-    archiveDeferred: 'اعتماد الأرشفة مؤجل.', current: 'الإعلان الحالي', proposed: 'التغيير المطلوب',
-    deleteRecord: 'طلب حذف المستحق', mediaEdit: 'تعديل وسائط',
+    edit: 'تعديل', renew: 'تجديد', republish: 'إعادة نشر', reactivate: 'إعادة تفعيل',
+    current: 'الإعلان الحالي', proposed: 'التغيير المطلوب',
+    mediaEdit: 'تعديل وسائط',
     vip: 'VIP', standard: 'عادي', free: 'مجاني', unknownType: 'نوع غير محدد', untitled: 'طلب بلا عنوان',
     missingPreview: 'لا يوجد محتوى مرفق للمعاينة.', parentMissing: 'تعذر عرض بيانات الإعلان الأصلي.', ticket: 'سعر التذكرة',
   },
   en: {
     newAds: 'Ad submissions', changes: 'Change & renewal requests', all: 'All', pending: 'Pending',
-    approved: 'Approved', rejected: 'Rejected', archived: 'Archived', unknown: 'Unknown status',
+    approved: 'Approved', rejected: 'Rejected', unknown: 'Unknown status',
     loading: 'Loading requests from Firebase…', error: 'Could not confirm requests from Firebase. Please try again.',
     empty: 'No requests with this status.', retry: 'Retry', refresh: 'Refresh',
     preview: 'Details and preview', receipt: 'View receipt', approve: 'Approve & publish', reject: 'Reject',
     approveChange: 'Approve request', position: 'Position', advertiser: 'Advertiser', category: 'Main category',
     subcategory: 'Subcategory', amount: 'Amount', days: 'Duration in days', renewal: 'Renewal',
-    edit: 'Edit', renew: 'Renew', republish: 'Republish', reactivate: 'Reactivate', archive: 'Archive request',
-    archiveDeferred: 'Archive approval is deferred.', current: 'Current ad', proposed: 'Requested change',
-    deleteRecord: 'Queue eligible deletion', mediaEdit: 'Media edit',
+    edit: 'Edit', renew: 'Renew', republish: 'Republish', reactivate: 'Reactivate',
+    current: 'Current ad', proposed: 'Requested change',
+    mediaEdit: 'Media edit',
     vip: 'VIP', standard: 'Standard', free: 'Free', unknownType: 'Unspecified type', untitled: 'Untitled request',
     missingPreview: 'No content attached for preview.', parentMissing: 'The original ad details could not be shown.', ticket: 'Ticket price',
   },
@@ -79,7 +78,6 @@ const statusClasses = {
   pending: 'bg-amber-100 text-amber-900 dark:bg-amber-500/15 dark:text-amber-200',
   approved: 'bg-emerald-100 text-emerald-900 dark:bg-emerald-500/15 dark:text-emerald-200',
   rejected: 'bg-rose-100 text-rose-900 dark:bg-rose-500/15 dark:text-rose-200',
-  archived: 'bg-slate-200 text-slate-800 dark:bg-slate-700 dark:text-slate-100',
   unknown: 'bg-slate-100 text-slate-700 dark:bg-neutral-800 dark:text-neutral-200',
 };
 const buttonStyle = 'inline-flex min-h-10 items-center justify-center gap-2 rounded-lg px-3 py-2 text-sm font-semibold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-600 disabled:cursor-wait disabled:opacity-50';
@@ -87,7 +85,7 @@ const outlineStyle = `${buttonStyle} border border-slate-300 bg-white text-slate
 
 function itemStatus(item: ReviewItem): RequestStatus {
   const status = item.kind === 'change' ? item.request.status : item.submission.status;
-  return states.find(state => state === status) ?? 'unknown';
+  return status === 'archived' ? 'approved' : states.find(state => state === status) ?? 'unknown';
 }
 
 function itemDate(item: ReviewItem) {
@@ -150,7 +148,7 @@ function AdPreview({ ad, lang }: { ad?: Partial<AdSubmission>; lang: Language })
 
 function RequestCard({ item, props }: { item: ReviewItem; props: Props }) {
   const [open, setOpen] = useState(false);
-  const { lang, activeDecision, positions, onPositionChange, onReviewSubmission, onReviewChange, onOpenReceipt, onDelete } = props;
+  const { lang, activeDecision, positions, onPositionChange, onReviewSubmission, onReviewChange, onOpenReceipt } = props;
   const labels = copy[lang];
   const { submission } = item;
   const change = item.kind === 'change' ? item.request : undefined;
@@ -164,7 +162,7 @@ function RequestCard({ item, props }: { item: ReviewItem; props: Props }) {
   const amount = submission?.pricing?.total ?? submission?.amount;
   const day = new Date(itemDate(item) || '');
   const title = localizedTitle(submission, lang) || localizedTitle(proposed, lang) || labels.untitled;
-  const canApprove = change?.requestType !== 'archive' && Boolean(submission);
+  const canApprove = Boolean(submission);
   const decide = (decision: Decision) => {
     if (change) onReviewChange(change, decision);
     else if (submission) onReviewSubmission(submission, decision);
@@ -234,12 +232,9 @@ function RequestCard({ item, props }: { item: ReviewItem; props: Props }) {
             </button>}
           </div>
           {busy && <span role="status" className="basis-full text-xs text-slate-500 dark:text-neutral-400">{lang === 'ar' ? 'جاري حفظ القرار…' : 'Saving decision…'}</span>}
-          {!canApprove && <p className="basis-full text-xs text-slate-500 dark:text-neutral-400">{change?.requestType === 'archive' ? labels.archiveDeferred : labels.parentMissing}</p>}
+          {!canApprove && <p className="basis-full text-xs text-slate-500 dark:text-neutral-400">{labels.parentMissing}</p>}
         </>}
-        {isSubmission && status === 'archived' && <button type="button" className={`${outlineStyle} text-rose-700 dark:text-rose-300`}
-          disabled={Boolean(activeDecision)} onClick={() => onDelete(item.submission.id)}>
-          <Trash2 className="size-4" aria-hidden="true" />{labels.deleteRecord}
-        </button>}
+
       </footer>}
     </div>
   </article>;
@@ -259,15 +254,14 @@ export function AdRequestsSection(props: Props) {
       .map((submission): ReviewItem => ({ kind: 'submission', submission }));
     const byId = new Map(submissions.map(submission => [submission.id, submission]));
     return [
-      ...submissions.filter(submission => getAdSubmissionReviewKind(submission) !== 'new')
+      ...submissions.filter(submission => getAdSubmissionReviewKind(submission) === 'media-edit')
         .map((submission): ReviewItem => ({ kind: 'submission', submission })),
       ...changeRequests.map((request): ReviewItem => ({ kind: 'change', request, submission: byId.get(request.targetId) })),
     ].sort((a, b) => (Date.parse(itemDate(b) || '') || 0) - (Date.parse(itemDate(a) || '') || 0));
   }, [showChanges, submissions, changeRequests]);
-  const counts = { all: items.length, pending: 0, approved: 0, rejected: 0, archived: 0, unknown: 0 };
+  const counts = { all: items.length, pending: 0, approved: 0, rejected: 0, unknown: 0 };
   items.forEach(item => { counts[itemStatus(item)] += 1; });
   const filters: Filter[] = ['pending', 'approved', 'rejected'];
-  if (!showChanges || counts.archived || filter === 'archived') filters.push('archived');
   if (counts.unknown || filter === 'unknown') filters.push('unknown');
   filters.push('all');
   const visible = filter === 'all' ? items : items.filter(item => itemStatus(item) === filter);

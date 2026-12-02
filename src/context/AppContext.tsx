@@ -1,5 +1,4 @@
-import { isPublishedAdExpired } from '../../shared/eventExpiry.js';
-import { queueAdCleanup } from '../lib/adChangeRequests';
+import { adLifecycleVersion, adRenewalDeadline, dateMillis, isPublishedAdExpired, legacyEventExpiry, recordedAdExpiry } from '../../shared/eventExpiry.js';
 import { recordAdReportAction } from '../lib/adReporting';
 import React, { createContext, useContext, useState, useEffect, useMemo, useCallback } from 'react';
 import { onAuthStateChanged } from 'firebase/auth';
@@ -67,9 +66,6 @@ interface AppContextType {
   setFeedViewMode: (mode: 'modern' | 'classic') => void;
   events: DanceEvent[];
   activeEvents: DanceEvent[];
-  expiredEvents: DanceEvent[];
-  showExpiredArchive: boolean;
-  setShowExpiredArchive: (show: boolean) => void;
   user: UserProfile | null;
   loginUser: (name: string, email: string, avatar?: string, customId?: string, password?: string, accountTier?: AccountTier) => void | Promise<void>;
   logoutUser: () => void;
@@ -82,7 +78,6 @@ interface AppContextType {
   addNewEvent: (newEv: Omit<DanceEvent, 'id' | 'likesCount' | 'uploadDate'>) => void;
   announcePublishedAd: (event: Pick<DanceEvent, 'id' | 'titleAr' | 'titleEn' | 'descriptionAr' | 'descriptionEn' | 'mediaUrl'>) => void;
   updateEvent: (updatedEv: DanceEvent) => void;
-  deleteEvent: (eventId: string) => void;
   togglePauseEvent: (eventId: string) => void;
   updateEventPosition: (eventId: string, position: number) => void;
   editingEvent: DanceEvent | null;
@@ -232,7 +227,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   }, [isAdminUnlocked]);
 
   const [selectedCategory, setSelectedCategory] = useState<DanceCategory>('all');
-  const [showExpiredArchive, setShowExpiredArchive] = useState<boolean>(false);
   const [pushEnabled, setPushEnabled] = useState<boolean>(() => {
     return localStorage.getItem(STORAGE_KEYS.PUSH) === 'true';
   });
@@ -815,15 +809,20 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [adVisibilityNow, setAdVisibilityNow] = useState(Date.now);
   useEffect(() => {
     const update = () => setAdVisibilityNow(Date.now());
-    const timer = window.setInterval(update, 60_000);
+    const current = Date.now();
+    const next = events.reduce((earliest, event) => {
+      const expiry = dateMillis(recordedAdExpiry(event));
+      return expiry > current ? Math.min(earliest, expiry) : earliest;
+    }, current + 60_000);
+    const timer = window.setTimeout(update, Math.max(1, next - current));
     window.addEventListener('focus', update);
     return () => {
-      window.clearInterval(timer);
+      window.clearTimeout(timer);
       window.removeEventListener('focus', update);
     };
-  }, []);
+  }, [events, adVisibilityNow]);
 
-  // Filter active vs expired by eventDate (end of event day) and filter out imageless/duplicate clutter
+  // Keep only published, unexpired ads with unique content and displayable media.
   const activeEvents = useMemo(() => {
     const seen = new Set<string>();
     const isAdminUser = user?.isAdmin;
@@ -855,39 +854,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     });
 
     return result;
-  }, [events, user, adVisibilityNow]);
-
-  const expiredEvents = useMemo(() => {
-    const seen = new Set<string>();
-    const isAdminUser = user?.isAdmin;
-    const filtered = events.filter(ev => {
-      if (ev.isPaused && !isAdminUser) return false;
-      const expired = isPublishedAdExpired(ev, adVisibilityNow);
-      const hasImg = isValidMediaUrl(ev.mediaUrl) || isValidMediaUrl(ev.thumbnailUrl);
-      const key = `${ev.titleAr?.trim()}_${ev.descriptionAr?.trim()}_${ev.eventDate}`;
-      if (!expired || !hasImg || seen.has(key)) return false;
-      seen.add(key);
-      return true;
-    });
-
-    return [...filtered].sort((a, b) => {
-      const posA = a.position !== undefined && a.position !== null && a.position > 0 ? a.position : 999999;
-      const posB = b.position !== undefined && b.position !== null && b.position > 0 ? b.position : 999999;
-      
-      const aIsVip = posA < 20;
-      const bIsVip = posB < 20;
-
-      if (aIsVip && !bIsVip) return -1;
-      if (!aIsVip && bIsVip) return 1;
-      
-      if (aIsVip && bIsVip) {
-        if (posA !== posB) {
-          return posA - posB;
-        }
-      }
-      
-      return new Date(b.uploadDate).getTime() - new Date(a.uploadDate).getTime();
-    });
   }, [events, user, adVisibilityNow]);
 
   const cleanUpDuplicateAds = countImagelessAds;
@@ -1354,6 +1320,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (!safeEventDate || isNaN(new Date(safeEventDate).getTime()) || isEventExpired(safeEventDate)) {
       safeEventDate = new Date(Date.now() + 30 * 86400000).toISOString();
     }
+    const expiry = legacyEventExpiry(safeEventDate);
 
     const createdEvent: DanceEvent = {
       titleAr: 'فعالية جديدة',
@@ -1391,11 +1358,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       likesCount: newEv.likesCount || 1,
       viewsCount: newEv.viewsCount || 1,
       eventDate: safeEventDate,
+      adExpiresAt: new Date(expiry).toISOString(),
+      lifecycleVersion: adLifecycleVersion,
+      lifecycleDueAt: new Date(adRenewalDeadline(expiry)).toISOString(),
       uploadDate: new Date().toISOString()
     } as DanceEvent;
 
     setEvents(prev => [createdEvent, ...prev.filter(e => e.id !== createdEvent.id)]);
-    saveEventToFirestore(createdEvent);
+    saveEventToFirestore(createdEvent, { publish: true });
     announcePublishedAd(createdEvent);
     return createdEvent;
   };
@@ -1424,18 +1394,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       image: createdEvent.mediaUrl,
       eventId: createdEvent.id
     }).catch(e => console.warn('Push broadcast on event creation note:', e));
-  };
-
-  const deleteEvent = async (eventId: string) => {
-    try {
-      await queueAdCleanup({ eventId });
-      alert(lang === 'ar' ? 'تم إدراج الإعلان في دورة التحقق المجدولة.' : 'The ad is queued for the scheduled eligibility check.');
-    } catch (error) {
-      const disabled = error instanceof Error && error.message === 'ARCHIVE_WRITES_DISABLED';
-      alert(disabled
-        ? (lang === 'ar' ? 'الحذف الدائم غير مفعّل في هذه البيئة.' : 'Permanent cleanup is disabled in this environment.')
-        : (lang === 'ar' ? 'تعذر إدراج الإعلان. تحقق من استحقاقه للحذف.' : 'Could not queue this ad. Verify that it is eligible for deletion.'));
-    }
   };
 
   const togglePauseEvent = (eventId: string) => {
@@ -1565,9 +1523,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setFeedViewMode,
       events,
       activeEvents,
-      expiredEvents,
-      showExpiredArchive,
-      setShowExpiredArchive,
       user,
       loginUser,
       logoutUser,
@@ -1580,7 +1535,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       addNewEvent,
       announcePublishedAd,
       updateEvent,
-      deleteEvent,
       togglePauseEvent,
       updateEventPosition,
       editingEvent,

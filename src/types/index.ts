@@ -106,9 +106,19 @@ export interface DanceEvent {
   thumbnailUrl?: string;
   retiredMediaUrls?: string[];
   uploadDate: string; // ISO string e.g. "2026-07-01T10:00:00Z"
+  adSubmissionId?: string;
+  adExpiresAt?: string;
+  adDurationDays?: number;
+  adPurgeStarted?: boolean;
+  renewalRequestId?: string | null;
+  lifecycleVersion?: number;
+  lifecycleDueAt?: string | null;
+  lifecycleLeaseUntil?: string | null;
+  lifecycleToken?: string;
+  lifecycleIssue?: string | null;
+  /** Compatibility fields on documents created before ad lifecycle version 2. */
   archiveSubmissionId?: string;
   archiveExpiresAt?: string;
-  lifecycleDueAt?: string;
   archivePurgeStarted?: boolean;
   archivedAt?: string;
   isArchived?: boolean;
@@ -244,7 +254,7 @@ export interface AdChangeRequest {
   id: string;
   advertiserId: string;
   targetId: string;
-  requestType: 'edit' | 'renew' | 'republish' | 'reactivate' | 'archive';
+  requestType: 'edit' | 'renew' | 'republish' | 'reactivate';
   status: 'pending' | 'approved' | 'rejected';
   proposedData: Partial<AdSubmission>;
   submittedAt: string;

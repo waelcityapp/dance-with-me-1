@@ -2,7 +2,7 @@ import { recordAdReportAction, useAdReportVisit } from '../../lib/adReporting';
 import React, { useRef, useState, useEffect } from 'react';
 import { useApp } from '../../context/AppContext';
 import { DanceEvent, getStyleLabel } from '../../types';
-import { Volume2, VolumeX, Sparkles, MapPin, Calendar, Heart, Share2, Phone, MessageCircle, Trash2, Edit, Pause, Play, Maximize2, Eye, EyeOff, BarChart3, Crown, UserCheck, User, BellRing, Smartphone, Radio, ZoomIn } from 'lucide-react';
+import { Volume2, VolumeX, Sparkles, MapPin, Calendar, Heart, Share2, Phone, MessageCircle, Edit, Pause, Play, Maximize2, Eye, EyeOff, BarChart3, Crown, UserCheck, User, BellRing, Smartphone, Radio, ZoomIn } from 'lucide-react';
 import { motion } from 'motion/react';
 import { formatDate, getDaysRemainingBeforeExpiry } from '../../utils/dateUtils';
 import { isGoogleDriveUrl, getGoogleDrivePreviewUrl, getSafePlayableVideoUrl } from '../../lib/mediaUtils';
@@ -24,7 +24,6 @@ export const WeeklyPromoBanner: React.FC<WeeklyPromoBannerProps> = ({ promoEvent
     user, 
     bookTicket, 
     openGuestAlert, 
-    deleteEvent,
     togglePauseEvent,
     setEditingEvent,
     setActiveTab,
@@ -65,7 +64,6 @@ export const WeeklyPromoBanner: React.FC<WeeklyPromoBannerProps> = ({ promoEvent
   const [isFullscreenVideoOpen, setIsFullscreenVideoOpen] = useState(false);
   const [aspectRatioClass, setAspectRatioClass] = useState('aspect-video');
   const [imageAspectRatioClass, setImageAspectRatioClass] = useState('aspect-video');
-  const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [isDescExpanded, setIsDescExpanded] = useState(false);
   const [isBroadcastModalOpen, setIsBroadcastModalOpen] = useState(false);
   const [isLightboxOpen, setIsLightboxOpen] = useState(false);
@@ -131,7 +129,7 @@ export const WeeklyPromoBanner: React.FC<WeeklyPromoBannerProps> = ({ promoEvent
   };
 
   const isLiked = user?.likedEventIds?.includes(promoEvent.id);
-  const expiryInfo = getDaysRemainingBeforeExpiry(promoEvent.eventDate);
+  const expiryInfo = getDaysRemainingBeforeExpiry(promoEvent);
 
   return (
     <div ref={reportCardRef} id={`event-${promoEvent.id}`} className="relative mb-8 overflow-hidden rounded-3xl border border-neutral-200 dark:border-white/10 bg-white dark:bg-neutral-900 shadow-xl dark:shadow-[0_25px_55px_rgba(0,0,0,0.8)] hover:border-neutral-300 dark:hover:border-white/20 hover:shadow-2xl dark:hover:shadow-[0_35px_70px_rgba(0,0,0,0.95)] hover:-translate-y-1.5 gold-glow-lg transition-all duration-300">
@@ -166,46 +164,7 @@ export const WeeklyPromoBanner: React.FC<WeeklyPromoBannerProps> = ({ promoEvent
         </div>
       </div>
 
-      {/* Custom Confirmation Overlay for Admin Deletion (Iframe-safe, no browser popup) */}
-      {showDeleteConfirm && (
-        <div className="absolute inset-0 z-50 bg-neutral-950/98 flex flex-col items-center justify-center p-6 text-center border-2 border-red-500/30 rounded-3xl animate-fade-in">
-          <div className="flex h-12 w-12 items-center justify-center rounded-full bg-red-600/20 text-red-500 border border-red-500/30 mb-2">
-            <Trash2 className="h-5 w-5 stroke-[2]" />
-          </div>
-          <h4 className="text-base font-extrabold text-white">
-            {lang === 'ar' ? 'هل أنت متأكد من الحذف؟' : 'Are you sure you want to delete?'}
-          </h4>
-          <p className="text-xs text-neutral-400 max-w-xs leading-relaxed">
-            {lang === 'ar' 
-              ? `سيتم حذف إعلان "${promoEvent.titleAr}" نهائياً من قاعدة البيانات ولا يمكن استرجاعه.` 
-              : `This will permanently delete "${promoEvent.titleEn}" from the database.`}
-          </p>
-          <div className="flex items-center gap-3 w-full max-w-[240px] mt-4">
-            <button
-              onClick={(e) => {
-                e.stopPropagation();
-                e.preventDefault();
-                deleteEvent(promoEvent.id);
-                setShowDeleteConfirm(false);
-                alert(lang === 'ar' ? 'تم حذف الإعلان نهائياً ولن يظهر للمستخدمين بعد الآن.' : 'Ad deleted successfully and is now hidden from users.');
-              }}
-              className="flex-1 rounded-xl bg-red-600 hover:bg-red-500 text-white py-2.5 px-4 text-xs font-bold transition-all shadow-lg active:scale-95 cursor-pointer"
-            >
-              {lang === 'ar' ? 'نعم، احذف' : 'Yes, Delete'}
-            </button>
-            <button
-              onClick={(e) => {
-                e.stopPropagation();
-                e.preventDefault();
-                setShowDeleteConfirm(false);
-              }}
-              className="flex-1 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-neutral-300 py-2.5 px-4 text-xs font-bold border border-neutral-700 transition-all active:scale-95 cursor-pointer"
-            >
-              {lang === 'ar' ? 'إلغاء' : 'Cancel'}
-            </button>
-          </div>
-        </div>
-      )}
+
 
 
 
@@ -293,18 +252,7 @@ export const WeeklyPromoBanner: React.FC<WeeklyPromoBannerProps> = ({ promoEvent
             >
               <Edit className="h-4.5 w-4.5 stroke-[2.5]" />
             </button>
-            {/* Delete button */}
-            <button
-              onClick={(e) => {
-                e.stopPropagation();
-                e.preventDefault();
-                setShowDeleteConfirm(true);
-              }}
-              className="flex h-9 w-9 items-center justify-center rounded-xl bg-red-600 hover:bg-red-500 text-white shadow-md transition-all border border-red-500/30 hover:scale-105 active:scale-95 cursor-pointer"
-              title={lang === 'ar' ? 'حذف الإعلان' : 'Delete Ad'}
-            >
-              <Trash2 className="h-4.5 w-4.5 stroke-[2.5]" />
-            </button>
+
           </div>
         </div>
       )}

@@ -11,10 +11,13 @@ import { subscribeToAdSubmissions, saveAdSubmissionToFirestore, saveNotification
 import { GENDER_NEUTRAL_AVATARS, DEFAULT_NEUTRAL_AVATAR } from '../../utils/avatars';
 import { compressImage, uploadToCloudinary, uploadLifecycleMedia, deleteFromCloudinary, retainReplacedMedia } from '../../utils/cloudinary';
 
-import { removeExpiredAdFromAccount } from '../../lib/adChangeRequests';
+import { submitAdChangeRequest } from '../../lib/adChangeRequests';
 import { getAdSubmissionReviewKind } from '../../lib/reviewAdSubmission';
 
-import { isAdExpired } from '../../../shared/eventExpiry.js';
+import {
+  adRenewalDeadline, adSubmissionId, dayMs, formatRenewalCountdown, getAdLifecycle, hourMs,
+  isAdPurgeLocked, isPublishedAdExpired, linkedAdSubmission, verifiedAdExpiry,
+} from '../../../shared/eventExpiry.js';
 
 function matchesAdEvent(sub: AdSubmission, event: DanceEvent) {
   return event.id === sub.eventData?.id
@@ -80,13 +83,8 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
     updateUserAvatar,
     updateUserProfile,
     events,
-    expiredEvents,
-    showExpiredArchive,
-    setShowExpiredArchive,
-    deleteEvent,
     supportMessages,
     openSupportModal,
-    isAdminUnlocked,
     bookings,
     deleteBooking,
     cancelBooking,
@@ -100,26 +98,44 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
   const isAdminView = !!adminViewUser;
 
   const [adSubmissions, setAdSubmissions] = useState<AdSubmission[]>([]);
-  const findLinkedEvent = (sub: AdSubmission) => events.find(event => matchesAdEvent(sub, event));
-  const findOwnedSubmission = (event: DanceEvent) => adSubmissions.find(sub =>
-    sub.advertiserId === contextUser?.id && !!contextUser && matchesAdEvent(sub, event)
-  );
-  const visibleExpiredEvents = expiredEvents.filter(event => !findOwnedSubmission(event)?.removedFromAdvertiserAt);
-  const getDeletableArchivedSubmission = (event: DanceEvent) => {
-    const sub = findOwnedSubmission(event);
-    return !isAdminView && sub && isAdExpired(sub, event) ? sub : undefined;
-  };
-
+  const findLinkedEvent = (sub: AdSubmission) => events.find(event => linkedAdSubmission(event, event.id, sub, sub.id));
   // Strictly filter adSubmissions to ONLY show ads belonging to the logged in user
   const myUserAdSubmissions = useMemo(() => {
     if (!user) return [];
     return adSubmissions.filter(sub => {
-      if (sub.removedFromAdvertiserAt) return false;
       if (sub.advertiserId && sub.advertiserId === user.id) return true;
       if (user.phone && sub.phone && sub.phone === user.phone) return true;
       return false;
     });
   }, [adSubmissions, user]);
+
+  const [renewalNow, setRenewalNow] = useState(Date.now);
+  const renewalDateFormat = useMemo(() => new Intl.DateTimeFormat(lang === 'ar' ? 'ar-EG' : 'en-GB', {
+    timeZone: 'Africa/Cairo', year: 'numeric', month: 'long', day: 'numeric',
+    hour: 'numeric', minute: '2-digit', second: '2-digit', timeZoneName: 'short',
+  }), [lang]);
+  const renewalExpiries = useMemo(() => myUserAdSubmissions.map(sub => {
+    const event = events.find(item => linkedAdSubmission(item, item.id, sub, sub.id));
+    return verifiedAdExpiry(event, event?.id, sub, sub.id);
+  }).filter(Number.isFinite), [events, myUserAdSubmissions]);
+  useEffect(() => {
+    const refresh = () => setRenewalNow(Date.now());
+    const current = Date.now();
+    const next = renewalExpiries.reduce((earliest, expiry) => {
+      const deadline = adRenewalDeadline(expiry);
+      if (expiry > current) return Math.min(earliest, expiry);
+      const remaining = deadline - current;
+      if (remaining <= 0) return earliest;
+      const unit = remaining > dayMs ? dayMs : hourMs;
+      return Math.min(earliest, deadline - (Math.ceil(remaining / unit) - 1) * unit);
+    }, Infinity);
+    const timer = Number.isFinite(next) ? window.setTimeout(refresh, Math.min(dayMs, Math.max(1, next - current))) : undefined;
+    window.addEventListener('focus', refresh);
+    return () => {
+      if (timer !== undefined) window.clearTimeout(timer);
+      window.removeEventListener('focus', refresh);
+    };
+  }, [renewalExpiries, renewalNow]);
 
   const handleCleanUpClutter = () => {
     const count = myUserAdSubmissions.filter(sub => !sub.mediaUrl && !sub.eventData?.mediaUrl && !sub.eventData?.thumbnailUrl).length;
@@ -150,43 +166,10 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
     return { ok: true };
   };
 
-  const handleRemoveArchivedSubmission = async (sub: AdSubmission) => {
-    if (!contextUser || isAdminView || sub.advertiserId !== contextUser.id || archiveDeleteId) return;
-    setArchiveDeleteId(sub.id);
-    try {
-      const confirmed = await triggerConfirm(lang === 'ar'
-        ? 'هيتم حذف الإعلان المنتهي من حسابك مع الاحتفاظ بسجلات الحجز والفواتير. هل تريد المتابعة؟'
-        : 'Remove this expired ad from your account? Booking and invoice records will be kept.');
-      if (!confirmed) return;
-
-      const removedFromAdvertiserAt = await removeExpiredAdFromAccount(sub.id);
-      const markRemoved = (item: AdSubmission) =>
-        item.id === sub.id ? { ...item, removedFromAdvertiserAt } : item;
-      setAdSubmissions(current => current.map(markRemoved));
-      try {
-        const cached: AdSubmission[] = JSON.parse(localStorage.getItem('dwm_ad_submissions') || '[]');
-        localStorage.setItem('dwm_ad_submissions', JSON.stringify(cached.map(markRemoved)));
-      } catch {
-        // Firestore is the source of truth when the local cache is unavailable.
-      }
-    } catch (error) {
-      const notExpired = error instanceof Error && error.message === 'AD_NOT_EXPIRED';
-      alert(notExpired
-        ? (lang === 'ar' ? 'الإعلان لم ينتهِ بعد.' : 'This ad has not expired yet.')
-        : (lang === 'ar' ? 'تعذّر حذف الإعلان من حسابك. حاول مرة أخرى.' : 'Could not remove this ad from your account. Please try again.'));
-    } finally {
-      setArchiveDeleteId(null);
-    }
-  };
-
   const handleDeleteAdSubmission = async (submissionId: string) => {
     const subToDelete = adSubmissions.find(sub => sub.id === submissionId);
     if (!subToDelete) return;
-    if (isAdExpired(subToDelete, findLinkedEvent(subToDelete))) {
-      await handleRemoveArchivedSubmission(subToDelete);
-      return;
-    }
-    if (subToDelete.status === 'approved' || findLinkedEvent(subToDelete)) {
+    if (['approved', 'archived'].includes(subToDelete.status) || subToDelete.eventData?.id || subToDelete.eventRef != null || findLinkedEvent(subToDelete)) {
       alert(lang === 'ar'
         ? 'لا يمكن حذف إعلان نشط من حساب المستخدم.'
         : 'An active ad cannot be deleted from the user account.');
@@ -230,7 +213,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
     try {
       const removed = new Set<string>();
       for (const sub of myUserAdSubmissions) {
-        if (sub.status === 'approved' || sub.status === 'archived' || findLinkedEvent(sub)) continue;
+        if (['approved', 'archived'].includes(sub.status) || sub.eventData?.id || sub.eventRef != null || findLinkedEvent(sub)) continue;
         const mediaResult = await deleteOwnedSubmissionMedia(sub);
         if (!mediaResult.ok) continue;
         const recordDeleted = await deleteAdSubmissionFromFirestore(sub.id);
@@ -287,9 +270,8 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
   const [isUploadingMedia, setIsUploadingMedia] = useState(false);
   const [mediaUploadProgress, setMediaUploadProgress] = useState(0);
   const [actionLoading, setActionLoading] = useState<string | null>(null);
-  const [archiveDeleteId, setArchiveDeleteId] = useState<string | null>(null);
   const [showAvatarPicker, setShowAvatarPicker] = useState(false);
-  const [activeSection, setActiveSection] = useState<'overview' | 'ads' | 'support' | 'booked' | 'liked' | 'archive'>('booked');
+  const [activeSection, setActiveSection] = useState<'overview' | 'ads' | 'support' | 'booked' | 'liked'>('booked');
 
   const [isEditingProfile, setIsEditingProfile] = useState(false);
   const [editName, setEditName] = useState('');
@@ -305,28 +287,6 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
   const [attendanceEventId, setAttendanceEventId] = useState<string | null>(null);
   const [attendanceSub, setAttendanceSub] = useState<AdSubmission | null>(null);
   const [manageStaffSub, setManageStaffSub] = useState<AdSubmission | null>(null);
-
-  const handleArchiveDelete = async (event: DanceEvent) => {
-    const sub = getDeletableArchivedSubmission(event);
-    if (sub) {
-      await handleRemoveArchivedSubmission(sub);
-      return;
-    }
-    if (!isAdminUnlocked || archiveDeleteId) return;
-    const eventId = event.id;
-
-    setArchiveDeleteId(eventId);
-    try {
-      const confirmed = await triggerConfirm(lang === 'ar'
-        ? 'هل أنت متأكد من حذف هذا الإعلان من الأرشيف نهائيًا؟ لا يمكن التراجع عن الحذف.'
-        : 'Are you sure you want to permanently delete this archived ad? This cannot be undone.');
-      if (confirmed) {
-        await deleteEvent(eventId);
-      }
-    } finally {
-      setArchiveDeleteId(null);
-    }
-  };
 
   const myBookings = useMemo(() => {
     if (!user) return [];
@@ -452,33 +412,10 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
   }, []);
 
   useEffect(() => {
-    const loadLocal = () => {
-      try {
-        const local = JSON.parse(localStorage.getItem('dwm_ad_submissions') || '[]');
-        if (user) {
-          const filtered = (local as AdSubmission[]).filter(sub => 
-            (sub.advertiserId && sub.advertiserId === user.id) ||
-            (user.phone && sub.phone && sub.phone === user.phone)
-          );
-          setAdSubmissions(filtered);
-        } else {
-          setAdSubmissions([]);
-        }
-      } catch (e) {}
-    };
-    loadLocal();
-
+    setAdSubmissions([]);
     if (!user?.id) return;
-
-    const unsubscribe = subscribeToAdSubmissions(
-      (list) => {
-        setAdSubmissions(list);
-      },
-      user.id,
-      false
-    );
-    return () => unsubscribe();
-  }, [user]);
+    return subscribeToAdSubmissions(setAdSubmissions, user.id, false);
+  }, [user?.id]);
 
   const updateLocalAndState = (updated: AdSubmission) => {
     try {
@@ -490,38 +427,20 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
         local.unshift(updated);
       }
       localStorage.setItem('dwm_ad_submissions', JSON.stringify(local));
-      setAdSubmissions(local);
+      setAdSubmissions(current => current.map(sub => sub.id === updated.id ? updated : sub));
     } catch (e) {}
   };
 
   const handleRenewAd = async (sub: AdSubmission) => {
-    const event = findLinkedEvent(sub);
-    if (sub.status === 'archived' || event?.isArchived || event?.archivePurgeStarted) return;
     setActionLoading(sub.id);
     try {
-      const updated: AdSubmission = {
-        ...sub,
-        status: 'pending',
-        renewalRequest: true,
-        renewalCount: (sub.renewalCount || 0) + 1,
-        submittedAt: new Date().toISOString()
-      };
-      if (!await saveAdSubmissionToFirestore(updated)) throw new Error('RENEWAL_NOT_SAVED');
-      updateLocalAndState(updated);
-
-      await saveNotificationToFirestore({
-        id: `notif_renew_${Date.now()}`,
-        titleAr: '🔄 طلب تجديد إعلان VIP من الأرشيف',
-        titleEn: '🔄 VIP Ad Renewal Request from Archive',
-        messageAr: `قام المعلن ${sub.advertiserName} (هاتف ${sub.phone}) بطلب تجديد الإعلان رقم الفاتورة ${sub.invoiceNumber} من الأرشيف. يرجى المراجعة وتفعيله.`,
-        messageEn: `Advertiser ${sub.advertiserName} requested renewal for invoice ${sub.invoiceNumber} from archive. Please review in Admin Panel.`,
-        date: new Date().toISOString(),
-        read: false,
-        type: 'system'
-      });
-      alert(lang === 'ar' ? '✅ تم إرسال طلب تجديد الإعلان للإدارة بنجاح! سيتم مراجعة التجديد وتفعيله قريباً.' : '✅ Ad renewal request submitted successfully! Admin will review and reactivate soon.');
-    } catch (err) {
-      console.error('Error renewing ad:', err);
+      await submitAdChangeRequest(sub.id, 'renew');
+      alert(lang === 'ar' ? 'تم إرسال طلب التجديد إلى الإدارة.' : 'Your renewal request was sent for review.');
+    } catch (error) {
+      const closed = error instanceof Error && error.message === 'RENEWAL_WINDOW_CLOSED';
+      alert(closed
+        ? (lang === 'ar' ? 'مهلة طلب التجديد مغلقة لهذا الإعلان.' : 'The renewal window is closed for this ad.')
+        : (lang === 'ar' ? 'تعذّر تقديم طلب التجديد.' : 'Could not submit the renewal request.'));
     } finally {
       setActionLoading(null);
     }
@@ -598,7 +517,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
       const pendingMediaReview = (sub.status === 'pending' || sub.status === 'rejected')
         && getAdSubmissionReviewKind(sub) === 'media-edit';
       const stageMediaReview = pendingMediaReview || (Boolean(mediaChanged) && sub.status === 'approved');
-      const stagedEvent = stageMediaReview ? events.find(event => event.archiveSubmissionId === sub.id
+      const stagedEvent = stageMediaReview ? events.find(event => adSubmissionId(event) === sub.id
         || (event.creatorId === sub.advertiserId && Boolean(sub.advertiserId) && matchesAdEvent(sub, event))) : undefined;
       const eventData = sub.eventData || stagedEvent;
       const location = eventData?.location || stagedEvent?.location;
@@ -992,91 +911,11 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
             <span className={`ml-1 rounded-full px-2 py-0.5 text-[10px] ${activeSection === 'support' ? 'bg-black/20' : 'bg-slate-100 dark:bg-neutral-800'}`}>{mySupportMessages.length}</span>
           </button>
 
-          <button
-            onClick={() => setActiveSection('archive')}
-            className={`shrink-0 snap-start flex items-center gap-2 rounded-xl px-4 py-2.5 text-xs font-bold transition-all sm:text-sm ${activeSection === 'archive' ? 'bg-amber-500 text-neutral-950 shadow-sm' : 'border border-slate-200 bg-white text-slate-500 hover:border-slate-300 hover:text-slate-900 dark:border-white/10 dark:bg-neutral-900 dark:text-neutral-400 dark:hover:text-white'}`}
-          >
-            <Clock className="h-4 w-4" />
-            <span>{lang === 'ar' ? 'الأرشيف' : 'Archive'}</span>
-            <span className={`ml-1 rounded-full px-2 py-0.5 text-[10px] ${activeSection === 'archive' ? 'bg-black/20' : 'bg-slate-100 dark:bg-neutral-800'}`}>{visibleExpiredEvents.length}</span>
-          </button>
         </div>
       </div>
 
       <div className="space-y-6">
 
-          {activeSection === 'archive' && (
-            <div className="rounded-3xl border border-slate-200 dark:border-white/10 bg-white/95 dark:bg-neutral-900/80 p-5 sm:p-6 shadow-xl">
-              <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 mb-4">
-                <div className="flex items-center gap-3">
-                  <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-amber-500/10 text-amber-400 shrink-0">
-                    <Clock className="h-5 w-5" />
-            </div>
-            <div>
-              <h3 className="font-bold text-slate-900 dark:text-white text-base">
-                {lang === 'ar' ? 'أرشيف الإعلانات والفعاليات المنقضية' : 'Expired Ads & Events Archive'}
-              </h3>
-              <p className="text-xs text-slate-500 dark:text-neutral-400 font-mono">
-                {lang === 'ar'
-                  ? 'يتم نقل الإعلانات والفعاليات المنقضية إلى الأرشيف لإتاحة مساحة للعروض والإعلانات الجديدة.'
-                  : 'Expired promos and events move to the archive to make room for active campaigns.'}
-              </p>
-            </div>
-          </div>
-
-          <div className="flex items-center gap-2">
-            <button
-              onClick={() => setShowExpiredArchive(!showExpiredArchive)}
-              className={`rounded-xl px-3.5 py-2 text-xs font-bold border transition-all ${
-                showExpiredArchive
-                  ? 'bg-amber-500 text-neutral-950 border-amber-400'
-                  : 'bg-white dark:bg-neutral-950 text-slate-600 dark:text-neutral-300 border-slate-200 dark:border-white/10'
-              }`}
-            >
-              {showExpiredArchive
-                ? (lang === 'ar' ? `إخفاء الأرشيف المنقضي (${visibleExpiredEvents.length})` : `Hide Archive (${visibleExpiredEvents.length})`)
-                : (lang === 'ar' ? `عرض الأرشيف المنقضي (${visibleExpiredEvents.length})` : `View Archive (${visibleExpiredEvents.length})`)}
-            </button>
-          </div>
-        </div>
-
-        {/* Expired Archive Display */}
-        {showExpiredArchive && (
-          <motion.div
-            initial={{ opacity: 0, height: 0 }}
-            animate={{ opacity: 1, height: 'auto' }}
-            className="pt-4 border-t border-slate-200 dark:border-white/10 space-y-4"
-          >
-            <div className="flex items-center justify-between text-xs text-amber-400 font-mono">
-              <span>{lang === 'ar' ? 'العناصر المنقضية في الأرشيف:' : 'Expired Items in Archive:'}</span>
-              <span>{lang === 'ar' ? 'يمكنك إدارتها أو حذفها' : 'Manage or delete archived items'}</span>
-            </div>
-
-            {visibleExpiredEvents.length === 0 ? (
-              <p className="text-xs text-slate-400 dark:text-neutral-500 text-center py-4">{lang === 'ar' ? 'لا توجد إعلانات منقضية حالياً' : 'No expired items found'}</p>
-            ) : (
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                {visibleExpiredEvents.map((ev, idx) => (
-                  <div key={ev.id} className="relative">
-                    <EventCard event={ev} index={idx} onOpenMap={onOpenMap} onOpenShare={onOpenShare} hideAdminControls />
-                    {(getDeletableArchivedSubmission(ev) || isAdminUnlocked) && <button
-                      onClick={() => handleArchiveDelete(ev)}
-                      disabled={archiveDeleteId !== null}
-                      className="absolute top-2 left-2 z-40 flex items-center gap-1 rounded-lg bg-red-600 px-2.5 py-1 text-[11px] font-bold text-slate-900 dark:text-white shadow-lg hover:bg-red-700 transition-colors disabled:cursor-wait disabled:opacity-60"
-                    >
-                      <Trash2 className="h-3 w-3" />
-                      <span>{lang === 'ar' ? 'حذف من الأرشيف' : 'Delete from Archive'}</span>
-                    </button>}
-                  </div>
-                ))}
-              </div>
-            )}
-          </motion.div>
-        )}
-      </div>
-      )}
-
-      {/* VIP Ad Submissions & Archive Section */}
       {activeSection === 'ads' && (
       <div className="rounded-3xl border-2 border-amber-500/40 bg-slate-50 dark:bg-neutral-900 dark:bg-gradient-to-br dark:from-neutral-900 dark:via-neutral-900/95 dark:to-amber-950/20 p-6 sm:p-8 shadow-2xl gold-glow space-y-6">
         <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 border-b border-slate-200 dark:border-white/10 pb-4">
@@ -1087,16 +926,13 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
             <div>
               <div className="flex items-center gap-2">
                 <h3 className="text-lg sm:text-xl font-extrabold text-slate-900 dark:text-white">
-                  {lang === 'ar' ? `إعلاناتي وفواتيري VIP وأرشيف الإعلانات (${myUserAdSubmissions.length})` : `My VIP Ads & Archive (${myUserAdSubmissions.length})`}
+                  {lang === 'ar' ? `إعلاناتي وفواتيري (${myUserAdSubmissions.length})` : `My Ads & Invoices (${myUserAdSubmissions.length})`}
                 </h3>
-                <span className="px-2 py-0.5 rounded-full bg-amber-500/20 text-amber-300 text-xs font-mono border border-amber-500/30">
-                  {lang === 'ar' ? 'نظام شهر' : '30-Day Archive'}
-                </span>
               </div>
               <p className="text-xs text-slate-600 dark:text-neutral-300 mt-1 leading-relaxed">
                 {lang === 'ar'
-                  ? 'يبقى الإعلان المنتهي في حسابك خلال مهلة التجديد، ثم يُنقل إلى الأرشيف لمدة 30 يومًا.'
-                  : 'Expired ads stay in your account during the renewal window, then move to the archive for 30 days.'}
+                  ? 'يبقى الإعلان المنتهي في حسابك لمدة 15 يومًا لتقديم طلب التجديد.'
+                  : 'Expired ads stay in your account during the 15-day renewal window.'}
               </p>
             </div>
           </div>
@@ -1140,9 +976,18 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
           <div className="space-y-4">
             {myUserAdSubmissions.map((sub) => {
               const linkedEvent = findLinkedEvent(sub);
-              const isExpired = isAdExpired(sub, linkedEvent);
-              const isArchived = sub.status === 'archived' || linkedEvent?.isArchived === true;
-              const canRenew = !isArchived && !linkedEvent?.archivePurgeStarted && (isExpired || sub.status === 'approved');
+              const expiresAt = verifiedAdExpiry(linkedEvent, linkedEvent?.id, sub, sub.id);
+              const renewal = getAdLifecycle(expiresAt, renewalNow);
+              const isExpired = renewal.phase === 'renewal' || renewal.phase === 'purge'
+                || (renewal.phase === 'unknown' && (isPublishedAdExpired(linkedEvent, renewalNow) || sub.status === 'archived'));
+              const renewalPending = Boolean(linkedEvent?.renewalRequestId);
+              const canRenew = !isAdminView && renewal.phase === 'renewal' && !renewalPending && !isAdPurgeLocked(linkedEvent);
+              const canDiscard = !isAdminView && !linkedEvent && !sub.eventData?.id && sub.eventRef == null
+                && !['approved', 'archived'].includes(sub.status);
+              const statusText = isExpired ? (lang === 'ar' ? 'منتهي الصلاحية' : 'Expired')
+                : sub.status === 'approved' || renewal.phase === 'active' ? (lang === 'ar' ? 'نشط' : 'Active')
+                : sub.status === 'pending' ? (lang === 'ar' ? 'قيد المراجعة' : 'Pending review')
+                : (lang === 'ar' ? 'مرفوض' : 'Rejected');
               const isEditing = editingSubId === sub.id;
               const associatedEvent = events.find(e => e.id === sub.eventData?.id || e.id === sub.id);
 
@@ -1152,7 +997,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                   initial={{ opacity: 0, y: 10 }}
                   animate={{ opacity: 1, y: 0 }}
                   className={`rounded-2xl border p-5 sm:p-6 transition-all ${
-                    isArchived
+                    isExpired
                       ? 'border-amber-500/60 bg-slate-50 dark:bg-neutral-900 dark:bg-gradient-to-r dark:from-neutral-900 dark:via-neutral-900/90 dark:to-amber-950/30 shadow-xl'
                       : sub.status === 'approved'
                       ? 'border-emerald-500/40 bg-white/95 dark:bg-neutral-900/80'
@@ -1181,14 +1026,11 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                           #{sub.invoiceNumber}
                         </span>
                         <span className={`px-2 py-0.5 rounded-full font-bold uppercase ${
-                          isArchived ? 'bg-amber-500 text-neutral-950 animate-pulse' :
+                          isExpired ? 'bg-amber-500 text-neutral-950' :
                           sub.status === 'approved' ? 'bg-emerald-500 text-neutral-950' :
                           sub.status === 'pending' ? 'bg-amber-400 text-neutral-950' : 'bg-red-500 text-slate-900 dark:text-white'
                         }`}>
-                          {isArchived ? (lang === 'ar' ? 'منتهي (أرشيف)' : 'Archived') : 
-                           sub.status === 'approved' ? (lang === 'ar' ? 'نشط' : 'Active') : 
-                           sub.status === 'pending' ? (lang === 'ar' ? 'مراجعة' : 'Pending') : 
-                           (lang === 'ar' ? 'مرفوض' : 'Rejected')}
+                          {statusText}
                         </span>
                         {(sub.eventRef || associatedEvent?.eventRef) && (
                           <span className="text-indigo-400 font-mono font-bold">
@@ -1206,6 +1048,30 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                   </div>
 
                   <AnimatePresence>
+                    {isExpired && (
+                      <section aria-label={lang === 'ar' ? 'مهلة طلب التجديد' : 'Renewal window'}
+                        className="mt-4 space-y-2 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950 dark:border-amber-700/60 dark:bg-amber-950/30 dark:text-amber-100">
+                        {renewalPending ? <p role="status" className="font-bold">
+                          {lang === 'ar' ? 'طلب التجديد قيد مراجعة الإدارة — تم تعليق الحذف لحين مراجعة طلبك'
+                            : 'Renewal request under admin review — deletion is on hold until a decision is made.'}
+                        </p> : renewal.phase === 'renewal' && !isAdPurgeLocked(linkedEvent) ? <>
+                          <p>{lang === 'ar' ? 'تنتهي مهلة طلب تجديد هذا الإعلان في:' : 'The renewal window for this ad ends at:'}</p>
+                          <time dateTime={new Date(renewal.deadline).toISOString()} className="block font-semibold">
+                            {renewalDateFormat.format(renewal.deadline)}
+                          </time>
+                          <p className="text-lg font-bold tabular-nums">{formatRenewalCountdown(renewal.deadline, renewalNow, lang)}</p>
+                          <p>{lang === 'ar' ? 'بعد انتهاء مهلة التجديد، سيتم حذف الإعلان وجميع بياناته ووسائطه نهائيًا، ولن يمكن استعادته'
+                            : 'After the renewal window ends, the ad and all its data and media will be permanently deleted and cannot be restored.'}</p>
+                          {canRenew && <button type="button" disabled={actionLoading === sub.id} onClick={() => handleRenewAd(sub)}
+                            className="min-h-10 w-full rounded-lg bg-amber-600 px-4 py-2 font-bold text-white disabled:opacity-50 sm:w-auto">
+                            {lang === 'ar' ? 'طلب تجديد الإعلان' : 'Request ad renewal'}
+                          </button>}
+                        </> : <p>{renewal.phase === 'unknown'
+                          ? (lang === 'ar' ? 'تعذّر التحقق من مهلة هذا الإعلان.' : 'The renewal deadline for this ad could not be verified.')
+                          : (lang === 'ar' ? 'انتهت مهلة طلب التجديد.' : 'The renewal window has ended.')}</p>}
+                      </section>
+                    )}
+
                     {expandedSubId === sub.id && (
                       <motion.div
                         initial={{ opacity: 0, height: 0 }}
@@ -1240,20 +1106,12 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                           {lang === 'ar' ? 'الحضور الفعلي' : 'Actual Attendance'}
                         </button>
                       )}
-                      {/* Old block just in case */ false && (
-                        <span className="px-3 py-1 rounded-xl bg-indigo-950/80 text-indigo-400 font-mono text-xs font-black border border-indigo-500/20">
-                          {lang === 'ar' ? `الرقم المرجعي: ${associatedEvent.eventRef}` : `Ref No: ${associatedEvent.eventRef}`}
-                        </span>
-                      )}
                       <span className={`text-xs px-3 py-1 rounded-full font-extrabold uppercase ${
-                        isArchived ? 'bg-amber-500 text-neutral-950 shadow-md animate-pulse' :
+                        isExpired ? 'bg-amber-500 text-neutral-950' :
                         sub.status === 'approved' ? 'bg-emerald-500 text-neutral-950' :
                         sub.status === 'pending' ? 'bg-amber-400 text-neutral-950' : 'bg-red-500 text-slate-900 dark:text-white'
                       }`}>
-                        {isArchived ? (lang === 'ar' ? '📦 منتهي (في الأرشيف لمدة 30 يوم)' : '📦 Archived (30-Day Notice)') :
-                         sub.status === 'approved' ? (lang === 'ar' ? '🟢 نشط ومفعل' : '🟢 Active & Live') :
-                         sub.status === 'pending' ? (lang === 'ar' ? '🟡 قيد المراجعة' : '🟡 Pending Review') :
-                         (lang === 'ar' ? '🔴 مرفوض' : '🔴 Rejected')}
+                        {statusText}
                       </span>
                       {sub.renewalCount && sub.renewalCount > 0 ? (
                         <span className="text-[11px] px-2.5 py-0.5 rounded-md bg-white/10 text-slate-600 dark:text-neutral-300 font-mono">
@@ -1267,24 +1125,6 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                       <span>{new Date(sub.submittedAt).toLocaleDateString(lang === 'ar' ? 'ar-EG' : 'en-US')}</span>
                     </div>
                   </div>
-
-                  {isExpired && !isArchived && <p className="mb-4 text-sm text-amber-700 dark:text-amber-300">
-                    {lang === 'ar' ? 'انتهت صلاحية الإعلان. يمكنك طلب التجديد خلال المهلة.' : 'This ad has expired. You can request renewal during the renewal window.'}
-                  </p>}
-                  {/* Archive Banner Notice if Archived */}
-                  {isArchived && (
-                    <div className="mb-5 p-4 rounded-2xl bg-amber-500/10 border border-amber-500/40 flex items-start gap-3">
-                      <AlertTriangle className="h-5 w-5 text-amber-400 shrink-0 mt-0.5 animate-bounce" />
-                      <div className="text-xs sm:text-sm text-slate-700 dark:text-neutral-200 leading-relaxed">
-                        <span className="font-bold text-amber-300 block mb-1">
-                          {lang === 'ar' ? '⏳ تنبيه الأرشيف: تم انتهاء فترة إعلانك ونقله إلى قاعدة البيانات!' : '⏳ Archive Notice: Your promo ended & moved to DB Archive!'}
-                        </span>
-                        {lang === 'ar'
-                          ? 'انتهت مهلة التجديد. يبقى الإعلان في الأرشيف لمدة 30 يومًا قبل الحذف إذا استوفى شروطه.'
-                          : 'The renewal window has ended. The ad stays archived for 30 days before eligible permanent cleanup.'}
-                      </div>
-                    </div>
-                  )}
 
                   {/* Ad Details or Editing Form */}
                   {isEditing ? (
@@ -1677,26 +1517,13 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                   {/* Advertiser Actions: Renew, Edit & Delete */}
                   {!isEditing && (
                     <div className="flex flex-wrap items-center justify-end gap-3 pt-3 border-t border-slate-200 dark:border-white/10">
-                      {canRenew && (
-                        <motion.button
-                          whileHover={{ scale: 1.03 }}
-                          whileTap={{ scale: 0.97 }}
-                          disabled={actionLoading === sub.id}
-                          onClick={() => handleRenewAd(sub)}
-                          className="flex items-center gap-2 px-4 py-2.5 rounded-xl bg-gradient-to-r from-amber-500 to-amber-600 text-neutral-950 font-black text-xs hover:from-amber-400 hover:to-amber-500 shadow-lg gold-glow transition-all cursor-pointer disabled:opacity-50"
-                        >
-                          <RefreshCw className={`h-4 w-4 ${actionLoading === sub.id ? 'animate-spin' : ''}`} />
-                          <span>{actionLoading === sub.id ? '...' : (lang === 'ar' ? '🔄 تجديد الإعلان الآن' : '🔄 Renew Ad Now')}</span>
-                        </motion.button>
-                      )}
-
-                      <button
+                      {!isExpired && !renewalPending && <button
                         onClick={() => handleStartEdit(sub)}
                         className="flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-slate-100 dark:bg-neutral-800 text-slate-600 dark:text-neutral-300 hover:text-white font-bold text-xs hover:bg-neutral-700 transition-all border border-slate-200 dark:border-white/10 cursor-pointer"
                       >
                         <Edit3 className="h-4 w-4 text-amber-400" />
                         <span>{lang === 'ar' ? '✏️ تعديل البيانات' : '✏️ Edit Details'}</span>
-                      </button>
+                      </button>}
 
                       {sub.status === 'approved' && (
                         <div className="flex items-center gap-2 flex-wrap">
@@ -1730,15 +1557,15 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                         </div>
                       )}
 
-                      <button
+                      {canDiscard && <button
                         onClick={() => handleDeleteAdSubmission(sub.id)}
-                        disabled={archiveDeleteId !== null}
                         className="flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl border border-red-500/20 bg-red-500/5 hover:bg-red-500/15 text-red-400 hover:text-red-300 font-bold text-xs transition-all cursor-pointer"
                         title={lang === 'ar' ? 'حذف هذا الإعلان' : 'Delete this ad'}
                       >
                         <Trash2 className="h-4 w-4 text-red-500" />
                         <span>{lang === 'ar' ? 'حذف' : 'Delete'}</span>
-                      </button>
+                      </button>}
+
                     </div>
                   )}
                         </div>

@@ -4,7 +4,7 @@ import adminUnlock from './_lib/handlers/admin-unlock.js';
 import bookings from './_lib/handlers/bookings.js';
 import adReport from './_lib/handlers/ad-report.js';
 import chatgptReferral from './_lib/handlers/chatgpt-referral.js';
-import cleanupArchivedAds from './_lib/handlers/cleanup-archived-ads.js';
+import cleanupExpiredAds from './_lib/handlers/cleanup-expired-ads.js';
 import cleanupBookingReceipts from './_lib/handlers/cleanup-booking-receipts.js';
 import deleteMedia from './_lib/handlers/delete-media.js';
 import marketerRules from './_lib/handlers/marketer-rules.js';
@@ -24,7 +24,8 @@ const handlers = new Map([
   ['/bookings', bookings],
   ['/ad-report', adReport],
   ['/chatgpt-referral', chatgptReferral],
-  ['/cleanup-archived-ads', cleanupArchivedAds],
+  // Keep the configured cron URL while retiring the old archive implementation.
+  ['/cleanup-archived-ads', cleanupExpiredAds],
   ['/cleanup-booking-receipts', cleanupBookingReceipts],
   ['/delete-media', deleteMedia],
   ['/marketer-rules', marketerRules],

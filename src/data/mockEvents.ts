@@ -173,8 +173,8 @@ export const MOCK_EVENTS: DanceEvent[] = [
     id: 'expired-demo-event',
     titleAr: 'مهرجان الصيف اللاتيني السابق (منتهي)',
     titleEn: 'Past Summer Latin Festival (Ended)',
-    descriptionAr: 'هذا الحدث انتهى موعده وتم نقله لأرشيف الفعاليات السابقة. يمكنك تصفح الصور والفيديوهات الخاصة بالمهرجان.',
-    descriptionEn: 'This event has concluded and moved to past events archive. You can browse videos and photos from the festival.',
+    descriptionAr: 'انتهت مدة عرض إعلان المهرجان.',
+    descriptionEn: 'The festival ad has expired.',
     category: 'party',
     styles: ['Salsa', 'Reggaeton'],
     mediaType: 'image',
@@ -231,8 +231,8 @@ export const MOCK_NOTIFICATIONS: NotificationItem[] = [
     id: 'notif-3',
     titleAr: '⏳ انتهاء فترة عرض الإعلان',
     titleEn: '⏳ Promo Display Period Ended',
-    messageAr: 'انتهت مدة عرض إعلان "مهرجان الصيف اللاتيني" وتم نقله إلى الأرشيف.',
-    messageEn: 'The promotional display for "Past Summer Latin Festival" has concluded and moved to archive.',
+    messageAr: 'انتهت مدة عرض إعلان "مهرجان الصيف اللاتيني" وبدأت مهلة طلب التجديد.',
+    messageEn: 'The "Past Summer Latin Festival" ad has expired and its renewal window has started.',
     date: new Date(Date.now() - 3 * 24 * 60 * 60 * 1000).toISOString(), // 3 days ago
     read: true,
     type: 'expiry_warning'

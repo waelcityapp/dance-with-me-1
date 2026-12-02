@@ -232,21 +232,23 @@ export function subscribeToEvents(
 /**
  * Save or update a single event in Firestore
  */
-export async function saveEventToFirestore(event: DanceEvent): Promise<boolean> {
+export async function saveEventToFirestore(event: DanceEvent, { publish = false } = {}): Promise<boolean> {
   try {
-    if (!event) {
-      console.warn('saveEventToFirestore called with null/undefined event');
-      return false;
-    }
-    const rawId = event.id || (event as any)._id || (event as any).eventId;
-    const eventId = rawId ? String(rawId).trim() : `ev-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`;
-
+    if (!event) return false;
+    const eventId = event.id?.trim();
+    if (!eventId) return false;
     const docRef = doc(db, COLLECTIONS.EVENTS, eventId);
-    const cleaned = sanitizeForFirestore({
-      ...event,
-      id: eventId
-    });
-    await setDoc(docRef, cleaned, { merge: true });
+    if (publish) {
+      await setDoc(docRef, sanitizeForFirestore({ ...event, id: eventId }), { merge: true });
+    } else {
+      // Ordinary edits, pause and position controls must not restore a stale renewal or purge state.
+      const {
+        adSubmissionId, adExpiresAt, adDurationDays, adPurgeStarted, renewalRequestId, lifecycleVersion, lifecycleDueAt,
+        lifecycleLeaseUntil, lifecycleToken, lifecycleIssue,
+        archiveSubmissionId, archiveExpiresAt, archivePurgeStarted, archivedAt, isArchived, ...editable
+      } = event;
+      await updateDoc(docRef, sanitizeForFirestore({ ...editable, id: eventId }));
+    }
     return true;
   } catch (error) {
     console.error('Error saving event to Firestore:', error);
@@ -266,11 +268,7 @@ export async function incrementEventViewsInFirestore(eventId: string): Promise<v
     }
     const safeId = eventId.trim();
     const docRef = doc(db, COLLECTIONS.EVENTS, safeId);
-    await updateDoc(docRef, {
-      viewsCount: increment(1)
-    }).catch(async () => {
-      await setDoc(docRef, { viewsCount: increment(1) }, { merge: true });
-    });
+    await updateDoc(docRef, { viewsCount: increment(1) });
   } catch (error) {
     console.warn('Error incrementing event views:', error);
   }

@@ -1,3 +1,4 @@
+import { adLifecycleVersion, adRenewalDeadline, adSubmissionId } from '../../../shared/eventExpiry.js';
 import { prepareLifecycleUpload } from '../../utils/cloudinary';
 import { EventStartTimeField } from '../events/EventStartTimeField';
 import { resolveSubmissionLanguage } from '../../../shared/adLanguage.js';
@@ -85,7 +86,7 @@ import {
 
 import { compressImage, uploadToCloudinary, deleteFromCloudinary } from '../../utils/cloudinary';
 import { sendBroadcastPushNotification, getPushSubscribersCount, playNotificationChime } from '../../lib/pushNotifications';
-import { loadAdChangeRequests, reviewAdChangeRequest, queueAdCleanup, loadAdLifecycleInventory } from '../../lib/adChangeRequests';
+import { loadAdChangeRequests, reviewAdChangeRequest, loadAdLifecycleInventory } from '../../lib/adChangeRequests';
 import { getAdSubmissionReviewKind, reviewAdSubmission } from '../../lib/reviewAdSubmission';
 
 type AdLanguageResolution = ReturnType<typeof resolveSubmissionLanguage>;
@@ -109,8 +110,6 @@ export const AdminPanel: React.FC = () => {
     user, 
     announcePublishedAd,
     events, 
-    expiredEvents,
-    deleteEvent, 
     adminSelectedUserId,
     setAdminSelectedUserId,
     notifications, 
@@ -133,7 +132,7 @@ export const AdminPanel: React.FC = () => {
   const [changesRequested, setChangesRequested] = useState(false);
   const [submissionState, setSubmissionState] = useState<RequestLoadState>('loading');
   const [changeState, setChangeState] = useState<RequestLoadState>('loading');
-  const pendingAdCount = submissionState === 'ready' ? submissions.filter(submission => submission.status === 'pending').length : null;
+  const pendingAdCount = submissionState === 'ready' ? submissions.filter(submission => submission.status === 'pending' && !submission.renewalRequest).length : null;
   const adSubmissionCount = submissionState === 'ready' ? submissions.length : null;
   const [submissionRevision, setSubmissionRevision] = useState(0);
   const [changeRevision, setChangeRevision] = useState(0);
@@ -150,7 +149,6 @@ export const AdminPanel: React.FC = () => {
   const [selectedBookingReceipt, setSelectedBookingReceipt] = useState<string | null>(null);
   const [adminSection, setAdminSection] = useState<'submissions' | 'database' | 'support' | 'users' | 'security' | 'branding' | 'pricing' | 'analytics' | 'create_ad_admin' | 'bookings' | 'send_notifications' | null>(null);
   const [dbSubTab, setDbSubTab] = useState<'events' | 'submissions' | 'notifications' | 'schema'>('events');
-  const [inventoryGraceDays, setInventoryGraceDays] = useState<number | null>(null);
   const [selectedJsonDoc, setSelectedJsonDoc] = useState<{ id: string; title: string; data: any } | null>(null);
   const [qrEventDoc, setQrEventDoc] = useState<{ id: string; title: string } | null>(null);
   const [viewingAttendeesEvent, setViewingAttendeesEvent] = useState<DanceEvent | null>(null);
@@ -201,7 +199,7 @@ export const AdminPanel: React.FC = () => {
   }, [changesRequested, changeRevision, user?.id, user?.isAdmin]);
 
   const handleReviewAdChange = async (request: AdChangeRequest, decision: 'approve' | 'reject') => {
-    if (actionLoading || request.status !== 'pending' || (decision === 'approve' && request.requestType === 'archive')) return;
+    if (actionLoading || request.status !== 'pending') return;
     setActionLoading(`change-${request.id}`);
     try {
       await reviewAdChangeRequest(request.id, decision);
@@ -750,9 +748,11 @@ export const AdminPanel: React.FC = () => {
 
       const createdEvent: DanceEvent = {
         id: newEventId,
-        archiveSubmissionId: submissionId,
-        archiveExpiresAt: expiresAt,
-        lifecycleDueAt: expiresAt,
+        adSubmissionId: submissionId,
+        adExpiresAt: expiresAt,
+        adDurationDays: 30,
+        lifecycleVersion: adLifecycleVersion,
+        lifecycleDueAt: new Date(adRenewalDeadline(Date.parse(expiresAt))).toISOString(),
         titleAr: (adminTitleAr || '').trim(),
         titleEn: (adminTitleEn || '').trim(),
         descriptionAr: (adminDescAr || '').trim(),
@@ -800,7 +800,7 @@ export const AdminPanel: React.FC = () => {
       };
       
       // Save to Firestore and verify success
-      const saveSuccess = await saveEventToFirestore(createdEvent);
+      const saveSuccess = await saveEventToFirestore(createdEvent, { publish: true });
       if (!saveSuccess) {
         throw new Error('Failed to save to Firestore');
       }
@@ -1384,7 +1384,7 @@ export const AdminPanel: React.FC = () => {
     }
     setActionLoading(sub.id);
     try {
-      const linkedEvent = events.find(event => event.archiveSubmissionId === sub.id
+      const linkedEvent = events.find(event => adSubmissionId(event) === sub.id
         || (event.creatorId === sub.advertiserId && Boolean(sub.advertiserId)
           && sub.eventRef != null && event.eventRef === sub.eventRef));
       const result = await reviewAdSubmission(sub.id, 'approve', { kind: getAdSubmissionReviewKind(sub), submittedAt: sub.submittedAt }, {
@@ -1490,32 +1490,9 @@ export const AdminPanel: React.FC = () => {
     }
   };
 
-  const queueCleanup = async (target: { submissionId: string } | { eventId: string }) => {
-    const confirmed = await triggerConfirm(lang === 'ar'
-      ? 'إرسال هذا الإعلان للتحقق من استحقاق الحذف؟ لن يُحذف إعلان نشط أو سجل غير مستحق.'
-      : 'Queue this ad for an eligibility check? Active or ineligible ads will be kept.');
-    if (!confirmed) return;
-    try {
-      await queueAdCleanup(target);
-      alert(lang === 'ar' ? 'تم إدراج الإعلان في دورة التحقق المجدولة.' : 'The ad is queued for the scheduled eligibility check.');
-    } catch (error) {
-      const disabled = error instanceof Error && error.message === 'ARCHIVE_WRITES_DISABLED';
-      alert(disabled
-        ? (lang === 'ar' ? 'الحذف الدائم غير مفعّل في هذه البيئة.' : 'Permanent cleanup is disabled in this environment.')
-        : (lang === 'ar' ? 'تعذر إدراج الإعلان. تحقق من الاستحقاق والارتباط.' : 'Could not queue this ad. Verify eligibility and linkage.'));
-    }
-  };
-
-  const handleDelete = (id: string) => queueCleanup({ submissionId: id });
-
   const openLifecycleInventory = async (cursor?: string) => {
-    const grace = cursor ? inventoryGraceDays : window.prompt(lang === 'ar'
-      ? 'أيام مهلة التجديد للمحاكاة فقط (1–30)'
-      : 'Renewal grace days for this read-only inventory (1–30)', '7');
-    if (grace === null || !/^\d{1,2}$/.test(String(grace)) || Number(grace) < 1 || Number(grace) > 30) return;
-    setInventoryGraceDays(Number(grace));
     try {
-      const result = await loadAdLifecycleInventory(Number(grace), cursor);
+      const result = await loadAdLifecycleInventory(cursor);
       setSelectedJsonDoc({ id: 'ad-lifecycle', title: lang === 'ar' ? 'جرد دورة حياة الإعلانات — قراءة فقط' : 'Ad lifecycle inventory — read only', data: result });
     } catch {
       alert(lang === 'ar' ? 'تعذر قراءة جرد الإعلانات.' : 'Could not read the ad inventory.');
@@ -2838,17 +2815,6 @@ export const AdminPanel: React.FC = () => {
                                   {lang === 'ar' ? group.titleAr : group.titleEn}
                                 </h4>
                               </div>
-                              <button
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  queueCleanup({ eventId: group.eventId });
-                                }}
-                                className="p-2 bg-red-500/10 hover:bg-red-500 text-red-500 hover:text-white rounded-xl transition-all shrink-0"
-                                title={lang === 'ar' ? 'حذف الفعالية وكل الحجوزات المتعلقة بها نهائياً' : 'Purge event and all related data completely'}
-                                disabled={actionLoading === group.eventId}
-                              >
-                                {actionLoading === group.eventId ? <Loader2 className="w-4 h-4 animate-spin" /> : <Trash2 className="w-4 h-4" />}
-                              </button>
                             </div>
 
                             <div className="grid grid-cols-3 gap-2 bg-neutral-950/60 p-3 rounded-2xl border border-neutral-800/40 text-left">
@@ -3720,19 +3686,6 @@ export const AdminPanel: React.FC = () => {
                         <Code className="h-3.5 w-3.5" />
                         <span>{lang === 'ar' ? 'عرض وثيقة JSON' : 'Inspect Doc'}</span>
                       </button>
-                      <button
-                        onClick={async () => {
-                          const confirmed = await triggerConfirm(lang === 'ar' ? 'هل أنت متأكد من مسح بيانات هذه الفعالية بالكامل وتفريغ الخانة؟ لن تظهر للمستخدمين بعد الآن.' : 'Are you sure you want to delete this event data and empty the slot? It will no longer show to users.');
-                          if (confirmed) {
-                            deleteEvent(ev.id);
-                            alert(lang === 'ar' ? 'تم مسح الإعلان بنجاح وتفريغ الخانة! لن يظهر للمستخدمين.' : 'Ad deleted and slot emptied successfully! It is now hidden from users.');
-                          }
-                        }}
-                        className="p-2 rounded-xl bg-neutral-800 text-neutral-400 hover:bg-red-500 hover:text-white transition-colors cursor-pointer"
-                        title={lang === 'ar' ? 'حذف من القاعدة' : 'Delete Document'}
-                      >
-                        <Trash2 className="h-4 w-4" />
-                      </button>
                     </div>
                   </div>
                 ))
@@ -3764,7 +3717,7 @@ export const AdminPanel: React.FC = () => {
                           sub.status === 'archived' ? 'bg-amber-600/20 text-amber-300 border border-amber-600/30' :
                           'bg-amber-500/20 text-amber-300 border border-amber-500/30'
                         }`}>
-                          {sub.status}
+                          {sub.status === 'archived' ? (lang === 'ar' ? 'منتهي' : 'Expired') : sub.status}
                         </span>
                         <span className="text-[10px] px-2 py-0.5 rounded font-bold bg-sky-500/10 text-sky-300 border border-sky-500/30">
                           {adLanguageLabel(resolveSubmissionLanguage(sub), lang)}
@@ -3784,12 +3737,6 @@ export const AdminPanel: React.FC = () => {
                       >
                         <Code className="h-3.5 w-3.5" />
                         <span>{lang === 'ar' ? 'عرض وثيقة JSON' : 'Inspect Doc'}</span>
-                      </button>
-                      <button
-                        onClick={() => handleDelete(sub.id)}
-                        className="p-2 rounded-xl bg-neutral-800 text-neutral-400 hover:bg-red-500 hover:text-white transition-colors cursor-pointer"
-                      >
-                        <Trash2 className="h-4 w-4" />
                       </button>
                     </div>
                   </div>
@@ -3855,7 +3802,7 @@ export const AdminPanel: React.FC = () => {
                 <div className="p-4 rounded-2xl bg-neutral-950 border border-white/5 font-mono text-xs space-y-2">
                   <div className="text-amber-400 font-bold">// 2. Collection: /ad_submissions/ (VIP Ad Invoices Schema)</div>
                   <div className="text-neutral-300">
-                    Fields: id (string), titleAr/En (string), invoiceNumber (string), advertiserName (string), phone (string), amount (number), status (enum: pending|approved|rejected|archived), receiptUrl (string), submittedAt (timestamp)
+                    Fields: id (string), titleAr/En (string), invoiceNumber (string), advertiserName (string), phone (string), amount (number), status (enum: pending|approved|rejected), receiptUrl (string), submittedAt (timestamp)
                   </div>
                 </div>
 
@@ -3895,7 +3842,6 @@ export const AdminPanel: React.FC = () => {
           onReviewSubmission={(submission, decision) => decision === 'approve' ? handleApprove(submission) : handleReject(submission)}
           onReviewChange={handleReviewAdChange}
           onOpenReceipt={setSelectedReceipt}
-          onDelete={handleDelete}
           />
         </div>
       )}
@@ -7707,19 +7653,6 @@ export const AdminPanel: React.FC = () => {
                       >
                         <Code className="h-4 w-4" />
                         <span>{lang === 'ar' ? 'عرض وثيقة JSON' : 'Inspect Doc'}</span>
-                      </button>
-                      <button
-                        onClick={async () => {
-                          const confirmed = await triggerConfirm(lang === 'ar' ? 'هل أنت متأكد من مسح بيانات هذه الفعالية بالكامل وتفريغ الخانة؟ لن تظهر للمستخدمين بعد الآن.' : 'Are you sure you want to delete this event data and empty the slot? It will no longer show to users.');
-                          if (confirmed) {
-                            deleteEvent(ev.id);
-                            alert(lang === 'ar' ? 'تم مسح الإعلان بنجاح وتفريغ الخانة! لن يظهر للمستخدمين.' : 'Ad deleted and slot emptied successfully! It is now hidden from users.');
-                          }
-                        }}
-                        className="p-2.5 sm:p-3 rounded-xl bg-neutral-800 text-neutral-400 hover:bg-red-500 hover:text-white transition-colors cursor-pointer shadow-sm"
-                        title={lang === 'ar' ? 'حذف من القاعدة' : 'Delete Document'}
-                      >
-                        <Trash2 className="h-5 w-5" />
                       </button>
                     </div>
                   </div>

@@ -1,4 +1,5 @@
 import { cairoEventStart } from '../../../shared/eventStartTime.js';
+import { isEventExpired, isPublishedAdExpired } from '../../../shared/eventExpiry.js';
 import React, { useRef, useState, useEffect } from 'react';
 import { useApp } from '../../context/AppContext';
 import { DanceEvent, getStyleLabel } from '../../types';
@@ -31,7 +32,6 @@ export const EventCard: React.FC<EventCardProps> = ({ event, index, onOpenMap, o
     user, 
     bookTicket, 
     openGuestAlert, 
-    deleteEvent,
     togglePauseEvent,
     setEditingEvent,
     setActiveTab,
@@ -64,7 +64,6 @@ export const EventCard: React.FC<EventCardProps> = ({ event, index, onOpenMap, o
   const [isFullscreenVideoOpen, setIsFullscreenVideoOpen] = useState(false);
   const [aspectRatioClass, setAspectRatioClass] = useState('aspect-[16/10]');
   const [imageAspectRatioClass, setImageAspectRatioClass] = useState('aspect-[16/10]');
-  const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [showAdminTools, setShowAdminTools] = useState(false);
   const [isDescExpanded, setIsDescExpanded] = useState(false);
   const [isBroadcastModalOpen, setIsBroadcastModalOpen] = useState(false);
@@ -131,8 +130,8 @@ export const EventCard: React.FC<EventCardProps> = ({ event, index, onOpenMap, o
   };
 
   const isLiked = user?.likedEventIds.includes(event.id);
-  const expiryInfo = getDaysRemainingBeforeExpiry(event.eventDate);
-  const isExpired = event.isExpiredBy15DaysRule || expiryInfo.isExpired;
+  const expiryInfo = getDaysRemainingBeforeExpiry(event);
+  const isExpired = isPublishedAdExpired(event);
 
   const categoryLabels: Record<string, { ar: string; en: string; color: string }> = {
     party: { ar: 'حفلة وسهرة', en: 'Party & Social', color: 'bg-purple-500/20 text-purple-300 border-purple-500/30' },
@@ -238,8 +237,8 @@ export const EventCard: React.FC<EventCardProps> = ({ event, index, onOpenMap, o
           <ShieldAlert className="h-4 w-4" />
           <span>
             {lang === 'ar'
-              ? 'انقضت مدة العرض - في الأرشيف الآن'
-              : 'Promo Expired - In Archive'}
+              ? 'انتهت مدة عرض الإعلان'
+              : 'This ad has expired'}
           </span>
         </div>
       )}
@@ -355,18 +354,7 @@ export const EventCard: React.FC<EventCardProps> = ({ event, index, onOpenMap, o
             >
               <Edit className="h-4.5 w-4.5 stroke-[2.5]" />
             </button>
-            {/* Delete button (triggers local confirm) */}
-            <button
-              onClick={(e) => {
-                e.stopPropagation();
-                e.preventDefault();
-                setShowDeleteConfirm(true);
-              }}
-              className="flex h-9 w-9 items-center justify-center rounded-xl bg-red-600 hover:bg-red-500 text-white shadow-md transition-all border border-red-500/30 hover:scale-105 active:scale-95 cursor-pointer"
-              title={lang === 'ar' ? 'حذف الإعلان نهائياً' : 'Delete Ad Permanently'}
-            >
-              <Trash2 className="h-4.5 w-4.5 stroke-[2.5]" />
-            </button>
+
           </div>
           )}
         </div>
@@ -749,7 +737,7 @@ export const EventCard: React.FC<EventCardProps> = ({ event, index, onOpenMap, o
           </div>
 
           {/* Row 2: Book Now & Price/Promo Subtext (Full Width) */}
-          {event.showBookingButton !== false && (() => {
+          {!isExpired && !isEventExpired(event.eventDate) && event.showBookingButton !== false && (() => {
             const rawSubtext = lang === 'ar'
               ? (event.bookingSubtextAr || event.priceAr || event.bookingSubtextEn || event.priceEn)
               : (event.bookingSubtextEn || event.priceEn || event.bookingSubtextAr || event.priceAr);
@@ -788,43 +776,6 @@ export const EventCard: React.FC<EventCardProps> = ({ event, index, onOpenMap, o
         viewerKey={viewerKey}
         initialPlaybackCounted={playbackCountedRef.current}
       />
-      {/* Delete Confirmation Modal for Admins */}
-      {showDeleteConfirm && (
-        <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/80 backdrop-blur-sm p-4">
-          <div className="w-full max-w-sm rounded-3xl bg-neutral-900 border border-neutral-800 shadow-2xl overflow-hidden animate-in fade-in zoom-in duration-200">
-            <div className="p-6 text-center space-y-4">
-              <div className="w-16 h-16 bg-red-500/10 rounded-full flex items-center justify-center mx-auto mb-2">
-                <Trash2 className="h-8 w-8 text-red-500" />
-              </div>
-              <h3 className="text-xl font-bold text-white">
-                {lang === 'ar' ? 'تأكيد الحذف' : 'Confirm Deletion'}
-              </h3>
-              <p className="text-sm text-neutral-400">
-                {lang === 'ar' ? 'هل أنت متأكد من حذف هذا الإعلان نهائياً؟ هذا الإجراء لا يمكن التراجع عنه.' : 'Are you sure you want to permanently delete this ad? This action cannot be undone.'}
-              </p>
-            </div>
-            <div className="grid grid-cols-2 gap-px bg-neutral-800">
-              <button
-                onClick={(e) => { e.stopPropagation(); setShowDeleteConfirm(false); }}
-                className="bg-neutral-900 py-4 text-sm font-bold text-neutral-300 hover:bg-neutral-800 transition-colors"
-              >
-                {lang === 'ar' ? 'إلغاء' : 'Cancel'}
-              </button>
-              <button
-                onClick={(e) => {
-                  e.stopPropagation();
-                  setShowDeleteConfirm(false);
-                  deleteEvent(event.id);
-                  alert(lang === 'ar' ? 'تم حذف الإعلان نهائياً ولن يظهر للمستخدمين بعد الآن.' : 'Ad deleted successfully and is now hidden from users.');
-                }}
-                className="bg-neutral-900 py-4 text-sm font-bold text-red-500 hover:bg-red-500/10 transition-colors"
-              >
-                {lang === 'ar' ? 'حذف الإعلان' : 'Delete Ad'}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
       {/* Broadcast Push Modal for Admins */}
       <BroadcastPushModal
         isOpen={isBroadcastModalOpen}

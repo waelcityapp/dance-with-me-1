@@ -1,9 +1,11 @@
+import { adSubmissionId } from './eventExpiry.js';
+
 /** @typedef {'ar' | 'en' | 'both'} AdContentLanguage */
 /**
  * @typedef {{
  *   contentLangMode?: unknown, titleAr?: unknown, titleEn?: unknown,
  *   descriptionAr?: unknown, descriptionEn?: unknown, createdSource?: string,
- *   id?: string, archiveSubmissionId?: string, creatorId?: string
+ *   id?: string, adSubmissionId?: string, archiveSubmissionId?: string, creatorId?: string
  * }} AdLanguageFields
  * @typedef {AdLanguageFields & { advertiserId?: string, eventData?: AdLanguageFields }} SubmissionLanguageFields
  * @typedef {{ mode: AdContentLanguage, source: 'event' | 'submission' | 'content' }
@@ -85,7 +87,8 @@ function inferLanguage(record, fallback) {
 function isOriginalSubmission(event, submission) {
   if (!event.id || !submission.id) return false;
   if (event.creatorId && submission.advertiserId && event.creatorId !== submission.advertiserId) return false;
-  if (event.archiveSubmissionId) return event.archiveSubmissionId === submission.id;
+  const link = adSubmissionId(event);
+  if (link) return link === submission.id;
   if (submission.eventData?.id) return event.id === submission.eventData.id;
   return event.id === submission.id;
 }

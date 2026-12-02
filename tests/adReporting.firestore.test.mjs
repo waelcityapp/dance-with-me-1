@@ -6,7 +6,9 @@ import express from 'express';
 import { assertFails, assertSucceeds, initializeTestEnvironment } from '@firebase/rules-unit-testing';
 import { doc, getDoc, setDoc } from 'firebase/firestore';
 import { admin } from '../api/_lib/firebaseAdmin.js';
-import { createArchiveCleanupHandler } from '../api/_lib/handlers/cleanup-archived-ads.js';
+import { createAdCleanupHandler } from '../api/_lib/handlers/cleanup-expired-ads.js';
+import { createAdChangeRequestsHandler } from '../api/_lib/handlers/ad-change-requests.js';
+import { dayMs } from '../shared/eventExpiry.js';
 import previewHandler, { createAdReportHandler } from '../api/_lib/handlers/ad-report.js';
 import { createMarketingRedirectHandler } from '../api/_lib/handlers/marketing-redirect.js';
 import eventPage from '../api/_lib/handlers/og-event.js';
@@ -445,7 +447,7 @@ test('disabling an automatic sharing method stops its links and counters for thi
 });
 
 
-test('a regular account cannot grant itself admin access to overwrite the archive schedule', async () => {
+test('a regular account cannot grant itself admin access to overwrite the renewal or purge schedule', async () => {
   const uid = 'archive-rules-visitor';
   const client = ruleTest.authenticatedContext(uid, { email: 'visitor@example.test' }).firestore();
   const profile = doc(client, 'users', uid);
@@ -453,10 +455,10 @@ test('a regular account cannot grant itself admin access to overwrite the archiv
   await assertSucceeds(setDoc(profile, { isAdmin: false, name: 'Visitor' }));
   await assertFails(setDoc(profile, { isAdmin: true }, { merge: true }));
   await assertSucceeds(setDoc(profile, { name: 'Updated' }, { merge: true }));
-  await assertFails(setDoc(doc(client, 'events', eventId), { archivedAt: '2026-01-01' }, { merge: true }));
+  await assertFails(setDoc(doc(client, 'events', eventId), { renewalRequestId: 'forged', lifecycleDueAt: '2026-01-01' }, { merge: true }));
 });
 
-test('authorized archive cron deletes a verified event and all its reports, without trusting submitted expiry or media', async () => {
+test('authorized lifecycle cron deletes a verified event and all its reports, without trusting submitted expiry or media', async () => {
   const archivedId = 'archived-report-fixture';
   const activeId = 'active-archive-fixture';
   const event = db.doc(`events/${archivedId}`);
@@ -467,51 +469,58 @@ test('authorized archive cron deletes a verified event and all its reports, with
   const expiring = db.doc('ad_submissions/verified-expiry');
   const campaignId = 'a9'.repeat(16);
   const action = { eventId: archivedId, action: 'phone', source: 'unknown' };
-  await event.set({ archivedAt: '2026-10-01', archiveSubmissionId: submission.id, mediaUrl: 'trusted-media' });
-  await active.set({ archivedAt: '2026-10-01', archiveSubmissionId: 'another-submission' });
-  await db.doc('events/expiry-fixture').set({ archiveSubmissionId: expiring.id, archiveExpiresAt: '2026-11-25' });
+  const cloudinary = { cloudName: 'isolated-cloud', secret: 'isolated-media-key' };
+  await event.set({
+    isArchived: true, archiveExpiresAt: '2026-10-01', archiveSubmissionId: submission.id,
+    mediaUrl: 'https://res.cloudinary.com/isolated-cloud/image/upload/v123/poster.jpg',
+  });
+  await active.set({ adExpiresAt: '2099-01-01' });
+  await db.doc('events/expiry-fixture').set({ adSubmissionId: expiring.id, adExpiresAt: '2026-11-25' });
   await expiring.set({ status: 'approved', eventData: { id: 'expiry-fixture' } });
   await submission.set({ status: 'archived', eventData: { id: archivedId }, mediaUrl: 'forged-media' });
-  await forged.set({ status: 'archived', eventData: { id: activeId }, archivedAt: '2026-10-01' });
+  await forged.set({ status: 'archived', eventData: { id: 'unrelated-event' }, archivedAt: '2026-10-01' });
   await report.set({ campaigns: { [campaignId]: { ...sample, createdAt: 1 } } });
   await report.collection('days').doc('2026-11-28').set({ google_visit: 1 });
   await report.collection('days').doc(day).set({ google_visit: 2 });
 
   const media = [];
   let mediaAvailable = false;
-  const cleanup = createArchiveCleanupHandler({
-    canWrite: () => true,
-    clock: () => Date.parse('2026-11-29'),
-    removeMedia: async url => { media.push(url); return mediaAvailable; },
+  let jobTime = Date.parse('2026-11-29');
+  const cleanup = createAdCleanupHandler({
+    getDb: () => db, canWrite: () => true, getMediaConfig: () => cloudinary, clock: () => jobTime,
+    removeMedia: async asset => {
+      media.push(asset.publicId);
+      if (!mediaAvailable) throw new Error('PROVIDER_FAILURE');
+    },
   });
   const previousSecret = process.env.CRON_SECRET;
   process.env.CRON_SECRET = 'isolated-test';
-  const res = { status(code) { this.code = code; return this; }, json(body) { return body; } };
+  const res = { setHeader() {}, status(code) { this.code = code; return this; }, json(body) { return body; } };
   try {
     await cleanup({ method: 'GET', headers: {} }, res);
     assert.equal(res.code, 401);
     const authorized = { method: 'GET', headers: { authorization: 'Bearer isolated-test' } };
     const firstRun = await cleanup(authorized, res);
-    assert.equal(firstRun.archived, 1);
+    assert.equal(firstRun.renewal, 1);
     assert.equal(firstRun.failed, 1);
-    assert.equal((await event.get()).get('archivePurgeStarted'), true);
+    assert.equal((await event.get()).get('adPurgeStarted'), true);
     assert.equal((await report.get()).exists, true);
     mediaAvailable = true;
+    jobTime += dayMs;
     const result = await cleanup(authorized, res);
     assert.equal(res.code, 200);
-    assert.equal(result.archived, 0);
     assert.equal(result.purged, 1);
-    assert.equal(result.failed, 0);
+    assert.equal(result.failed ?? 0, 0);
   } finally {
     if (previousSecret === undefined) delete process.env.CRON_SECRET;
     else process.env.CRON_SECRET = previousSecret;
   }
-  assert.deepEqual(media, ['trusted-media', 'trusted-media']);
+  assert.deepEqual(media, ['poster', 'poster']);
   assert.equal((await event.get()).exists, false);
   assert.equal((await submission.get()).exists, false);
   assert.equal((await active.get()).exists, true);
   assert.equal((await forged.get()).exists, true);
-  assert.equal((await expiring.get()).get('status'), 'archived');
+  assert.equal((await expiring.get()).get('status'), 'approved');
   assert.equal((await report.get()).exists, false);
   assert.equal((await report.collection('days').get()).empty, true);
   assert.equal((await db.doc(`ad_reports/${eventId}`).get()).exists, true);
@@ -519,4 +528,40 @@ test('authorized archive cron deletes a verified event and all its reports, with
   assert.equal((await request({ ...action, campaignId })).status, 410);
   assert.equal((await request(action)).status, 404);
   assert.equal((await report.collection('days').get()).empty, true);
+});
+
+test('concurrent renewals serialize in Firestore and cannot bypass the original cutoff', async () => {
+  const published = db.doc('events/concurrent-renew-fixture');
+  const submission = db.doc('ad_submissions/concurrent-renew-fixture');
+  const expiry = Date.parse('2026-11-14T00:00:00Z');
+  let clock = expiry + dayMs;
+  await published.set({ adExpiresAt: new Date(expiry).toISOString(), creatorId: 'test-advertiser',
+    adSubmissionId: submission.id, adDurationDays: 7, viewsCount: 35, eventRef: 6112 });
+  await submission.set({ advertiserId: 'test-advertiser', status: 'approved', eventData: { id: published.id } });
+  const handler = createAdChangeRequestsHandler({ getDb: () => db, verifyUser: async req => ({ uid: req.actor }), clock: () => clock });
+  const post = async (actor, body) => {
+    let code;
+    const result = await handler({ method: 'POST', body, actor }, {
+      status(value) { code = value; return this; }, json(value) { return value; },
+    });
+    return { code, result };
+  };
+  const body = { targetId: submission.id, requestType: 'renew' };
+  const [first, second] = await Promise.all([post('test-advertiser', body), post('test-advertiser', body)]);
+  assert.equal(first.code, 200);
+  assert.equal(second.code, 200);
+  assert.equal(first.result.id, second.result.id);
+  assert.equal((await db.collection('ad_change_requests').where('targetId', '==', submission.id).get()).size, 1);
+  const requestId = first.result.id;
+  clock = expiry + 15 * dayMs;
+  assert.equal((await post('test-advertiser', body)).code, 409);
+  const approval = { action: 'review', decision: 'approve', requestId };
+  assert.equal((await post('test-advertiser', approval)).code, 403);
+  await db.doc('users/renew-test-admin').set({ isAdmin: true });
+  assert.equal((await post('renew-test-admin', approval)).code, 200);
+  const result = await published.get();
+  assert.equal(result.get('viewsCount'), 35);
+  assert.equal(result.get('eventRef'), 6112);
+  assert.equal(Date.parse(result.get('adExpiresAt')), clock + 7 * dayMs);
+  assert.equal(result.get('renewalRequestId'), null);
 });

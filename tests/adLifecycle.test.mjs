@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { dateMillis, dayMs, getAdLifecycle, isPublishedAdExpired, legacyEventExpiry } from '../shared/eventExpiry.js';
-import { createArchiveCleanupHandler, inventoryAds, resolvePurgeMedia, runAdLifecycle } from '../api/_lib/handlers/cleanup-archived-ads.js';
+import { adRenewalDeadline, dateMillis, dayMs, formatRenewalCountdown, getAdLifecycle, hourMs, isPublishedAdExpired, legacyEventExpiry, verifiedAdExpiry } from '../shared/eventExpiry.js';
+import { createAdCleanupHandler, inventoryAds, resolvePurgeMedia, runAdLifecycle } from '../api/_lib/handlers/cleanup-expired-ads.js';
+import { createAdChangeRequestsHandler } from '../api/_lib/handlers/ad-change-requests.js';
 import { bookingReceiptDueAt, createBookingReceiptHandler, deleteBookingReceipt } from '../api/_lib/handlers/cleanup-booking-receipts.js';
 import { isOwnedAsset, loadAssetReferences, makeOwnedPublicId, parseCloudinaryAsset } from '../api/_lib/lifecycleMedia.js';
 
@@ -11,7 +12,9 @@ const cloudName = 'cityeve-test';
 const config = { cloudName, secret: 'test-only' };
 const cloud = (key, type = 'image') => `https://res.cloudinary.com/${cloudName}/${type}/upload/v123/${key}`;
 
-function store(initial = {}) {
+function store(initial = {}, updateTimes = {}) {
+  let nextId = 0;
+  let serial = Promise.resolve();
   const records = new Map(Object.entries(initial));
   const effects = [];
   const value = (data, field) => field.split('.').reduce((item, part) => item?.[part], data);
@@ -28,7 +31,7 @@ function store(initial = {}) {
   function snapshot(path) {
     const data = structuredClone(records.get(path));
     const docRef = ref(path);
-    return { ref: docRef, id: docRef.id, exists: data !== undefined, updateTime: 1, data: () => data, get: field => value(data, field) };
+    return { ref: docRef, id: docRef.id, exists: data !== undefined, updateTime: updateTimes[path], data: () => data, get: field => value(data, field) };
   }
   function query(name, filters = [], order = null, cursor = undefined, max = Infinity) {
     const get = () => {
@@ -43,7 +46,7 @@ function store(initial = {}) {
       return { size: docs.length, docs, empty: !docs.length };
     };
     return {
-      doc: id => ref(name + '/' + id),
+      doc: (id = 'auto-' + ++nextId) => ref(name + '/' + id),
       where: (...filter) => query(name, [...filters, filter], order, cursor, max),
       orderBy: field => query(name, filters, field, cursor, max),
       startAfter: n => query(name, filters, order, n, max),
@@ -56,16 +59,25 @@ function store(initial = {}) {
   return {
     records, effects,
     collection: name => query(name),
-    runTransaction: async fn => {
-      const changes = [];
-      const result = await fn({
-        get: reference => reference.get(),
-        getAll: (...references) => Promise.all(references.map(reference => reference.get())),
-        update: (reference, data) => changes.push(() => reference.update(data)),
-        delete: reference => changes.push(() => reference.delete()),
+    runTransaction(fn) {
+      const transaction = serial.then(async () => {
+        const changes = [];
+        const result = await fn({
+          get: reference => reference.get(),
+          getAll: (...references) => Promise.all(references.map(reference => reference.get())),
+          create: (reference, data) => changes.push(() => {
+            assert.equal(records.has(reference.path), false);
+            return reference.set(data);
+          }),
+          set: (reference, data, opts) => changes.push(() => reference.set(data, opts)),
+          update: (reference, data) => changes.push(() => reference.update(data)),
+          delete: reference => changes.push(() => reference.delete()),
+        });
+        for (const change of changes) await change();
+        return result;
       });
-      for (const change of changes) await change();
-      return result;
+      serial = transaction.catch(() => {});
+      return transaction;
     },
     recursiveDelete: async reference => {
       for (const path of records.keys()) {
@@ -83,61 +95,102 @@ function eventRecords(event = {}, submission = {}) {
 }
 
 async function run(db, overrides = {}) {
-  return runAdLifecycle(db, { now, days: 7, config, removeMedia: async () => {}, ...overrides });
+  return runAdLifecycle(db, { now, config, removeMedia: async () => {}, ...overrides });
 }
 
-test('paid deadline, separate renewal grace and 30 archive days have distinct boundaries', () => {
-  const event = { archiveExpiresAt: iso(now) };
-  assert.equal(getAdLifecycle(event, 7, now - 1).phase, 'active');
+test('publication expiry and the 15-day window use the exact original timestamps', () => {
+  const event = { archiveExpiresAt: iso(now), archivedAt: iso(now + 30 * dayMs) };
+  assert.equal(getAdLifecycle(now, now - 1).phase, 'active');
   assert.equal(isPublishedAdExpired(event, now - 1), false);
   assert.equal(isPublishedAdExpired(event, now), true);
-  assert.equal(getAdLifecycle(event, 7, now).phase, 'renewal');
-  assert.equal(getAdLifecycle(event, 7, now + 7 * dayMs).phase, 'archive');
-  const archived = { ...event, isArchived: true, archivedAt: iso(now + 7 * dayMs) };
-  assert.equal(getAdLifecycle(archived, 7, now + 37 * dayMs - 1).phase, 'archived');
-  assert.equal(getAdLifecycle(archived, 7, now + 37 * dayMs).phase, 'purge');
-  assert.equal(getAdLifecycle({ ...archived, archiveExpiresAt: iso(now + 90 * dayMs) }, 7, now + 38 * dayMs).phase, 'active');
-  assert.equal(getAdLifecycle({ isArchived: true, archivedAt: 'bad date' }, 7, now).phase, 'unknown');
+  assert.equal(getAdLifecycle(now, now).phase, 'renewal');
+  assert.equal(getAdLifecycle(now, now + 15 * dayMs - 1).phase, 'renewal');
+  assert.equal(getAdLifecycle(now, now + 15 * dayMs).phase, 'purge');
+  assert.equal(verifiedAdExpiry({ ...event, archiveExpiresAt: '2026-02-31' }), NaN);
+  assert.equal(verifiedAdExpiry({ ...event, archiveExpiresAt: '0' }), NaN);
+  assert.equal(verifiedAdExpiry({ isArchived: true, archivedAt: iso(now) }), NaN);
 });
 
-test('a past legacy event is dated by Cairo only after its submission link can be trusted', async () => {
-  const oldDate = '2026-10-18T00:00:00Z';
-  const db = store({ ...eventRecords({ eventDate: oldDate }), 'events/orphan': { eventDate: oldDate, titleEn: 'No matching request' } });
-  const result = await run(db);
-  assert.equal(result.discovered, 1);
-  assert.equal(result.unverified, 1);
-  assert.equal(dateMillis(db.records.get('events/example').archiveExpiresAt), legacyEventExpiry(oldDate));
-  assert.equal(db.records.get('events/orphan').archiveExpiresAt, undefined);
-  assert.equal(db.records.size, 4);
+test('the countdown uses Arabic or English independently of Firebase and switches to hours at 24h', () => {
+  const deadline = adRenewalDeadline(now);
+  assert.equal(formatRenewalCountdown(deadline, now, 'en'), '15 days');
+  assert.equal(formatRenewalCountdown(deadline, now + dayMs, 'en'), '14 days');
+  assert.equal(formatRenewalCountdown(deadline, deadline - dayMs - 1, 'en'), '2 days');
+  assert.equal(formatRenewalCountdown(deadline, deadline - dayMs, 'en'), '24 hours');
+  assert.equal(formatRenewalCountdown(deadline, deadline - 23 * hourMs, 'en'), '23 hours');
+  assert.match(formatRenewalCountdown(deadline, deadline - 23 * hourMs, 'ar'), /٢٣ ساعة/);
+  assert.equal(formatRenewalCountdown(deadline, deadline - 1, 'en'), '1 hour');
+  assert.equal(formatRenewalCountdown(deadline, deadline, 'en'), '');
 });
 
-test('renewed and active ads are kept, even when old archive flags remain', async () => {
-  const db = store(eventRecords({ archiveExpiresAt: iso(now + dayMs), isArchived: true, archivedAt: iso(now - 90 * dayMs) }));
-  const result = await run(db);
-  assert.equal(result.active, 1);
-  assert.equal(db.effects.some(([effect]) => effect === 'delete'), false);
-  assert.equal(db.records.get('events/example').lifecycleDueAt, iso(now + dayMs));
-});
-
-test('expiration archives only after the grace, including records hidden from advertiser accounts', async () => {
-  const expiry = now - 7 * dayMs;
-  const db = store(eventRecords({ archiveExpiresAt: iso(expiry) }, { removedFromAdvertiserAt: iso(expiry) }));
-  assert.equal((await run(db, { now: now - 1 })).renewal, 1);
-  assert.equal((await run(db)).archived, 1);
-  const event = db.records.get('events/example');
-  assert.deepEqual([event.archivedAt, event.isArchived, event.isPaused, event.seoIndexable, event.lifecycleDueAt],
-    [iso(now), true, true, false, iso(now + 30 * dayMs)]);
-  assert.equal(db.records.get('ad_submissions/request').status, 'archived');
-});
-
-test('a request raised in the renewal window is held for review though its deadline passed', async () => {
+test('a legacy event uses its Cairo date only with a verified request and no contrary expiry', async () => {
+  const oldDate = '2026-11-26T00:00:00Z';
   const db = store({
-    ...eventRecords({ archiveExpiresAt: iso(now - 8 * dayMs) }),
+    ...eventRecords({ eventDate: oldDate }),
+    'events/orphan': { eventDate: oldDate, titleEn: 'No matching request' },
+    'events/invalid-expiry': { adExpiresAt: 'bad' },
+  });
+  const result = await run(db);
+  assert.equal(result.renewal, 1);
+  assert.equal(result.unverified, 2);
+  const event = db.records.get('events/example');
+  assert.equal(dateMillis(event.adExpiresAt), legacyEventExpiry(oldDate));
+  assert.equal(dateMillis(event.lifecycleDueAt), adRenewalDeadline(legacyEventExpiry(oldDate)));
+  assert.equal(db.records.get('events/orphan').lifecycleIssue, 'EXPIRY_OR_LINK_UNVERIFIED');
+  assert.equal(db.records.get('events/invalid-expiry').adExpiresAt, 'bad');
+  assert.equal(db.effects.some(([effect]) => effect === 'delete'), false);
+});
+
+test('active ads survive legacy archive flags and are indexed at the 15-day cutoff', async () => {
+  const db = store(eventRecords({ archiveExpiresAt: iso(now + dayMs), isArchived: true, archivedAt: iso(now - 90 * dayMs) }));
+  assert.equal((await run(db)).active, 1);
+  assert.equal(db.effects.some(([effect]) => effect === 'delete'), false);
+  assert.equal(db.records.get('events/example').lifecycleDueAt, iso(now + 16 * dayMs));
+});
+
+test('an indexed new direct publication is processed by the due query after discovery has completed', async () => {
+  const cutoff = now + 15 * dayMs;
+  const db = store({
+    'ad_lifecycle_state/discovery': { version: 2, done: true },
+    'events/example': { adExpiresAt: iso(now), createdSource: 'admin', lifecycleVersion: 2, lifecycleDueAt: iso(cutoff) },
+  });
+  assert.equal((await run(db, { now: cutoff - 1 })).checked, 0);
+  assert.equal(db.records.has('events/example'), true);
+  assert.equal((await run(db, { now: cutoff })).purged, 1);
+  assert.equal(db.records.has('events/example'), false);
+});
+
+test('legacy archives use the original cutoff regardless of archive timestamp or visibility flags', async () => {
+  const expiry = now - 15 * dayMs;
+  const db = store(eventRecords({ archiveExpiresAt: iso(expiry), isArchived: true, archivedAt: iso(now - 1) },
+    { status: 'archived', removedFromAdvertiserAt: iso(expiry) }));
+  assert.equal((await run(db, { now: now - 1 })).renewal, 1);
+  assert.equal((await run(db)).purged, 1);
+  assert.equal(db.records.has('events/example'), false);
+  assert.equal(db.records.has('ad_submissions/request'), false);
+});
+
+test('an authentic request filed on time survives the original cutoff until it is reviewed', async () => {
+  const db = store({
+    ...eventRecords({ archiveExpiresAt: iso(now - 16 * dayMs) }),
     'ad_change_requests/renewal': { targetId: 'request', advertiserId: 'owner', requestType: 'renew', status: 'pending', submittedAt: iso(now - 3 * dayMs) },
   });
   assert.equal((await run(db)).reviewPending, 1);
-  assert.equal(db.records.get('events/example').isArchived, undefined);
+  assert.deepEqual([db.records.get('events/example').renewalRequestId, db.records.get('events/example').lifecycleDueAt], ['renewal', null]);
   assert.equal(db.records.get('ad_submissions/request').status, 'approved');
+});
+
+test('client timestamps alone never protect an old request submitted after the cutoff', async () => {
+  const request = { status: 'pending', renewalRequest: true, submittedAt: iso(now - 3 * dayMs) };
+  const makeDb = committed => store(eventRecords({ archiveExpiresAt: iso(now - 16 * dayMs) }, request),
+    { 'ad_submissions/request': { toMillis: () => committed } });
+  const eligible = makeDb(now);
+  assert.equal((await run(eligible)).purged, 1);
+  const pending = makeDb(now - 2 * dayMs);
+  assert.equal((await run(pending)).reviewPending, 1);
+  const key = pending.records.get('events/example').renewalRequestId;
+  assert.equal(pending.records.get('ad_change_requests/' + key).legacySubmission, true);
+  assert.equal((await run(pending, { now: now + dayMs })).checked, 0);
 });
 
 test('canonical Cloudinary aliases share identity, video thumbnails stay with the video, and IDs have unique owner proof', () => {
@@ -196,7 +249,7 @@ test('purge preserves roots on partial media failure, retries idempotently, and 
   };
   assert.equal((await run(db, { removeMedia })).failed, 1);
   assert.ok(db.records.has('events/example') && db.records.has('ad_submissions/request') && db.records.has('bookings/booking'));
-  assert.equal(db.records.get('events/example').archivePurgeStarted, true);
+  assert.equal(db.records.get('events/example').adPurgeStarted, true);
   fail = false;
   assert.equal((await run(db, { now: now + dayMs, removeMedia })).purged, 1);
   for (const path of ['events/example', 'ad_submissions/request', 'bookings/booking', 'ad_reports/example', 'ad_reports/example/days/2026-10-01', 'ad_change_requests/request-edit', 'ad_change_rate_limits/limit', 'notifications/publish', 'marketer_rules/scoped']) {
@@ -223,7 +276,7 @@ test('booking receipts wait exactly 24h; both receipt aliases are removed togeth
 
 test('a recent booking stops ad purge before any operation on its receipt', async () => {
   const db = store({
-    ...eventRecords({ archivedAt: iso(now - 31 * dayMs), isArchived: true }),
+    ...eventRecords({ adExpiresAt: iso(now - 20 * dayMs) }),
     'bookings/test': { eventId: 'example', eventDate: iso(now - dayMs + 1), receiptImage: cloud('receipt.jpg') },
   });
   let called = false;
@@ -245,26 +298,39 @@ async function invoke(handler, request) {
 
 test('dry-run inventory exposes matched records to admins without writing, and preview cron does not open Firestore', async () => {
   const db = store({ ...eventRecords({ archiveExpiresAt: iso(now - 45 * dayMs), archivedAt: iso(now - 31 * dayMs), isArchived: true }), 'users/admin': { isAdmin: true } });
-  const inventory = await inventoryAds(db, null, 7, now);
+  const inventory = await inventoryAds(db, null, now, config);
   assert.equal(inventory.items[0].phase, 'purge');
   assert.equal(inventory.items[0].submissionId, 'request');
-  const handler = createArchiveCleanupHandler({ getDb: () => db, verifyUser: async req => ({uid: req.actor}), getGrace: () => null, canWrite: () => false, clock: () => now });
-  assert.equal((await invoke(handler, { method: 'POST', body: { action: 'inventory', graceDays: 7 }, actor: 'member' })).code, 403);
-  assert.equal((await invoke(handler, { method: 'POST', body: { action: 'inventory', graceDays: 7 }, actor: 'admin' })).code, 200);
-  assert.equal((await invoke(handler, { method: 'POST', body: { action: 'queue', eventId: 'example' }, actor: 'admin' })).code, 503);
+  const handler = createAdCleanupHandler({ getDb: () => db, verifyUser: async req => ({uid: req.actor}), getMediaConfig: () => config, canWrite: () => false, clock: () => now });
+  assert.equal((await invoke(handler, { method: 'POST', body: { action: 'inventory' }, actor: 'member' })).code, 403);
+  assert.equal((await invoke(handler, { method: 'POST', body: { action: 'inventory' }, actor: 'admin' })).code, 200);
+  assert.equal((await invoke(handler, { method: 'POST', body: { action: 'queue', eventId: 'example' }, actor: 'admin' })).code, 400);
   assert.deepEqual(db.effects, []);
 
   const previousSecret = process.env.CRON_SECRET;
+  const previousVercel = process.env.VERCEL_ENV;
+  const previousSwitch = process.env.AD_LIFECYCLE_PURGE_ENABLED;
   process.env.CRON_SECRET = 'local-only';
   try {
     const request = { method: 'GET', headers: { authorization: 'Bearer local-only' } };
-    const getDb = () => assert.fail('Opened the database while deletion is disabled');
-    assert.equal((await invoke(createArchiveCleanupHandler({ getDb, getGrace: () => null, canWrite: () => true }), request)).code, 503);
-    assert.equal((await invoke(createArchiveCleanupHandler({ getDb, getGrace: () => 7, canWrite: () => false }), request)).code, 503);
+    let databaseOpened = false;
+    const getDb = () => { databaseOpened = true; };
+    process.env.VERCEL_ENV = 'preview';
+    process.env.AD_LIFECYCLE_PURGE_ENABLED = 'true';
+    const unconfigured = createAdCleanupHandler({ getDb });
+    assert.equal((await invoke(unconfigured, request)).result.error, 'AD_PURGE_DISABLED');
+    process.env.VERCEL_ENV = 'production';
+    delete process.env.AD_LIFECYCLE_PURGE_ENABLED;
+    assert.equal((await invoke(unconfigured, request)).result.error, 'AD_PURGE_DISABLED');
     assert.equal((await invoke(createBookingReceiptHandler({ getDb, canWrite: () => false }), request)).code, 503);
+    assert.equal(databaseOpened, false);
   } finally {
     if (previousSecret === undefined) delete process.env.CRON_SECRET;
     else process.env.CRON_SECRET = previousSecret;
+    if (previousVercel === undefined) delete process.env.VERCEL_ENV;
+    else process.env.VERCEL_ENV = previousVercel;
+    if (previousSwitch === undefined) delete process.env.AD_LIFECYCLE_PURGE_ENABLED;
+    else process.env.AD_LIFECYCLE_PURGE_ENABLED = previousSwitch;
   }
 });
 
@@ -284,24 +350,64 @@ test('booking hidden by its owner remains traceable until receipt retention is m
   assert.equal(db.records.has('bookings/hidden'), false);
 });
 
-test('manual cleanup rejects active ads and only queues an eligible record for the same worker', async () => {
+function renewalApi(db, clock) {
+  const handler = createAdChangeRequestsHandler({ getDb: () => db, verifyUser: async req => ({ uid: req.actor }), clock });
+  return {
+    request: (actor = 'owner') => invoke(handler, { actor, method: 'POST', body: { targetId: 'request', requestType: 'renew' } }),
+    review: (requestId, decision, actor = 'admin') => invoke(handler,
+      { actor, method: 'POST', body: { action: 'review', requestId, decision } }),
+  };
+}
+
+test('the server blocks early, late, foreign, and duplicate renewal requests independently of the scheduler', async () => {
+  const db = store(eventRecords({ adExpiresAt: iso(now) }));
+  let clock = now - 1;
+  const api = renewalApi(db, () => clock);
+  assert.equal((await api.request()).code, 409);
+  clock = now;
+  assert.equal((await api.request('different-account')).code, 403);
+  const [first, second] = await Promise.all([api.request(), api.request()]);
+  assert.equal(first.code, 200);
+  assert.equal(first.result.id, second.result.id);
+  assert.equal(second.result.alreadyPending, true);
+  assert.equal([...db.records.keys()].filter(path => path.startsWith('ad_change_requests/')).length, 1);
+  clock = now + 15 * dayMs;
+  assert.equal((await api.request()).code, 409);
+  assert.equal(db.records.get('events/example').renewalRequestId, first.result.id);
+});
+
+test('approval after the cutoff starts the approved term and preserves event and reporting identity', async () => {
   const db = store({
-    ...eventRecords({ archiveExpiresAt: iso(now + dayMs) }),
-    'users/admin': { isAdmin: true },
+    ...eventRecords({ adExpiresAt: iso(now), adDurationDays: 6, viewsCount: 174, likesCount: 5, isPaused: true }),
+    'users/admin': { isAdmin: true }, 'ad_reports/example': { views: 174 },
+    'bookings/existing': { eventId: 'example', status: 'approved' },
   });
-  const handler = createArchiveCleanupHandler({
-    getDb: () => db, verifyUser: async () => ({ uid: 'admin' }),
-    getGrace: () => 7, canWrite: () => true, clock: () => now,
-  });
-  const request = { method: 'POST', body: { action: 'queue', submissionId: 'request' } };
-  assert.equal((await invoke(handler, request)).code, 409);
-  assert.deepEqual(db.effects, []);
-  db.records.set('events/example', {
-    ...db.records.get('events/example'), archiveExpiresAt: iso(now - 45 * dayMs),
-    isArchived: true, archivedAt: iso(now - 31 * dayMs),
-  });
-  assert.equal((await invoke(handler, request)).code, 202);
-  assert.equal(db.records.get('events/example').lifecycleDueAt, iso(now));
-  assert.equal(db.records.get('events/example').archivePurgeStarted, undefined);
-  assert.equal(db.records.has('ad_submissions/request'), true);
+  let clock = now + dayMs;
+  const api = renewalApi(db, () => clock);
+  const { result: { id } } = await api.request();
+  clock = now + 16 * dayMs;
+  assert.equal((await api.review(id, 'approve', 'owner')).code, 403);
+  assert.equal((await api.review(id, 'approve')).code, 200);
+  const event = db.records.get('events/example');
+  assert.deepEqual([event.eventRef, event.viewsCount, event.likesCount, event.isPaused, event.renewalRequestId], [1005, 174, 5, true, null]);
+  assert.equal(event.eventDate, iso(now - 40 * dayMs));
+  assert.equal(event.adExpiresAt, iso(clock + 6 * dayMs));
+  assert.equal(event.lifecycleDueAt, iso(clock + 21 * dayMs));
+  assert.equal(db.records.get('ad_reports/example').views, 174);
+  assert.equal(db.records.get('bookings/existing').status, 'approved');
+  assert.equal((await api.review(id, 'approve')).code, 409);
+});
+
+test('rejection keeps the original deadline and does not leave either a pending flag or a new grace period', async () => {
+  const db = store({ ...eventRecords({ adExpiresAt: iso(now) }), 'users/admin': { isAdmin: true } });
+  let clock = now + dayMs;
+  const api = renewalApi(db, () => clock);
+  const { result: { id } } = await api.request();
+  clock = now + 20 * dayMs;
+  assert.equal((await api.review(id, 'reject')).code, 200);
+  assert.equal(db.records.get('events/example').adExpiresAt, iso(now));
+  assert.equal(db.records.get('events/example').lifecycleDueAt, iso(now + 15 * dayMs));
+  assert.equal(db.records.get('events/example').renewalRequestId, null);
+  assert.equal((await api.request()).code, 409);
+  assert.equal((await run(db, { now: clock })).purged, 1);
 });

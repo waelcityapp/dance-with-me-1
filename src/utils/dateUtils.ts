@@ -2,39 +2,15 @@
  * Utility functions for Event Expiry (at end of event day) & Formatting
  */
 
-import { isEventExpired } from '../../shared/eventExpiry.js';
+import { dayMs, hourMs, isEventExpired, legacyEventExpiry, verifiedAdExpiry } from '../../shared/eventExpiry.js';
+import type { DanceEvent } from '../types';
 export { isEventExpired };
 
-/**
- * Legacy compatibility alias
- */
-export function isExpired15Days(dateStr: string): boolean {
-  return isEventExpired(dateStr);
-}
-
-/**
- * Get remaining days/hours before the event day ends (expiry)
- */
-export function getDaysRemainingBeforeExpiry(eventDateStr: string): { days: number; hours: number; isExpired: boolean; progressPercent: number } {
-  try {
-    if (!eventDateStr) {
-      return { days: 0, hours: 0, isExpired: false, progressPercent: 0 };
-    }
-    const eventTime = new Date(eventDateStr);
-    const endOfDay = new Date(eventTime.getFullYear(), eventTime.getMonth(), eventTime.getDate(), 23, 59, 59, 999).getTime();
-    const now = Date.now();
-    const remainingMs = endOfDay - now;
-
-    if (remainingMs <= 0) {
-      return { days: 0, hours: 0, isExpired: true, progressPercent: 100 };
-    }
-
-    const days = Math.floor(remainingMs / (1000 * 60 * 60 * 24));
-    const hours = Math.floor((remainingMs % (1000 * 60 * 60 * 24)) / (1000 * 60 * 60));
-    return { days, hours, isExpired: false, progressPercent: 0 };
-  } catch (e) {
-    return { days: 0, hours: 0, isExpired: false, progressPercent: 0 };
-  }
+export function getDaysRemainingBeforeExpiry(event: DanceEvent) {
+  const expiry = verifiedAdExpiry(event);
+  const remaining = (Number.isFinite(expiry) ? expiry : legacyEventExpiry(event.eventDate)) - Date.now();
+  const time = Number.isFinite(remaining) ? Math.max(0, remaining) : 0;
+  return { days: Math.floor(time / dayMs), hours: Math.floor((time % dayMs) / hourMs) };
 }
 
 /**
