@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { adExpiryDetails, adLifecycleVersion, adRenewalDeadline, advertiserAdAction, dateMillis, dayMs, findLinkedPublishedAd, formatRenewalCountdown, getAdLifecycle, getAdSubmissionState, getPublishedAdState, hasValidSubmissionEnd, hourMs, isPublishedAdExpired, legacyEventExpiry, verifiedAdExpiry } from '../shared/eventExpiry.js';
+import { adExpiryDetails, adLifecycleVersion, adRenewalDeadline, advertiserAdAction, dateMillis, dayMs, findLinkedPublishedAd, formatRenewalCountdown, getAdLifecycle, getAdSubmissionState, getPublishedAdState, hasValidSubmissionEnd, hasAdPublicationIdentity, sameAdPublicationIdentity, hourMs, isPublishedAdExpired, legacyEventExpiry, verifiedAdExpiry } from '../shared/eventExpiry.js';
 import { auditAdReference, createAdCleanupHandler, inventoryAds, resolvePurgeMedia, runAdLifecycle } from '../api/_lib/handlers/cleanup-expired-ads.js';
 import { reserveEventReference } from '../api/_lib/adReferences.js';
 import { createAdChangeRequestsHandler } from '../api/_lib/handlers/ad-change-requests.js';
@@ -720,4 +720,93 @@ test('legacy approved cards follow visibility and never delete an unverified pub
   assert.equal((await discard('request')).code, 200);
   assert.equal(db.records.has('events/example'), false);
   assert.equal(db.records.has('ad_submissions/request'), false);
+});
+
+
+test('ordinary edits cannot create or change publication identity', () => {
+  const draft = { status: 'pending', eventData: { titleEn: 'Example' } };
+  assert.equal(hasAdPublicationIdentity(draft), false);
+  assert.equal(hasAdPublicationIdentity({ ...draft, eventData: { id: 'old' } }), true);
+  assert.equal(hasAdPublicationIdentity({ ...draft, eventRef: 3871 }), true);
+  assert.equal(sameAdPublicationIdentity(draft, { ...draft, eventData: { titleEn: 'Edited' } }), true);
+  assert.equal(sameAdPublicationIdentity(draft, { ...draft, eventData: { id: 'fake' } }), false);
+  assert.equal(sameAdPublicationIdentity({ eventData: { id: 'one', eventRef: 1 } }, { eventData: { id: 'one', eventRef: 2 } }), false);
+});
+
+test('legacy rejected request with uniquely claimed missing publication can remove orphan reports and obsolete review flags', async () => {
+  const old = iso(now - 30 * dayMs);
+  const db = store({
+    'ad_submissions/tiki': { status: 'rejected', advertiserId: 'owner', eventRef: 3871, eventData: { id: 'old-event' },
+      renewalRequest: true, mediaChangeRequest: true, reviewedAt: old, submittedAt: old },
+    'ad_reports/old-event': { views: 12 },
+    'ad_reports/old-event/days/day-one': { views: 12 },
+    'notifications/old': { relatedEventId: 'old-event' },
+    'events/live': { eventRef: 3881, creatorId: 'owner', adExpiresAt: iso(now + dayMs) },
+  });
+  const audit = await auditAdReference(db, 3871, now, config);
+  assert.equal(audit.dependencies.find(item => item.eventId === 'old-event').adReport, true);
+  assert.equal(audit.submissions[0].cleanupDiagnostic.reason, null);
+  assert.deepEqual(db.effects, []);
+  const handler = createAdCleanupHandler({ getDb: () => db, verifyUser: async () => ({ uid: 'owner' }),
+    getMediaConfig: () => config, canWrite: () => true, clock: () => now, removeMedia: async () => {} });
+  assert.equal((await invoke(handler, { method: 'POST', body: { action: 'discard-rejected-ad', submissionId: 'tiki' } })).code, 200);
+  for (const path of ['ad_submissions/tiki', 'ad_reports/old-event', 'ad_reports/old-event/days/day-one', 'notifications/old']) assert.equal(db.records.has(path), false, path);
+  assert.equal(db.records.has('events/live'), true);
+});
+
+test('legacy cleanup never guesses ownership when another request claims the same identity', async () => {
+  const old = iso(now - 30 * dayMs);
+  const ad = { status: 'rejected', advertiserId: 'owner', eventRef: 3871, eventData: { id: 'old-event' }, reviewedAt: old };
+  const db = store({ 'ad_submissions/tiki': ad, 'ad_submissions/other': { ...ad, advertiserId: 'other' },
+    'ad_reports/old-event': { views: 12 } });
+  const audit = await auditAdReference(db, 3871, now, config);
+  assert.equal(audit.submissions[0].cleanupDiagnostic.reason, 'COMPETING_LEGACY_REQUESTS');
+  const handler = createAdCleanupHandler({ getDb: () => db, verifyUser: async () => ({ uid: 'owner' }),
+    getMediaConfig: () => config, canWrite: () => true, clock: () => now });
+  assert.equal((await invoke(handler, { method: 'POST', body: { action: 'discard-rejected-ad', submissionId: 'tiki' } })).code, 409);
+  assert.equal(db.records.has('ad_submissions/tiki'), true);
+  assert.equal(db.records.has('ad_reports/old-event'), true);
+});
+
+test('legacy discard removes verified historical-only change requests and retains unrelated changes', async () => {
+  const old = iso(now - 30 * dayMs);
+  const db = store({
+    'ad_submissions/tiki': { status: 'rejected', advertiserId: 'owner', eventRef: 3871, eventData: { id: 'old-event' }, reviewedAt: old },
+    'ad_change_requests/old-only': { eventId: 'old-event', advertiserId: 'owner', status: 'rejected' },
+    'ad_change_requests/both': { targetId: 'tiki', eventId: 'old-event', advertiserId: 'owner', status: 'approved' },
+    'ad_change_requests/unrelated': { eventId: 'other-event', advertiserId: 'owner', status: 'rejected' },
+    'ad_reports/old-event': { views: 12 },
+  });
+  const audit = await auditAdReference(db, 3871, now, config);
+  assert.equal(audit.submissions[0].cleanupDiagnostic.reason, null);
+  assert.equal(audit.dependencies.find(item => item.eventId === 'old-event').changeRequests, 2);
+  assert.deepEqual(db.effects, []);
+  const handler = createAdCleanupHandler({ getDb: () => db, verifyUser: async () => ({ uid: 'owner' }),
+    getMediaConfig: () => config, canWrite: () => true, clock: () => now, removeMedia: async () => {} });
+  assert.equal((await invoke(handler, { method: 'POST', body: { action: 'discard-rejected-ad', submissionId: 'tiki' } })).code, 200);
+  for (const path of ['ad_submissions/tiki', 'ad_change_requests/old-only', 'ad_change_requests/both', 'ad_reports/old-event']) assert.equal(db.records.has(path), false, path);
+  assert.equal(db.records.has('ad_change_requests/unrelated'), true);
+});
+
+test('legacy discard blocks conflicting, unowned or unresolved historical changes before any deletion', async () => {
+  const old = iso(now - 30 * dayMs);
+  for (const [change, reason] of [
+    [{ targetId: 'other', advertiserId: 'owner', status: 'approved' }, 'HISTORICAL_CHANGE_OWNERSHIP_UNVERIFIED'],
+    [{ advertiserId: 'other-owner', status: 'rejected' }, 'HISTORICAL_CHANGE_OWNERSHIP_UNVERIFIED'],
+    [{ status: 'rejected' }, 'HISTORICAL_CHANGE_OWNERSHIP_UNVERIFIED'],
+    [{ advertiserId: 'owner', status: 'pending', requestType: 'renew' }, 'UNRESOLVED_CHANGE_REQUEST'],
+  ]) {
+    const db = store({
+      'ad_submissions/tiki': { status: 'rejected', advertiserId: 'owner', eventRef: 3871, eventData: { id: 'old-event' }, reviewedAt: old },
+      'ad_change_requests/historical': { eventId: 'old-event', ...change },
+      'ad_reports/old-event': { views: 12 },
+    });
+    const audit = await auditAdReference(db, 3871, now, config);
+    assert.equal(audit.submissions[0].cleanupDiagnostic.reason, reason);
+    const handler = createAdCleanupHandler({ getDb: () => db, verifyUser: async () => ({ uid: 'owner' }),
+      getMediaConfig: () => config, canWrite: () => true, clock: () => now, removeMedia: async () => assert.fail('Blocked discard must not delete media') });
+    assert.equal((await invoke(handler, { method: 'POST', body: { action: 'discard-rejected-ad', submissionId: 'tiki' } })).code, 409);
+    assert.deepEqual(db.effects, []);
+    for (const path of ['ad_submissions/tiki', 'ad_change_requests/historical', 'ad_reports/old-event']) assert.equal(db.records.has(path), true, path);
+  }
 });

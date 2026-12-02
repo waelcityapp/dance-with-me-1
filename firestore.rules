@@ -49,6 +49,25 @@ service cloud.firestore {
       function owner() {
         return isSignedIn() && resource.data.advertiserId == request.auth.uid;
       }
+      function publicationFieldsAbsent() {
+        let schedule = request.resource.data.get('eventData', {});
+        return request.resource.data.get('eventRef', null) == null
+          && schedule is map
+          && schedule.get('id', null) == null
+          && schedule.get('eventRef', null) == null
+          && schedule.get('adSubmissionId', null) == null
+          && schedule.get('archiveSubmissionId', null) == null;
+      }
+      function publicationIdentityUnchanged() {
+        let before = resource.data.get('eventData', {});
+        let after = request.resource.data.get('eventData', {});
+        return before is map && after is map
+          && request.resource.data.get('id', submissionId) == resource.data.get('id', submissionId)
+          && after.get('id', null) == before.get('id', null)
+          && after.get('eventRef', null) == before.get('eventRef', null)
+          && after.get('adSubmissionId', null) == before.get('adSubmissionId', null)
+          && after.get('archiveSubmissionId', null) == before.get('archiveSubmissionId', null);
+      }
       function hasSubmissionEnd() {
         let schedule = request.resource.data.get('eventData', {});
         return schedule is map && hasAdEndDate(schedule);
@@ -62,11 +81,13 @@ service cloud.firestore {
       allow create: if hasSubmissionEnd() && (isAdmin() || (isSignedIn()
         && request.resource.data.advertiserId == request.auth.uid
         && request.resource.data.status == 'pending'
+        && publicationFieldsAbsent()
         && !request.resource.data.keys().hasAny(rejectionFields())));
       allow update: if isAdmin() || (owner()
         && resource.data.get('rejectionPurgeStarted', false) != true
         && request.resource.data.advertiserId == resource.data.advertiserId
         && request.resource.data.get('eventRef', null) == resource.data.get('eventRef', null)
+        && publicationIdentityUnchanged()
         && (request.resource.data.status != 'pending' || (
           resource.data.status == 'pending'
           && request.resource.data.get('submittedAt', null) == resource.data.get('submittedAt', null)

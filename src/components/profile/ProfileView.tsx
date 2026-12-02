@@ -68,8 +68,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
     cancelBooking,
     deleteAllBookings,
     clearAllLikedEvents,
-    triggerConfirm,
-    updateEvent
+    triggerConfirm
   } = useApp();
 
   const user = adminViewUser || contextUser;
@@ -473,8 +472,10 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
       const mediaChanged = editMediaUrl && editMediaUrl !== oldMediaUrl;
       const pendingMediaReview = (sub.status === 'pending' || sub.status === 'rejected')
         && getAdSubmissionReviewKind(sub) === 'media-edit';
-      const stageMediaReview = pendingMediaReview || (Boolean(mediaChanged) && sub.status === 'approved');
+      // Published content changes must be reviewed before the two records are updated together.
+      const stageMediaReview = pendingMediaReview || sub.status === 'approved';
       const stagedEvent = stageMediaReview ? findLinkedEvent(sub) : undefined;
+      if (stageMediaReview && !stagedEvent) throw new Error('LINKED_AD_NOT_FOUND');
       const eventData = sub.eventData || stagedEvent || {};
       const schedule = { eventDate: editEventDate ? new Date(editEventDate).toISOString() : eventData.eventDate,
         eventStartTime: editEventStartTime, eventEndDate: editEventEndDate, eventEndTime: editEventEndTime };
@@ -496,7 +497,10 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
         ...(stageMediaReview ? { status: 'pending', renewalRequest: false, mediaChangeRequest: true, submittedAt: new Date().toISOString() } : {}),
         eventData: {
           ...eventData,
-          id: eventData.id || stagedEvent?.id,
+          id: sub.eventData?.id,
+          eventRef: sub.eventData?.eventRef,
+          adSubmissionId: sub.eventData?.adSubmissionId,
+          archiveSubmissionId: sub.eventData?.archiveSubmissionId,
           titleAr: editTitleAr || eventData.titleAr || sub.titleAr,
           titleEn: editTitleEn || eventData.titleEn || sub.titleEn,
           descriptionAr: editDescAr || eventData.descriptionAr,
@@ -529,40 +533,6 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
       if (!await saveAdSubmissionToFirestore(updated)) throw new Error('AD_EDIT_NOT_SAVED');
       updateLocalAndState(updated);
 
-      // Sync to 'events' collection and AppContext state
-      const matchingEv = events.find(e => 
-        (updated.eventData?.id && e.id === updated.eventData.id) || 
-        (updated.eventRef && e.eventRef === updated.eventRef) ||
-        (e.id === sub.id)
-      );
-
-      if (!stageMediaReview && matchingEv) {
-        const updatedEv: DanceEvent = {
-          ...matchingEv,
-          titleAr: editTitleAr || matchingEv.titleAr,
-          titleEn: editTitleEn || matchingEv.titleEn,
-          descriptionAr: editDescAr || matchingEv.descriptionAr,
-          descriptionEn: editDescEn || matchingEv.descriptionEn,
-          priceAr: editPriceAr || matchingEv.priceAr,
-          priceEn: editPriceEn || matchingEv.priceEn,
-          eventDate: editEventDate ? new Date(editEventDate).toISOString() : matchingEv.eventDate,
-          location: {
-            ...matchingEv.location,
-            nameAr: editLocationAr || matchingEv.location?.nameAr,
-            nameEn: editLocationEn || matchingEv.location?.nameEn
-          },
-          contact: {
-            ...matchingEv.contact,
-            organizerName: finalOrganizerName,
-            phone: editContactPhone || matchingEv.contact?.phone,
-            whatsapp: editContactWhatsapp || matchingEv.contact?.whatsapp
-          },
-          mediaUrl: mediaChanged ? editMediaUrl : matchingEv.mediaUrl,
-          mediaType: editMediaType
-        };
-        await updateEvent(updatedEv);
-      }
-      
       await saveNotificationToFirestore({
         id: `notif_edit_${Date.now()}`,
         titleAr: '✏️ تم تعديل بيانات الإعلان رقم ' + sub.invoiceNumber,
@@ -574,7 +544,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
         type: 'system'
       });
       setEditingSubId(null);
-      alert(lang === 'ar' ? '✅ تم حفظ التعديلات على إعلانك وإشعار الإدارة بنجاح!' : '✅ Ad modifications saved and notified admin successfully!');
+      alert(stageMediaReview ? (lang === 'ar' ? 'تم إرسال تعديلات الإعلان للمراجعة. يظل الإعلان المنشور دون تغيير لحين الاعتماد.' : 'Ad changes submitted for review. The published ad stays unchanged until approval.') : (lang === 'ar' ? 'تم حفظ التعديلات على طلب الإعلان.' : 'Ad submission changes saved.'));
     } catch (err) {
       console.error('Error saving edit:', err);
       alert(lang === 'ar' ? 'تعذر حفظ التعديل أو إعادة الإرسال. تحقق من المهلة وحالة الإعلان.' : 'Unable to save or resubmit. Check the deadline and ad status.');

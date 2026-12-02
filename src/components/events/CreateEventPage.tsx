@@ -54,13 +54,11 @@ import {
   Briefcase
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
-import { DanceCategory, DanceStyle, ALL_DANCE_STYLES, getStyleLabel, AdSubmission, DanceEvent } from '../../types';
+import { DanceCategory, DanceStyle, ALL_DANCE_STYLES, getStyleLabel, DanceEvent } from '../../types';
 import { EventPaymentCheckout } from './EventPaymentCheckout';
 import { convertCloudStorageUrl, isGoogleDriveUrl, getGoogleDrivePreviewUrl, getSafePlayableVideoUrl } from '../../lib/mediaUtils';
 import { FullscreenVideoModal } from './FullscreenVideoModal';
 import { EventCard } from './EventCard';
-import { doc, getDoc } from 'firebase/firestore';
-import { db, saveAdSubmissionToFirestore } from '../../lib/firebase';
 
 // Helper to parse coordinates from any Google Maps URL structure
 const parseCoordinates = (url: string): { lat: number; lng: number } => {
@@ -712,28 +710,6 @@ export const CreateEventPage: React.FC<CreateEventPageProps> = ({ onComplete, on
         setIsUploadingMedia(false);
         alert(lang === 'ar' ? 'تعذّر حفظ التعديل. راجع موعد الفعالية وحالة التجديد.' : 'Could not save the edit. Check the schedule and renewal status.');
         return;
-      }
-
-      // Also update the original submission in `ad_submissions` if it exists!
-      try {
-        const subId = editingEvent.id.startsWith('ad_') || editingEvent.id.startsWith('sub_') ? editingEvent.id : null;
-        if (subId) {
-          const adDocRef = doc(db, 'ad_submissions', subId);
-          const adDocSnap = await getDoc(adDocRef);
-          if (adDocSnap.exists()) {
-            const subData = adDocSnap.data() as AdSubmission;
-            const updatedSub: AdSubmission = {
-              ...subData,
-              titleAr: updatedEv.titleAr,
-              titleEn: updatedEv.titleEn,
-              mediaUrl: updatedEv.mediaUrl,
-              eventData: updatedEv
-            };
-            await saveAdSubmissionToFirestore(updatedSub);
-          }
-        }
-      } catch (subErr) {
-        console.warn('Could not update matching ad submission in Firestore:', subErr);
       }
 
       setEditingEvent(null);

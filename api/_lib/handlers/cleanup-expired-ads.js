@@ -302,28 +302,30 @@ function pageFrom(query, cursor, size) {
   return (cursor ? ordered.startAfter(cursor) : ordered).limit(size).get();
 }
 
-async function orphanPlan(tx, db, snapshot, kind, now, immediate = false) {
-  if (!snapshot.exists) return null;
+async function orphanPlan(tx, db, snapshot, kind, now, immediate = false, diagnostics = {}) {
+  const blocked = (reason, detail = {}) => { Object.assign(diagnostics, { reason, ...detail }); return null; };
+  if (!snapshot.exists) return blocked('SUBMISSION_MISSING');
   const data = snapshot.data();
   const submission = kind === 'ad_submissions';
-  const rejected = submission && data.status === 'rejected' && !data.mediaChangeRequest;
+  const legacyRejected = submission && data.status === 'rejected' && data.rejectionPolicyVersion !== 1 && data.adMediaPolicyVersion !== 2;
+  const rejected = submission && data.status === 'rejected' && (legacyRejected || !data.mediaChangeRequest);
   const pendingDiscard = submission && ['pending', 'approved', 'archived'].includes(data.status)
     && (immediate || data.rejectionPurgeStarted);
   const userDiscard = rejected || pendingDiscard;
-  if (!(submission ? ['approved', 'archived', 'rejected'] : ['approved', 'rejected']).includes(data.status) && !pendingDiscard) return null;
-  if (data.renewalRequest || data.renewalDetails || data.mediaChangeRequest || (!userDiscard && data.adMediaPolicyVersion === 2)) return null;
-  if (submission && data.status === 'rejected' && !rejected) return null;
+  if (!(submission ? ['approved', 'archived', 'rejected'] : ['approved', 'rejected']).includes(data.status) && !pendingDiscard) return blocked('STATUS_NOT_ELIGIBLE');
+  if ((!legacyRejected && (data.renewalRequest || data.renewalDetails || data.mediaChangeRequest)) || (!userDiscard && data.adMediaPolicyVersion === 2)) return blocked('REVIEW_FLAGS_PRESENT');
+  if (submission && data.status === 'rejected' && !rejected) return blocked('MEDIA_REVIEW_NOT_ELIGIBLE');
   const dates = [snapshot.updateTime, data.reviewedAt, data.expiresAt, data.submittedAt].map(dateMillis).filter(Number.isFinite);
-  if (userDiscard ? !immediate && !data.rejectionPurgeStarted && !(rejectionDeadline(data) <= now) : dates.length === 0 || Math.max(...dates) + 15 * dayMs > now) return null;
+  if (userDiscard ? !immediate && !data.rejectionPurgeStarted && !(rejectionDeadline(data) <= now) : dates.length === 0 || Math.max(...dates) + 15 * dayMs > now) return blocked('DELETION_DEADLINE_NOT_REACHED_OR_UNKNOWN');
   const claimed = submission ? data.eventData?.id : data.eventId;
   const references = [...new Set([data.eventRef, data.eventData?.eventRef]
     .filter(value => /^\d+$/.test(String(value))).flatMap(value => [String(value), Number(value)]))];
-  if ((claimed != null && !validEventId(claimed)) || (!claimed && !references.length && !userDiscard)) return null;
+  if ((claimed != null && !validEventId(claimed)) || (!claimed && !references.length && !userDiscard)) return blocked('INVALID_PUBLICATION_IDENTITY');
 
   const events = db.collection('events');
   const id = submission ? snapshot.id : data.targetId;
-  if (!validEventId(id)) return null;
-  if (!submission && (await tx.get(db.collection('ad_submissions').doc(id))).exists) return null;
+  if (!validEventId(id)) return blocked('INVALID_SUBMISSION_ID');
+  if (!submission && (await tx.get(db.collection('ad_submissions').doc(id))).exists) return blocked('PARENT_SUBMISSION_EXISTS');
   const possibleEvents = [...new Set([id, claimed, ...(submission ? ['ev-ad-' + id] : [])].filter(Boolean))];
   const [direct, canonical, legacy, referenced] = await Promise.all([
     tx.getAll(...possibleEvents.map(eventId => events.doc(eventId))),
@@ -331,9 +333,23 @@ async function orphanPlan(tx, db, snapshot, kind, now, immediate = false) {
     tx.get(events.where('archiveSubmissionId', '==', id).limit(1)),
     references.length ? tx.get(events.where('eventRef', 'in', references).limit(1)) : null,
   ]);
-  if (direct.some(event => event.exists) || !canonical.empty || !legacy.empty || (referenced && !referenced.empty)) return null;
+  const publicationIds = [...new Set([...direct.filter(event => event.exists), ...canonical.docs, ...legacy.docs, ...(referenced?.docs || [])].map(doc => doc.id))];
+  if (publicationIds.length) return blocked('PUBLICATION_RECORD_EXISTS', { publicationIds });
 
-  // A financial record or an event-dependent object with no publication to second-check needs manual reconciliation.
+  // Reconcile detached legacy records only when the recorded publication identity is exclusive.
+  // Existing publications and uncertain or financial relationships remain protected.
+  const reportIds = [];
+  if (legacyRejected) {
+    const submissions = db.collection('ad_submissions');
+    const [claims, outer, nested] = await Promise.all([
+      claimed ? tx.get(submissions.where('eventData.id', '==', claimed)) : null,
+      references.length ? tx.get(submissions.where('eventRef', 'in', references)) : null,
+      references.length ? tx.get(submissions.where('eventData.eventRef', 'in', references)) : null,
+    ]);
+    const competing = [...new Set([...(claims?.docs || []), ...(outer?.docs || []), ...(nested?.docs || [])]
+      .filter(doc => doc.id !== snapshot.id).map(doc => doc.id))];
+    if (competing.length) return blocked('COMPETING_LEGACY_REQUESTS', { competing });
+  }
   for (const eventId of possibleEvents) {
     const [bookings, report, reportDays, rules, tickets] = await Promise.all([
       tx.get(db.collection('bookings').where('eventId', '==', eventId).limit(1)),
@@ -342,21 +358,50 @@ async function orphanPlan(tx, db, snapshot, kind, now, immediate = false) {
       tx.get(db.collection('marketer_rules').where('targetId', '==', eventId).limit(1)),
       tx.get(db.collection('booking_ticket_scopes').where('eventId', '==', eventId).limit(1)),
     ]);
-    if (report.exists || !bookings.empty || !reportDays.empty || !rules.empty || !tickets.empty) return null;
+    if (!bookings.empty || !rules.empty || !tickets.empty) return blocked('HISTORICAL_FINANCIAL_OR_TICKET_DEPENDENCIES', {
+      eventId, bookings: !bookings.empty, marketingRules: !rules.empty, ticketScopes: !tickets.empty,
+    });
+    if (report.exists || !reportDays.empty) {
+      if (!legacyRejected || !claimed || eventId !== claimed) return blocked('HISTORICAL_REPORT_REQUIRES_RECONCILIATION', { eventId });
+      reportIds.push(eventId);
+    }
   }
-  if (references.length && !(await tx.get(db.collection('marketer_rules').where('targetReference', 'in', references).limit(1))).empty) return null;
+  if (references.length && !(await tx.get(db.collection('marketer_rules').where('targetReference', 'in', references).limit(1))).empty) return blocked('REFERENCE_MARKETING_RULE_EXISTS');
   const [changes, limits, notices] = submission ? await Promise.all([
     tx.get(db.collection('ad_change_requests').where('targetId', '==', id)),
     tx.get(db.collection('ad_change_rate_limits').where('targetId', '==', id)),
     tx.get(db.collection('notifications').where('relatedEventId', '==', snapshot.id)),
   ]) : [null, null, null];
-  if (changes?.docs.some(change => (!['approved', 'rejected'].includes(change.get('status'))
+  // Old change requests may have only a publication ID, not the submission ID.
+  // Never infer ownership from a publication ID alone: a conflicting target or
+  // missing owner on a historical-only match blocks deletion.
+  const historicalChanges = legacyRejected && claimed ? await Promise.all(possibleEvents.map(eventId =>
+    tx.get(db.collection('ad_change_requests').where('eventId', '==', eventId)))) : [];
+  const directChangePaths = new Set((changes?.docs ?? []).map(doc => doc.ref.path));
+  const allChanges = [...new Map([...(changes?.docs ?? []), ...historicalChanges.flatMap(query => query.docs)]
+    .map(doc => [doc.ref.path, doc])).values()];
+  if (allChanges.some(change => {
+    const target = change.get('targetId');
+    const owner = change.get('advertiserId');
+    return (target != null && target !== id)
+      || (owner != null && owner !== data.advertiserId)
+      || (!directChangePaths.has(change.ref.path) && (!owner || owner !== data.advertiserId));
+  })) return blocked('HISTORICAL_CHANGE_OWNERSHIP_UNVERIFIED', { changeIds: allChanges.map(doc => doc.id) });
+  if (allChanges.some(change => (!['approved', 'rejected'].includes(change.get('status'))
     && !(userDiscard && (immediate || data.rejectionPurgeStarted) && change.get('status') === 'pending'
       && change.get('requestType') === 'edit' && change.get('advertiserId') === data.advertiserId))
-    || (change.get('eventId') && !possibleEvents.includes(change.get('eventId'))))) return null;
+    || (change.get('eventId') && !possibleEvents.includes(change.get('eventId'))))) return blocked('UNRESOLVED_CHANGE_REQUEST', { changeIds: allChanges.map(doc => doc.id) });
+  const additionalNotices = legacyRejected && claimed ? await Promise.all([
+    tx.get(db.collection('notifications').where('relatedEventId', '==', claimed)),
+    tx.get(db.collection('notifications').where('targetEventId', '==', claimed)),
+  ]) : [];
+  const records = [snapshot, ...allChanges, ...(limits?.docs ?? []), ...(notices?.docs ?? []),
+    ...additionalNotices.flatMap(query => query.docs)];
+  Object.assign(diagnostics, { reason: null, reportIds, records: records.length, legacyRejected });
   return {
-    changes: submission ? changes.docs : [snapshot],
-    records: [snapshot, ...(changes?.docs ?? []), ...(limits?.docs ?? []), ...(notices?.docs ?? [])],
+    changes: submission ? allChanges : [snapshot],
+    records: [...new Map(records.map(doc => [doc.ref.path, doc])).values()],
+    reportIds,
   };
 }
 
@@ -372,13 +417,13 @@ async function sweepOrphans(db, { now, config, removeMedia, getReferences, dryRu
   let failed = 0;
   for (const item of page.docs) {
     try {
-      if (!dryRun && kind === 'ad_submissions' && item.get('status') === 'rejected' && !item.get('mediaChangeRequest') && !item.get('renewalRequest')) {
+      if (!dryRun && kind === 'ad_submissions' && item.get('status') === 'rejected') {
         const deadline = rejectionDeadline(item.data());
         if (Number.isFinite(deadline) && !item.get('rejectionDueAt')) {
           await db.runTransaction(async tx => {
             const current = await tx.get(item.ref);
             const data = current.data();
-            if (data?.status === 'rejected' && !data.mediaChangeRequest && !data.renewalRequest && !data.rejectionDueAt && Number.isFinite(rejectionDeadline(data))) {
+            if (data?.status === 'rejected' && !data.rejectionDueAt && Number.isFinite(rejectionDeadline(data))) {
               tx.update(item.ref, { rejectionDueAt: iso(rejectionDeadline(data)) });
             }
           });
@@ -423,19 +468,19 @@ async function sweepOrphans(db, { now, config, removeMedia, getReferences, dryRu
 async function discoverLegacyRejections(db) {
   const state = db.collection('ad_lifecycle_state').doc('rejectionDiscovery');
   const previous = (await state.get()).data();
-  if (previous?.done === true) return;
-  const page = await pageFrom(db.collection('ad_submissions').where('status', '==', 'rejected'), previous?.cursor, legacyPageSize);
+  if (previous?.version === 2 && previous?.done === true) return;
+  const page = await pageFrom(db.collection('ad_submissions').where('status', '==', 'rejected'), previous?.version === 2 ? previous.cursor : null, legacyPageSize);
   for (const item of page.docs) {
-    if (item.get('rejectionDueAt') || item.get('mediaChangeRequest') || item.get('renewalRequest') || !Number.isFinite(rejectionDeadline(item.data()))) continue;
+    if (item.get('rejectionDueAt') || !Number.isFinite(rejectionDeadline(item.data()))) continue;
     await db.runTransaction(async tx => {
       const fresh = await tx.get(item.ref);
       const ad = fresh.data();
-      if (ad?.status === 'rejected' && !ad.rejectionDueAt && !ad.mediaChangeRequest && !ad.renewalRequest && Number.isFinite(rejectionDeadline(ad))) {
+      if (ad?.status === 'rejected' && !ad.rejectionDueAt && Number.isFinite(rejectionDeadline(ad))) {
         tx.update(item.ref, { rejectionDueAt: iso(rejectionDeadline(ad)) });
       }
     });
   }
-  await state.set({ done: page.size < legacyPageSize, cursor: page.size === legacyPageSize ? page.docs.at(-1).id : null });
+  await state.set({ version: 2, done: page.size < legacyPageSize, cursor: page.size === legacyPageSize ? page.docs.at(-1).id : null });
 }
 
 export async function sweepRejectedSubmissions(db, { now, config, removeMedia, getReferences, submissionId, advertiserId, rejectedOnly }) {
@@ -455,8 +500,10 @@ export async function sweepRejectedSubmissions(db, { now, config, removeMedia, g
         if (!ad || (ad.status !== 'rejected' && !(manual || ad.rejectionPurgeStarted))) return null;
         if (manual && (ad.advertiserId !== advertiserId || (rejectedOnly && ad.status !== 'rejected'))) return null;
         if ((ad.rejectionPurgeStarted || !manual) && !(dateMillis(ad.rejectionDueAt) <= now)) return null;
-        const plan = await orphanPlan(tx, db, fresh, 'ad_submissions', now, manual);
+        const diagnostic = {};
+        const plan = await orphanPlan(tx, db, fresh, 'ad_submissions', now, manual, diagnostic);
         if (!plan) {
+          console.info('Ad discard blocked:', item.id, JSON.stringify(diagnostic));
           if (!manual) tx.update(item.ref, { rejectionDueAt: iso(now + 7 * dayMs) });
           return null;
         }
@@ -467,6 +514,7 @@ export async function sweepRejectedSubmissions(db, { now, config, removeMedia, g
       const allowed = new Set(locked.plan.records.map(doc => doc.ref.path));
       const media = await resolvePurgeMedia(candidatesForMedia(null, locked.snapshot, { bookings: [], changes: locked.plan.changes }), allowed, getReferences, config);
       const result = await removePurgeMedia(media, config, removeMedia);
+      for (const reportId of locked.plan.reportIds || []) await db.recursiveDelete(db.collection('ad_reports').doc(reportId));
       await db.runTransaction(async tx => {
         const fresh = await tx.get(item.ref);
         if (fresh.get('rejectionPurgeToken') !== token || fresh.get('status') !== locked.snapshot.get('status')
@@ -610,16 +658,29 @@ export async function auditAdReference(db, reference, now = Date.now(), config =
   const entry = doc => ({ id: doc.id, titleAr: doc.get('titleAr'), titleEn: doc.get('titleEn'), reference: doc.get('eventRef') });
   const eventIds = new Set(published.docs.map(doc => doc.id));
   const requestDetails = await Promise.all(matchingRequests.map(async doc => {
-    const event = await db.runTransaction(tx => eventForAdSubmission(tx, db, doc), { readOnly: true });
+    const diagnostic = {};
+    const event = await db.runTransaction(async tx => {
+      const linked = await eventForAdSubmission(tx, db, doc);
+      if (!linked) await orphanPlan(tx, db, doc, 'ad_submissions', now, true, diagnostic);
+      return linked;
+    }, { readOnly: true });
     if (event) eventIds.add(event.id);
-    return { ...entry(doc), requestStatus: doc.get('status'), recordedEventId: doc.get('eventData.id'), verifiedEventId: event?.id };
+    for (const id of [doc.id, doc.get('eventData.id'), 'ev-ad-' + doc.id]) if (validEventId(id)) eventIds.add(id);
+    return { ...entry(doc), requestStatus: doc.get('status'), recordedEventId: doc.get('eventData.id'), verifiedEventId: event?.id,
+      reviewFlags: { renewalRequest: Boolean(doc.get('renewalRequest')), mediaChangeRequest: Boolean(doc.get('mediaChangeRequest')) },
+      cleanupDiagnostic: event ? { reason: 'VERIFIED_PUBLICATION' } : diagnostic };
   }));
   const dependencies = await Promise.all([...eventIds].map(async eventId => {
-    const [bookings, report, eventRules] = await Promise.all([
-      db.collection('bookings').where('eventId', '==', eventId).count().get(), db.collection('ad_reports').doc(eventId).get(),
+    const [publication, bookings, report, reportDays, eventRules, tickets, changes] = await Promise.all([
+      events.doc(eventId).get(), db.collection('bookings').where('eventId', '==', eventId).count().get(), db.collection('ad_reports').doc(eventId).get(),
+      db.collection('ad_reports').doc(eventId).collection('days').count().get(),
       db.collection('marketer_rules').where('targetId', '==', eventId).count().get(),
+      db.collection('booking_ticket_scopes').where('eventId', '==', eventId).count().get(),
+      db.collection('ad_change_requests').where('eventId', '==', eventId).count().get(),
     ]);
-    return { eventId, bookings: bookings.data().count, adReport: report.exists, marketingRules: eventRules.data().count };
+    return { eventId, publicationExists: publication.exists, placeholder: publication.get('isEmpty') === true,
+      bookings: bookings.data().count, adReport: report.exists, reportDays: reportDays.data().count,
+      marketingRules: eventRules.data().count, ticketScopes: tickets.data().count, changeRequests: changes.data().count };
   }));
   let index;
   const getReferences = () => index ??= loadAssetReferences(db, config.cloudName);
