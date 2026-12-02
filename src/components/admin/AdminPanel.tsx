@@ -65,6 +65,7 @@ import { useApp } from '../../context/AppContext';
 import { AdChangeRequest, AdSubmission, DanceEvent, UserProfile, getStyleLabel, ALL_DANCE_STYLES, DanceCategory, DanceStyle, AccountTier } from '../../types';
 import { EventCard } from '../events/EventCard';
 import { AdRequestsSection, type RequestLoadState } from './AdRequestsSection';
+import { AdScanReport } from './AdScanReport';
 import { ProfileView } from '../profile/ProfileView';
 import { 
   auth,
@@ -1813,13 +1814,16 @@ export const AdminPanel: React.FC = () => {
               initial={{ opacity: 0, scale: 0.8 }}
               animate={{ opacity: 1, scale: 1 }}
               exit={{ opacity: 0, scale: 0.8 }}
-              className="relative max-w-3xl w-full max-h-[85vh] rounded-3xl overflow-hidden bg-neutral-900 border border-blue-500/40 p-4 shadow-2xl flex flex-col"
+              role="dialog"
+              aria-modal="true"
+              aria-label={selectedJsonDoc.title}
+              className={`relative max-w-3xl w-full max-h-[85vh] rounded-3xl overflow-hidden border border-blue-500/40 p-4 shadow-2xl flex flex-col ${selectedJsonDoc.id === 'ad-full-scan' ? 'bg-slate-50 dark:bg-neutral-900' : 'bg-neutral-900'}`}
             >
-              <div className="flex items-center justify-between pb-3 px-2 border-b border-white/10">
-                <div className="flex items-center gap-2">
-                  <Code className="h-5 w-5 text-blue-400" />
-                  <span className="font-bold text-white text-sm font-mono">
-                    {selectedJsonDoc.title} ({selectedJsonDoc.id})
+              <div className={`flex items-center justify-between gap-2 pb-3 px-2 border-b ${selectedJsonDoc.id === 'ad-full-scan' ? 'border-slate-200 dark:border-white/10' : 'border-white/10'}`}>
+                <div className="flex items-center gap-2 min-w-0">
+                  {selectedJsonDoc.id === 'ad-full-scan' ? <FileText className="h-5 w-5 shrink-0 text-blue-500" /> : <Code className="h-5 w-5 text-blue-400" />}
+                  <span className={`font-bold text-sm ${selectedJsonDoc.id === 'ad-full-scan' ? 'text-slate-900 dark:text-white' : 'text-white font-mono'}`}>
+                    {selectedJsonDoc.title}{selectedJsonDoc.id !== 'ad-full-scan' && ` (${selectedJsonDoc.id})`}
                   </span>
                 </div>
                 <button
@@ -1829,9 +1833,15 @@ export const AdminPanel: React.FC = () => {
                   <XCircle className="h-5 w-5" />
                 </button>
               </div>
-              <div className="flex-1 overflow-auto p-4 bg-neutral-950 rounded-2xl my-3 border border-white/5 font-mono text-xs text-blue-300 leading-relaxed text-left" dir="ltr">
-                <pre className="whitespace-pre-wrap break-words">{JSON.stringify(selectedJsonDoc.data, null, 2)}</pre>
-              </div>
+              {selectedJsonDoc.id === 'ad-full-scan' ? (
+                <div className="flex-1 min-h-0 overflow-auto my-3 px-1">
+                  <AdScanReport report={selectedJsonDoc.data} lang={lang} />
+                </div>
+              ) : (
+                <div className="flex-1 overflow-auto p-4 bg-neutral-950 rounded-2xl my-3 border border-white/5 font-mono text-xs text-blue-300 leading-relaxed text-left" dir="ltr">
+                  <pre className="whitespace-pre-wrap break-words">{JSON.stringify(selectedJsonDoc.data, null, 2)}</pre>
+                </div>
+              )}
               <div className="flex flex-wrap justify-end gap-2 pt-2">
                 {selectedJsonDoc.id === 'ad-lifecycle' && typeof selectedJsonDoc.data?.nextCursor === 'string' && (
                   <button type="button" onClick={() => openLifecycleInventory(selectedJsonDoc.data.nextCursor)}
@@ -1841,13 +1851,14 @@ export const AdminPanel: React.FC = () => {
                 )}
                 <button
                   onClick={() => {
-                    navigator.clipboard.writeText(JSON.stringify(selectedJsonDoc.data, null, 2));
-                    alert(lang === 'ar' ? 'تم نسخ الـ JSON للحافظة!' : 'JSON copied to clipboard!');
+                    navigator.clipboard.writeText(JSON.stringify(selectedJsonDoc.data, null, 2))
+                      .then(() => alert(lang === 'ar' ? 'تم نسخ التقرير للحافظة.' : 'Report copied to clipboard.'))
+                      .catch(() => alert(lang === 'ar' ? 'تعذر نسخ التقرير.' : 'Could not copy the report.'));
                   }}
                   className="px-4 py-2 rounded-xl bg-blue-600 text-white font-bold text-xs hover:bg-blue-500 transition-all flex items-center gap-1.5 cursor-pointer"
                 >
                   <Share2 className="h-4 w-4" />
-                  <span>{lang === 'ar' ? 'نسخ الكود (Copy JSON)' : 'Copy JSON'}</span>
+                  <span>{selectedJsonDoc.id === 'ad-full-scan' ? (lang === 'ar' ? 'نسخ التقرير الفني' : 'Copy technical report') : (lang === 'ar' ? 'نسخ الكود (Copy JSON)' : 'Copy JSON')}</span>
                 </button>
               </div>
             </motion.div>
