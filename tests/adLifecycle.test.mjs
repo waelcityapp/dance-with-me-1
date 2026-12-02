@@ -10,7 +10,7 @@ import { isOwnedAdMedia, isOwnedAsset, loadAssetReferences, makeAdMediaPublicId,
 const now = Date.parse('2026-12-01T12:00:00Z');
 const iso = n => new Date(n).toISOString();
 const cloudName = 'cityeve-test';
-const config = { cloudName, secret: 'test-only' };
+const config = { cloudName, secret: 'test-provider', ownershipSecret: 'test-independent-ownership-key-0123456789' };
 const cloud = (key, type = 'image') => `https://res.cloudinary.com/${cloudName}/${type}/upload/v123/${key}`;
 
 function store(initial = {}, updateTimes = {}) {
@@ -211,45 +211,42 @@ test('canonical Cloudinary aliases share identity, video thumbnails stay with th
   assert.equal(parseCloudinaryAsset(cloud('fbyjfjq8equle5pl7kwz.png'), cloudName).kind, 'protected');
   assert.equal(parseCloudinaryAsset('https://other.example/foo', cloudName).kind, 'external');
   assert.equal(parseCloudinaryAsset(`https://res.cloudinary.com/${cloudName}/image/upload/w_120/folder/photo.jpg`, cloudName).kind, 'invalid');
-  const signed = makeOwnedPublicId('ad-receipt', 'owner', config.secret);
+  const signed = makeOwnedPublicId('ad-receipt', 'owner', config.ownershipSecret);
   const asset = parseCloudinaryAsset(cloud(signed + '.jpg'), cloudName);
-  assert.equal(isOwnedAsset(asset, 'ad-receipt', 'owner', config.secret), true);
-  assert.equal(isOwnedAsset(asset, 'ad-receipt', 'another', config.secret), false);
-  assert.notEqual(makeOwnedPublicId('ad-receipt', 'owner', config.secret), signed);
+  assert.equal(isOwnedAsset(asset, 'ad-receipt', 'owner', config), true);
+  assert.equal(isOwnedAsset(asset, 'ad-receipt', 'another', config), false);
+  assert.notEqual(makeOwnedPublicId('ad-receipt', 'owner', config.ownershipSecret), signed);
 });
 
-test('shared and unverified legacy files stay untouched without blocking Firebase cleanup', async () => {
-  const shared = makeOwnedPublicId('ad', 'owner', config.secret);
-  const mediaUrl = cloud(shared + '.jpg');
+test('shared managed files block cleanup and preserve their records', async () => {
+  const shared = makeAdMediaPublicId('ad', 'request', config.ownershipSecret);
   const db = store({
-    ...eventRecords({ archiveExpiresAt: iso(now - 40 * dayMs), mediaUrl }, { receiptImage: cloud('unsigned.jpg') }),
+    ...eventRecords({ archiveExpiresAt: iso(now - 40 * dayMs), mediaUrl: cloud(shared + '.jpg') }),
     'events/live': { createdSource: 'admin', archiveExpiresAt: iso(now + dayMs), mediaUrl: cloud(shared + '.webp') },
   });
   let deletes = 0;
   const result = await run(db, { removeMedia: async () => { deletes++; } });
-  assert.equal(result.purged, 1);
+  assert.equal(result.failed, 1);
   assert.equal(deletes, 0);
-  assert.equal(db.records.has('events/example'), false);
+  assert.equal(db.records.has('events/example'), true);
   assert.equal(db.records.has('events/live'), true);
-  assert.deepEqual(new Set(result.details[0].skipped.map(file => file.reason)), new Set(['AD_ASSET_SHARED', 'AD_ASSET_OWNERSHIP_UNVERIFIED']));
 });
 
-test('a legacy media provider failure is reported and cannot block Firebase cleanup', async () => {
-  const file = makeOwnedPublicId('ad', 'owner', config.secret);
+test('a managed media provider failure preserves the records for retry', async () => {
+  const file = makeAdMediaPublicId('ad', 'request', config.ownershipSecret);
   const db = store(eventRecords({ archiveExpiresAt: iso(now - 40 * dayMs), mediaUrl: cloud(file + '.jpg') }));
   const result = await run(db, { removeMedia: async () => { throw new Error('PROVIDER_FAILURE'); } });
-  assert.equal(result.purged, 1);
-  assert.equal(result.details[0].skipped[0].reason, 'AD_ASSET_PROVIDER_UNAVAILABLE');
-  assert.equal(db.records.has('events/example'), false);
+  assert.equal(result.failed, 1);
+  assert.equal(db.records.has('events/example'), true);
 });
 
 test('the same account cannot reuse the bound asset in a different ad', async () => {
-  const file = makeAdMediaPublicId('ad', 'ad-one', config.secret);
+  const file = makeAdMediaPublicId('ad', 'ad-one', config.ownershipSecret);
   const url = cloud(file + '.jpg');
   const asset = parseCloudinaryAsset(url, cloudName);
-  assert.equal(isOwnedAdMedia(asset, 'ad', 'ad-one', config.secret), true);
-  assert.equal(isOwnedAdMedia(asset, 'ad', 'ad-two', config.secret), false);
-  assert.equal(isOwnedAdMedia(asset, 'ad-receipt', 'ad-one', config.secret), false);
+  assert.equal(isOwnedAdMedia(asset, 'ad', 'ad-one', config), true);
+  assert.equal(isOwnedAdMedia(asset, 'ad', 'ad-two', config), false);
+  assert.equal(isOwnedAdMedia(asset, 'ad-receipt', 'ad-one', config), false);
   await assert.rejects(resolvePurgeMedia([{ url, scope: 'ad', adId: 'ad-two' }],
     new Set(), async () => new Map(), config), /OWNERSHIP_UNVERIFIED/);
   await assert.rejects(resolvePurgeMedia([{ url, scope: 'ad', adId: 'ad-one' }],
@@ -257,9 +254,9 @@ test('the same account cannot reuse the bound asset in a different ad', async ()
 });
 
 test('purge preserves roots on partial media failure, retries idempotently, and removes only scoped records', async () => {
-  const mediaUrl = cloud(makeAdMediaPublicId('ad', 'request', config.secret) + '.mp4', 'video');
-  const receipt = cloud(makeOwnedPublicId('booking-receipt', 'buyer', config.secret) + '.jpg');
-  const adReceipt = cloud(makeAdMediaPublicId('ad-receipt', 'request', config.secret) + '.jpg');
+  const mediaUrl = cloud(makeAdMediaPublicId('ad', 'request', config.ownershipSecret, undefined, 'video') + '.mp4', 'video');
+  const receipt = cloud(makeOwnedPublicId('booking-receipt', 'buyer', config.ownershipSecret) + '.jpg');
+  const adReceipt = cloud(makeAdMediaPublicId('ad-receipt', 'request', config.ownershipSecret) + '.jpg');
   const db = store({
     ...eventRecords({ archiveExpiresAt: iso(now - 45 * dayMs), archivedAt: iso(now - 31 * dayMs), isArchived: true, mediaUrl },
       { status: 'archived', receiptImage: adReceipt }),
@@ -298,8 +295,8 @@ test('purge preserves roots on partial media failure, retries idempotently, and 
 });
 
 test('booking receipts wait exactly 24h; both receipt aliases are removed together without changing the booking', async () => {
-  const url = cloud('receipt.jpg');
-  const db = store({ 'bookings/test': { eventDate: iso(now - dayMs), receiptImage: url, receiptUrl: url, status: 'approved' } });
+  const url = cloud(makeOwnedPublicId('booking-receipt', 'buyer', config.ownershipSecret) + '.jpg');
+  const db = store({ 'bookings/test': { userId: 'buyer', eventDate: iso(now - dayMs), receiptImage: url, receiptUrl: url, status: 'approved' } });
   const snapshot = await db.collection('bookings').doc('test').get();
   const getReferences = () => loadAssetReferences(db, cloudName);
   let calls = 0;
@@ -556,13 +553,13 @@ test('unique reference allocation is idempotent, seeds numeric strings, and neve
 test('checkout proposal enforces price and receipt, applies plan, saves only specified languages and guards exclusive ads', async () => {
   const db = store({
     'app_config/pricing': { standard: { basePrice: 500, extraDayPrice: 20, videoSurchargePercentage: 10 } },
-    ...eventRecords({ adExpiresAt: iso(now), adType: 'free' }, { receiptImage: cloud(makeOwnedPublicId('ad-receipt', 'owner', config.secret) + '.jpg') }),
+    ...eventRecords({ adExpiresAt: iso(now), adType: 'free' }, { receiptImage: cloud(makeOwnedPublicId('ad-receipt', 'owner', config.ownershipSecret) + '.jpg') }),
     'users/admin': { isAdmin: true },
   });
   const api = renewalApi(db, () => now);
   const event = db.records.get('events/example');
-  const video = cloud(makeAdMediaPublicId('ad', 'request', config.secret) + '.mp4', 'video');
-  const receipt = cloud(makeAdMediaPublicId('ad-receipt', 'request', config.secret) + '.jpg');
+  const video = cloud(makeAdMediaPublicId('ad', 'request', config.ownershipSecret, undefined, 'video') + '.mp4', 'video');
+  const receipt = cloud(makeAdMediaPublicId('ad-receipt', 'request', config.ownershipSecret) + '.jpg');
   const options = { adType: 'standard', mode: 'ar', days: 9, receiptImage: receipt,
     eventData: { mediaUrl: video, mediaType: 'video', priceAr: '200', priceEn: '200' } };
   assert.equal((await api.request('owner', renewalInput(event, { ...options, total: 590 }))).result.error, 'RENEWAL_PRICE_CHANGED');
@@ -638,7 +635,7 @@ test('orphan cleanup removes only old verified detached records and preserves ea
   assert.deepEqual(second.orphans.removed.map(item => item.id), ['standalone']);
 });
 
-test('an advertiser can discard only their detached rejected submission with an assigned reference', async () => {
+test('unverified legacy media blocks rejected-request deletion and preserves its evidence', async () => {
   const rejected = {
     status: 'rejected', advertiserId: 'owner', eventRef: 3871, invoiceNumber: 'DWM-INV-483200',
     submittedAt: iso(now), mediaUrl: cloud('unverified-legacy.jpg'),
@@ -660,8 +657,8 @@ test('an advertiser can discard only their detached rejected submission with an 
   assert.equal((await discard('other', 'rejected')).code, 409);
   assert.equal((await discard('owner', 'linked')).code, 409);
   assert.deepEqual(db.effects, []);
-  assert.deepEqual(await discard('owner', 'rejected'), { code: 200, result: { success: true, skipped: 1 } });
-  assert.equal(db.records.has('ad_submissions/rejected'), false);
+  assert.equal((await discard('owner', 'rejected')).code, 503);
+  assert.equal(db.records.has('ad_submissions/rejected'), true);
   assert.equal(db.records.has('ad_submissions/unrelated'), true);
   assert.equal(db.records.has('ad_submissions/linked'), true);
   assert.equal(db.records.has('events/active'), true);

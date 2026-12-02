@@ -22,7 +22,7 @@ export async function deleteBookingReceipt(db, snapshot, now, getReferences, con
     const asset = parseCloudinaryAsset(url, config.cloudName);
     if (asset.kind === 'inline') continue;
     if (asset.kind !== 'cloudinary') throw new Error('BOOKING_RECEIPT_OWNERSHIP_UNVERIFIED');
-    if (asset.publicId.startsWith('cityeve-managed/') && !isOwnedAsset(asset, 'booking-receipt', booking.userId, config.secret)) {
+    if (!isOwnedAsset(asset, 'booking-receipt', booking.userId, config)) {
       throw new Error('BOOKING_RECEIPT_OWNERSHIP_UNVERIFIED');
     }
     assets.set(asset.key, asset);

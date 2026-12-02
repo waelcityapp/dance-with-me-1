@@ -63,7 +63,7 @@ export function validateRenewalProposal(input, event, adId, config, mediaConfig,
   const asset = parseCloudinaryAsset(mediaUrl, mediaConfig.cloudName);
   const reused = mediaUrl && mediaUrl === event.mediaUrl && event.mediaType === mediaType;
   if ((!reused || event.adMediaPolicyVersion === 2)
-    && (asset.type !== mediaType || !isOwnedAdMedia(asset, 'ad', adId, mediaConfig.secret))) throw new Error('INVALID_RENEWAL_MEDIA');
+    && (asset.type !== mediaType || !isOwnedAdMedia(asset, 'ad', adId, mediaConfig))) throw new Error('INVALID_RENEWAL_MEDIA');
   const thumbnailUrl = mediaType === 'image' ? mediaUrl : reused ? event.thumbnailUrl || ''
     : mediaUrl.replace(/\.[^./?#]+(?=[?#]|$)/, '.jpg');
 
@@ -73,7 +73,7 @@ export function validateRenewalProposal(input, event, adId, config, mediaConfig,
   const receiptImage = pricing.total > 0 ? text(input.receiptImage, 1500) : '';
   if (pricing.total > 0) {
     const receipt = parseCloudinaryAsset(receiptImage, mediaConfig.cloudName);
-    if (receipt.type !== 'image' || !isOwnedAdMedia(receipt, 'ad-receipt', adId, mediaConfig.secret)) throw new Error('INVALID_RENEWAL_RECEIPT');
+    if (receipt.type !== 'image' || !isOwnedAdMedia(receipt, 'ad-receipt', adId, mediaConfig)) throw new Error('INVALID_RENEWAL_RECEIPT');
   }
   const phone = text(input.phone, 30).replace(/[\s\-()]/g, '');
   if (!/^\+?\d{10,20}$/.test(phone)) throw new Error('INVALID_RENEWAL_PHONE');

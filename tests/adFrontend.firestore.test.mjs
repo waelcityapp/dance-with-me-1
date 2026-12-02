@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import test, { before, after } from 'node:test';
 import express from 'express';
+import { generateKeyPairSync, sign, createHmac, createHash } from 'node:crypto';
+import { v2 as cloudinary } from 'cloudinary';
 import { createServer } from 'vite';
 import { admin } from '../api/_lib/firebaseAdmin.js';
 import { createAdChangeRequestsHandler } from '../api/_lib/handlers/ad-change-requests.js';
@@ -14,7 +16,7 @@ if (process.env.FIRESTORE_EMULATOR_HOST !== '127.0.0.1:8185' || process.env.FIRE
   throw new Error('Run npm run qa:ads with the local demo emulators');
 }
 const projectId = 'demo-cityeve-ad-reports';
-const mediaConfig = { cloudName: 'isolated-cloud', secret: 'local-qa-only' };
+const mediaConfig = { cloudName: 'isolated-cloud', secret: 'local-qa-provider', ownershipSecret: 'local-qa-independent-ownership-0123456789' };
 const password = 'Isolated-QA-2026';
 const nativeFetch = globalThis.fetch;
 let sdk, review, changes, vite, server, database, adminApp;
@@ -23,13 +25,24 @@ const removedAssets = [];
 let clock = Date.now();
 let validationRequests = 0;
 const publications = new Map();
+const certificateKeys = generateKeyPairSync('rsa', { modulusLength: 2048 });
+function signedUploadToken(role = 'owner') {
+  const header = Buffer.from(JSON.stringify({ alg: 'RS256', kid: 'qa-local-rsa' })).toString('base64url');
+  const payload = Buffer.from(JSON.stringify({ sub: accounts[role].uid, email: accounts[role].email, email_verified: true,
+    aud: projectId, iss: `https://securetoken.google.com/${projectId}`, exp: Math.floor(Date.now() / 1000) + 3600 })).toString('base64url');
+  return `${header}.${payload}.${sign('RSA-SHA256', Buffer.from(`${header}.${payload}`), certificateKeys.privateKey).toString('base64url')}`;
+}
+async function realMedia(body, role = 'owner') {
+  return fetch('/api/real-delete-media', { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${signedUploadToken(role)}` }, body: JSON.stringify(body) });
+}
+
 
 async function login(role) {
   await signOut(sdk.auth);
   await signInWithEmailAndPassword(sdk.auth, accounts[role].email, password);
 }
 function mediaFor(id, type = 'image') {
-  return `https://res.cloudinary.com/${mediaConfig.cloudName}/${type}/upload/v1/${makeAdMediaPublicId('ad', id, mediaConfig.secret)}.${type === 'video' ? 'mp4' : 'jpg'}`;
+  return `https://res.cloudinary.com/${mediaConfig.cloudName}/${type}/upload/v1/${makeAdMediaPublicId('ad', id, mediaConfig.ownershipSecret, undefined, type)}.${type === 'video' ? 'mp4' : 'jpg'}`;
 }
 function submission(id, type, mediaType = 'image') {
   const mediaUrl = mediaFor(id, mediaType);
@@ -52,6 +65,12 @@ before(async () => {
   delete process.env.VERCEL_ENV;
   process.env.VITE_CITYEVE_LOCAL_QA = 'true';
   process.env.ADMIN_EMAIL = 'qa-admin@example.test';
+  process.env.FIREBASE_PROJECT_ID = projectId;
+  process.env.CLOUDINARY_CLOUD_NAME = mediaConfig.cloudName;
+  process.env.CLOUDINARY_API_KEY = 'qa-provider-key';
+  process.env.CLOUDINARY_API_SECRET = mediaConfig.secret;
+  process.env.MEDIA_OWNERSHIP_SECRET = mediaConfig.ownershipSecret;
+  process.env.MEDIA_OWNERSHIP_LEGACY_BINDINGS = '[]';
   adminApp = admin.initializeApp({ projectId });
   database = admin.firestore(adminApp);
   for (const role of ['admin', 'owner', 'other']) {
@@ -60,6 +79,8 @@ before(async () => {
   }
   const app = express();
   app.use(express.json());
+  const { default: realMediaHandler } = await import('../api/_lib/handlers/delete-media.js');
+  app.post('/api/real-delete-media', realMediaHandler);
   app.post('/api/ad-change-requests', createAdChangeRequestsHandler({ clock: () => clock, getMediaConfig: () => mediaConfig }));
   app.post('/api/cleanup-archived-ads', createAdCleanupHandler({ canWrite: () => true, clock: () => clock,
     getMediaConfig: () => mediaConfig, removeMedia: async asset => removedAssets.push(asset.key) }));
@@ -69,7 +90,7 @@ before(async () => {
       await admin.auth(adminApp).verifyIdToken(String(req.headers.authorization || '').slice(7));
       if (req.body.action !== 'validate-ad-media') return res.status(503).json({ error: 'EXTERNAL_UPLOAD_DISABLED' });
       validationRequests++;
-      const valid = req.body.assets.every(asset => isOwnedAdMedia(parseCloudinaryAsset(asset.url, mediaConfig.cloudName), asset.scope, req.body.adId, mediaConfig.secret));
+      const valid = req.body.assets.every(asset => isOwnedAdMedia(parseCloudinaryAsset(asset.url, mediaConfig.cloudName), asset.scope, req.body.adId, mediaConfig));
       return res.status(valid ? 200 : 422).json({ success: valid });
     } catch { return res.status(401).json({ error: 'UNAUTHENTICATED' }); }
   });
@@ -77,6 +98,9 @@ before(async () => {
   await new Promise(resolve => server.once('listening', resolve));
   globalThis.fetch = (input, options) => {
     const url = new URL(String(input), `http://127.0.0.1:${server.address().port}`);
+    if (url.href === 'https://www.googleapis.com/robot/v1/metadata/x509/securetoken@system.gserviceaccount.com') {
+      return Promise.resolve(Response.json({ 'qa-local-rsa': certificateKeys.publicKey.export({ type: 'spki', format: 'pem' }) }));
+    }
     if (!['127.0.0.1', 'localhost'].includes(url.hostname)) throw new Error(`QA_EXTERNAL_NETWORK_BLOCKED ${url.hostname}`);
     return nativeFetch(url, options);
   };
@@ -274,4 +298,75 @@ test('verified expired owner deletion removes test records and retains unrelated
   assert.deepEqual((await database.doc(`events/${publications.get('standard').id}`).get()).data(), before);
   assert.equal((await database.collection('events').get()).size, 3);
   assert.ok(removedAssets.length > 0);
+});
+
+test('the actual upload endpoint signs with separate keys and verifies video ownership after provider rotation', async () => {
+  const adId = 'qa-separate-keys-upload';
+  const response = await realMedia({ action: 'sign-lifecycle-upload', scope: 'ad', adId, resourceType: 'video' });
+  assert.equal(response.status, 200, await response.clone().text());
+  const result = await response.json();
+  const fields = result.fields;
+  const assetUrl = `https://res.cloudinary.com/${mediaConfig.cloudName}/video/upload/v123/${fields.public_id}.mp4`;
+  assert.equal(isOwnedAdMedia(parseCloudinaryAsset(assetUrl, mediaConfig.cloudName), 'ad', adId, mediaConfig), true);
+  assert.equal(fields.signature, cloudinary.utils.api_sign_request({ public_id: fields.public_id, timestamp: fields.timestamp, overwrite: false }, mediaConfig.secret));
+  assert.ok(!JSON.stringify(result).includes(mediaConfig.ownershipSecret));
+  assert.ok(!JSON.stringify(result).includes(mediaConfig.secret));
+  process.env.CLOUDINARY_API_SECRET = 'qa-rotated-provider-secret';
+  try {
+    assert.equal((await realMedia({ action: 'validate-ad-media', adId, assets: [{ url: assetUrl, scope: 'ad' }] })).status, 200);
+    assert.equal((await realMedia({ action: 'validate-ad-media', adId: 'another-ad', assets: [{ url: assetUrl, scope: 'ad' }] })).status, 422);
+  } finally { process.env.CLOUDINARY_API_SECRET = mediaConfig.secret; }
+});
+
+test('the actual legacy validator accepts only the approved exact historical binding', async () => {
+  const adId = 'qa-historical-ad';
+  const nonce = '12bd795f-df77-48fe-b11b-001122334455';
+  const hash = createHash('sha256').update(adId).digest('hex').slice(0, 24);
+  const mac = createHmac('sha256', mediaConfig.secret).update(JSON.stringify(['ad', adId, nonce])).digest('hex').slice(0, 32);
+  const publicId = `cityeve-managed/v2/ad/${hash}/${nonce}-${mac}`;
+  const url = `https://res.cloudinary.com/${mediaConfig.cloudName}/image/upload/v123/${publicId}.jpg`;
+  const body = { action: 'validate-ad-media', adId, assets: [{ url, scope: 'ad' }] };
+  assert.equal((await realMedia(body)).status, 422);
+  process.env.MEDIA_OWNERSHIP_LEGACY_BINDINGS = JSON.stringify([{ cloudName: mediaConfig.cloudName, type: 'image', publicId, scope: 'ad', ownerId: adId }]);
+  try {
+    assert.equal((await realMedia(body)).status, 200);
+    assert.equal((await realMedia({ ...body, adId: 'forged-owner' })).status, 422);
+  } finally { process.env.MEDIA_OWNERSHIP_LEGACY_BINDINGS = '[]'; }
+});
+
+test('the actual media endpoint rejects uploads without an ownership key and unverified administrator deletion', async () => {
+  delete process.env.MEDIA_OWNERSHIP_SECRET;
+  try {
+    const response = await realMedia({ action: 'sign-lifecycle-upload', scope: 'ad', adId: 'qa-missing-key', resourceType: 'image' });
+    assert.equal(response.status, 503);
+    assert.equal((await response.json()).error, 'MEDIA_OWNERSHIP_KEY_MISSING');
+  } finally { process.env.MEDIA_OWNERSHIP_SECRET = mediaConfig.ownershipSecret; }
+  const forgedUrl = `https://res.cloudinary.com/${mediaConfig.cloudName}/image/upload/v123/unverified-file.jpg`;
+  assert.equal((await realMedia({ url: forgedUrl }, 'admin')).status, 403);
+});
+
+test('verified legacy deletion uses rotated Cloudinary credentials through the shared provider adapter', async () => {
+  const adId = 'qa-approved-historical-delete';
+  const publicId = 'cityeve-managed/ad/12bd795f-df77-48fe-b11b-001122334455-00112233445566778899aabbccddeeff';
+  const url = `https://res.cloudinary.com/${mediaConfig.cloudName}/image/upload/v123/${publicId}.jpg`;
+  process.env.MEDIA_OWNERSHIP_LEGACY_BINDINGS = JSON.stringify([{ cloudName: mediaConfig.cloudName, type: 'image', publicId, scope: 'ad', ownerId: adId }]);
+  process.env.CLOUDINARY_API_SECRET = 'qa-rotated-provider-secret';
+  const originalDestroy = cloudinary.uploader.destroy;
+  let calls = 0;
+  cloudinary.uploader.destroy = async (id, options) => {
+    calls++;
+    assert.equal(id, publicId);
+    assert.equal(options.resource_type, 'image');
+    assert.equal(cloudinary.config().api_secret, 'qa-rotated-provider-secret');
+    return { result: 'ok' };
+  };
+  try {
+    const result = await realMedia({ url, submissionId: adId }, 'admin');
+    assert.equal(result.status, 200, await result.clone().text());
+    assert.equal(calls, 1);
+  } finally {
+    cloudinary.uploader.destroy = originalDestroy;
+    process.env.CLOUDINARY_API_SECRET = mediaConfig.secret;
+    process.env.MEDIA_OWNERSHIP_LEGACY_BINDINGS = '[]';
+  }
 });

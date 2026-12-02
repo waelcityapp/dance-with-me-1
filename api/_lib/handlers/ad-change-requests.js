@@ -300,7 +300,7 @@ async function resubmitRejected(db, targetId, input, actor, clock, getMediaConfi
     if (mediaUrl !== ad.mediaUrl || mediaType !== ad.mediaType) {
       const config = getMediaConfig();
       const asset = parseCloudinaryAsset(mediaUrl, config.cloudName);
-      if (asset.type !== mediaType || !isOwnedAdMedia(asset, 'ad', targetId, config.secret)) throw new Error('INVALID_AD_MEDIA');
+      if (asset.type !== mediaType || !isOwnedAdMedia(asset, 'ad', targetId, config)) throw new Error('INVALID_AD_MEDIA');
     }
     const oldMedia = [ad.mediaUrl, ad.thumbnailUrl, ad.eventData?.mediaUrl, ad.eventData?.thumbnailUrl];
     const thumbnailUrl = mediaType === 'image' ? mediaUrl : mediaUrl === ad.mediaUrl ? ad.thumbnailUrl || '' : mediaUrl.replace(/\\.[^./?#]+(?=[?#]|$)/, '.jpg');

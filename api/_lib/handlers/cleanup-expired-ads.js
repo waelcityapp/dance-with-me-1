@@ -7,7 +7,7 @@ import {
 } from '../../../shared/eventExpiry.js';
 import { eventForAdSubmission, pendingAdRenewal } from '../adRenewal.js';
 import { isExclusiveAd } from '../renewalProposal.js';
-import { assetReferencePaths, cloudinarySettings, destroyLifecycleAsset, isAdBoundMedia, isOwnedAdMedia, isOwnedAsset, loadAssetReferences, parseCloudinaryAsset } from '../lifecycleMedia.js';
+import { assetReferencePaths, cloudinarySettings, destroyLifecycleAsset, isOwnedAdMedia, isOwnedAsset, loadAssetReferences, parseCloudinaryAsset } from '../lifecycleMedia.js';
 
 const batchLimit = 20;
 const legacyPageSize = 40;
@@ -134,7 +134,7 @@ export async function resolvePurgeMedia(files, allowedPaths, getReferences, conf
   };
   for (const file of files) {
     const asset = parseCloudinaryAsset(file.url, config.cloudName);
-    const strict = file.strict === true || isAdBoundMedia(asset) || String(file.url).includes('/cityeve-managed/v2/');
+    const strict = file.strict === true || asset.kind === 'cloudinary' || /\/cityeve-managed\/v[23]\//.test(String(file.url));
     if (asset.kind === 'none' || (asset.kind === 'inline' && !strict)) continue;
     if (asset.kind !== 'cloudinary') {
       const reason = asset.kind === 'protected' ? 'AD_ASSET_PROTECTED'
@@ -142,9 +142,9 @@ export async function resolvePurgeMedia(files, allowedPaths, getReferences, conf
       skip(asset, reason, strict, file.scope);
       continue;
     }
-    const owned = isAdBoundMedia(asset)
-      ? isOwnedAdMedia(asset, file.scope, file.adId, config.secret)
-      : (!strict || file.scope === 'booking-receipt') && isOwnedAsset(asset, file.scope, file.owner, config.secret);
+    const owned = file.scope === 'booking-receipt'
+      ? isOwnedAsset(asset, file.scope, file.owner, config)
+      : isOwnedAdMedia(asset, file.scope, file.adId, config);
     const previous = known.get(asset.key);
     known.set(asset.key, { asset, strict: strict || previous?.strict === true, owned: owned || previous?.owned === true });
   }

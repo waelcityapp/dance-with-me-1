@@ -1,7 +1,7 @@
 import { canResubmitRejectedAd } from '../../../shared/adRejection.js';
 import { createVerify } from 'crypto';
 import { v2 as cloudinary } from 'cloudinary';
-import { assetReferencePaths, cloudinarySettings, isAdBoundMedia, isOwnedAdMedia, isOwnedAsset, loadAssetReferences, makeAdMediaPublicId, makeOwnedPublicId, parseCloudinaryAsset } from '../lifecycleMedia.js';
+import { assetReferencePaths, cloudinarySettings, destroyLifecycleAsset, isOwnedAdMedia, loadAssetReferences, makeAdMediaPublicId, makeOwnedPublicId, parseCloudinaryAsset } from '../lifecycleMedia.js';
 import { validEventId } from '../adTrackingLinks.js';
 
 import { getAdminDb } from '../firebaseAdmin.js';
@@ -169,25 +169,30 @@ export default async function handler(req, res) {
         return res.status(400).json({ error: 'INVALID_AD_MEDIA' });
       }
       const config = cloudinarySettings();
-      if (!config.cloudName || !config.secret) return res.status(503).json({ error: 'CLOUDINARY_CONFIG_MISSING' });
+      if (!config.cloudName) return res.status(503).json({ error: 'CLOUDINARY_CONFIG_MISSING' });
       const valid = body.assets.every(file => ['ad', 'ad-receipt'].includes(file?.scope)
-        && isOwnedAdMedia(parseCloudinaryAsset(file.url, config.cloudName), file.scope, body.adId, config.secret));
+        && isOwnedAdMedia(parseCloudinaryAsset(file.url, config.cloudName), file.scope, body.adId, config));
       return valid ? res.status(200).json({ success: true }) : res.status(422).json({ error: 'AD_MEDIA_NOT_BOUND' });
     }
     if (body.action === 'sign-lifecycle-upload') {
       if (!['ad', 'ad-receipt', 'booking-receipt'].includes(body.scope)) {
         return res.status(400).json({ success: false, error: 'INVALID_UPLOAD_SCOPE' });
       }
+      const resourceType = body.resourceType || 'image';
+      if (!['image', 'video'].includes(resourceType) || (body.scope !== 'ad' && resourceType !== 'image')) {
+        return res.status(400).json({ success: false, error: 'INVALID_UPLOAD_RESOURCE_TYPE' });
+      }
       const config = cloudinarySettings();
       if (!config.cloudName || !config.apiKey || !config.secret) {
         return res.status(503).json({ success: false, error: 'CLOUDINARY_CONFIG_MISSING' });
       }
+      if (!config.ownershipSecret) return res.status(503).json({ success: false, error: 'MEDIA_OWNERSHIP_KEY_MISSING' });
       const advertisement = body.scope !== 'booking-receipt';
       if (advertisement && (!validEventId(body.adId) || !await canSignAdUpload(getAdminDb(), body.adId, claims))) {
         return res.status(403).json({ success: false, error: 'AD_UPLOAD_NOT_AUTHORIZED' });
       }
       const params = {
-        public_id: advertisement ? makeAdMediaPublicId(body.scope, body.adId, config.secret) : makeOwnedPublicId(body.scope, claims.sub, config.secret),
+        public_id: advertisement ? makeAdMediaPublicId(body.scope, body.adId, config.ownershipSecret, undefined, resourceType) : makeOwnedPublicId(body.scope, claims.sub, config.ownershipSecret, undefined, resourceType),
         timestamp: Math.floor(Date.now() / 1000),
         overwrite: false,
       };
@@ -230,8 +235,7 @@ export default async function handler(req, res) {
     if (asset.kind !== 'cloudinary' || !config.apiKey || !config.secret) {
       return res.status(422).json({ success: false, error: 'تعذر التحقق من معرّف الوسيط' });
     }
-    if (!isAdmin && !['ad', 'ad-receipt'].some(scope => isAdBoundMedia(asset)
-      ? isOwnedAdMedia(asset, scope, submissionId, config.secret) : isOwnedAsset(asset, scope, claims.sub, config.secret))) {
+    if (!['ad', 'ad-receipt'].some(scope => isOwnedAdMedia(asset, scope, submissionId, config))) {
       return res.status(403).json({ success: false, error: 'تعذر التحقق من ملكية الوسيط' });
     }
     const paths = assetReferencePaths(await loadAssetReferences(getAdminDb(), config.cloudName), asset);
@@ -239,19 +243,11 @@ export default async function handler(req, res) {
     if ([...paths].some(path => path !== ownPath)) {
       return res.status(409).json({ success: false, error: 'يُستخدم هذا الوسيط في سجل آخر أو إعلان منشور' });
     }
-    cloudinary.config({ cloud_name: config.cloudName, api_key: config.apiKey, api_secret: config.secret, secure: true });
-    const result = await cloudinary.uploader.destroy(asset.publicId, { resource_type: asset.type, invalidate: true });
-
-    const confirmed = result?.result === 'ok' || result?.result === 'not found';
-
-    return res.status(confirmed ? 200 : 502).json({
-      success: confirmed,
-      result,
-      error: confirmed ? undefined : 'Cloudinary لم يؤكد الحذف'
-    });
+    const result = await destroyLifecycleAsset(asset, config);
+    return res.status(200).json({ success: true, result });
   } catch (error) {
     console.error('delete-media error:', error);
-    return res.status(500).json({
+    return res.status(error?.message === 'MEDIA_DELETE_UNCONFIRMED' ? 502 : 500).json({
       success: false,
       error: error instanceof Error ? error.message : 'حدث خطأ غير معروف أثناء الحذف'
     });
