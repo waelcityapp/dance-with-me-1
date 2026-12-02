@@ -1,3 +1,4 @@
+import { rejectionDeadline, adResubmissionCount, maxAdResubmissions } from '../../../shared/adRejection.js';
 import { findLinkedPublishedAd, getAdSubmissionState } from '../../../shared/eventExpiry.js';
 import { adStateLabel } from '../../utils/adStateLabel';
 import { useMemo, useState, type ReactNode } from 'react';
@@ -172,6 +173,8 @@ function RequestCard({ item, props }: { item: ReviewItem; props: Props }) {
   const day = new Date(itemDate(item) || '');
   const title = localizedTitle(selected, lang) || localizedTitle(submission, lang) || labels.untitled;
   const canApprove = Boolean(submission && (!isRenewal || change?.renewalDetails));
+  const rejectedNew = isSubmission && submissionKind === 'new' && status === 'rejected' && Boolean(submission);
+  const rejectedDeadline = rejectedNew ? rejectionDeadline(submission) : NaN;
   const decide = (decision: Decision) => {
     if (change) onReviewChange(change, decision);
     else if (submission) onReviewSubmission(submission, decision, decision === 'reject' && submissionKind === 'new' ? { reason: rejectFinal ? '' : rejectReason.trim(), final: rejectFinal } : undefined);
@@ -193,7 +196,7 @@ function RequestCard({ item, props }: { item: ReviewItem; props: Props }) {
             </span>
           )}
           <span className={`rounded-full px-2.5 py-1 text-xs font-semibold ${statusClasses[status]}`}>{labels[status]}</span>
-          {submission && <span className="rounded-full bg-slate-100 px-2.5 py-1 text-xs dark:bg-neutral-800">
+          {submission && (change || status === 'approved') && <span className="rounded-full bg-slate-100 px-2.5 py-1 text-xs dark:bg-neutral-800">
             {adStateLabel(getAdSubmissionState(submission, findLinkedPublishedAd(props.events, submission, props.submissions), props.now), lang)}
           </span>}
         </div>
@@ -207,6 +210,16 @@ function RequestCard({ item, props }: { item: ReviewItem; props: Props }) {
           {[proposed?.eventData?.eventDate?.slice(0, 10), proposed?.eventData?.eventStartTime, proposed?.eventData?.eventEndDate, proposed?.eventData?.eventEndTime].filter(Boolean).join(' · ')}
         </Field>}
       </dl>
+      {rejectedNew && submission && <section className="space-y-2 rounded-xl border border-rose-200 bg-rose-50 p-3 text-sm text-rose-950 dark:border-rose-800 dark:bg-rose-950/20 dark:text-rose-100">
+        {submission.rejectionPolicyVersion === 1 ? <>
+          <p className="font-semibold">{submission.rejectionFinal ? (lang === 'ar' ? 'رفض نهائي بدون إبداء أسباب' : 'Final rejection without a stated reason') : (lang === 'ar' ? 'رفض مع إتاحة التصحيح' : 'Rejected with corrections allowed')}</p>
+          {!submission.rejectionFinal && <><p><strong>{lang === 'ar' ? 'سبب الرفض: ' : 'Reason: '}</strong><span className="break-words" dir="auto">{submission.rejectionReason}</span></p>
+            <p>{lang === 'ar' ? 'المحاولات المتبقية: ' : 'Remaining resubmissions: '}{Math.max(0, maxAdResubmissions - adResubmissionCount(submission))} / {maxAdResubmissions}</p></>}
+        </> : <p>{lang === 'ar' ? 'رفض سابق — لم يُسجل سبب الرفض في النظام القديم.' : 'Legacy rejection — the previous system did not record a reason.'}</p>}
+        {Number.isFinite(rejectedDeadline) ? <p>{lang === 'ar' ? 'موعد استحقاق الحذف النهائي: ' : 'Permanent deletion due: '}<bdi>{new Date(rejectedDeadline).toLocaleString(lang === 'ar' ? 'ar-EG' : 'en-GB', { timeZone: 'Africa/Cairo' })}</bdi>
+          {rejectedDeadline <= props.now && <span className="ms-2 font-semibold">{lang === 'ar' ? 'مستحق للحذف' : 'Due for deletion'}</span>}</p>
+          : <p>{lang === 'ar' ? 'تاريخ قرار الرفض غير مسجل؛ لا يمكن تحديد موعد الحذف بدقة.' : 'The rejection date is missing; the deletion deadline cannot be determined reliably.'}</p>}
+      </section>}
       <details onToggle={e => setOpen(e.currentTarget.open)} className="group rounded-xl bg-slate-50 dark:bg-neutral-950">
         <summary className="flex min-h-10 cursor-pointer list-none items-center justify-between gap-2 rounded-xl px-3 py-2 text-sm font-semibold text-slate-700 focus-visible:outline-2 focus-visible:outline-amber-600 dark:text-neutral-200 [&::-webkit-details-marker]:hidden">
           {labels.preview}<ChevronDown className="size-4 shrink-0 transition-transform group-open:rotate-180" aria-hidden="true" />
@@ -242,18 +255,22 @@ function RequestCard({ item, props }: { item: ReviewItem; props: Props }) {
               className="mt-1 block h-10 w-24 rounded-lg border border-slate-300 bg-white px-2 text-sm text-slate-900 dark:border-neutral-700 dark:bg-neutral-900 dark:text-white" />
           </label>}
           <div className="ms-auto flex flex-wrap gap-2">
-            <button type="button" className={`${outlineStyle} text-rose-700 dark:text-rose-300`} disabled={Boolean(activeDecision)} onClick={() => !change && submissionKind === 'new' ? setRejectOpen(true) : decide('reject')}>
+            {!change && submissionKind === 'new' ? <>
+              <button type="button" className={`${outlineStyle} text-rose-700 dark:text-rose-300`} disabled={Boolean(activeDecision)} onClick={() => { setRejectFinal(false); setRejectOpen(true); }}>
+                <X className="size-4" aria-hidden="true" />{lang === 'ar' ? 'رفض مع ذكر السبب' : 'Reject with reason'}
+              </button>
+              <button type="button" className={`${outlineStyle} text-rose-700 dark:text-rose-300`} disabled={Boolean(activeDecision)} onClick={() => { setRejectFinal(true); setRejectReason(''); setRejectOpen(true); }}>
+                {lang === 'ar' ? 'رفض بدون إبداء أسباب' : 'Reject without giving a reason'}
+              </button>
+            </> : <button type="button" className={`${outlineStyle} text-rose-700 dark:text-rose-300`} disabled={Boolean(activeDecision)} onClick={() => decide('reject')}>
               <X className="size-4" aria-hidden="true" />{labels.reject}
-            </button>
+            </button>}
             {canApprove && <button type="button" className={`${buttonStyle} bg-emerald-700 text-white hover:bg-emerald-800`} disabled={Boolean(activeDecision)} onClick={() => decide('approve')}>
               <Check className="size-4" aria-hidden="true" />{change || submissionKind !== 'new' ? labels.approveChange : labels.approve}
             </button>}
           </div>
           {!change && submissionKind === 'new' && rejectOpen && <section className="basis-full space-y-3 rounded-xl border border-rose-300 bg-rose-50 p-3 dark:border-rose-800 dark:bg-rose-950/20">
-            <label className="flex items-center gap-2 text-sm font-semibold">
-              <input type="checkbox" checked={rejectFinal} onChange={e => { setRejectFinal(e.currentTarget.checked); setRejectReason(''); }} />
-              {lang === 'ar' ? 'رفض بدون إبداء أسباب' : 'Reject without giving a reason'}
-            </label>
+            <h4 className="text-sm font-semibold">{rejectFinal ? (lang === 'ar' ? 'تأكيد الرفض بدون إبداء أسباب' : 'Confirm rejection without a reason') : (lang === 'ar' ? 'رفض مع ذكر السبب' : 'Reject with reason')}</h4>
             {!rejectFinal && <label className="block text-sm">
               {lang === 'ar' ? 'سبب الرفض (إلزامي)' : 'Rejection reason (required)'}
               <textarea value={rejectReason} onChange={e => setRejectReason(e.currentTarget.value)} maxLength={1000} rows={3}
