@@ -594,6 +594,115 @@ export async function runAdLifecycle(db, { now, config, removeMedia, getIndexes 
   return { checked: work.size, ...results, details, orphans, rejections, ranAt: iso(now) };
 }
 
+// Administrative diagnostic only. Every root document is scanned, including
+// active ads, unpublished ads, placeholder records and pending change requests.
+// Do not run the deletion pipeline, load media or write any lifecycle fields.
+const scanCollections = ['events', 'ad_submissions', 'ad_change_requests'];
+const scanPageSize = 10;
+
+function parseScanCursor(cursor) {
+  if (cursor == null) return { index: 0, after: '' };
+  if (typeof cursor !== 'string') throw new Error('INVALID_SCAN_CURSOR');
+  const separator = cursor.indexOf(':');
+  const index = scanCollections.indexOf(cursor.slice(0, separator));
+  const after = cursor.slice(separator + 1);
+  if (separator < 0 || index < 0 || after.length > 1500 || after === '.' || after === '..' || /[\\/\u0000-\u001f]/.test(after)) throw new Error('INVALID_SCAN_CURSOR');
+  return { index, after };
+}
+
+export async function scanAdLifecyclePage(db, cursor, now) {
+  const { index, after } = parseScanCursor(cursor);
+  const collection = scanCollections[index];
+  const page = await pageFrom(db.collection(collection), after, scanPageSize);
+  const items = [];
+  for (const doc of page.docs) {
+    const data = doc.data();
+    const issues = [];
+    const entry = { collection, id: doc.id, reference: data.eventRef ?? data.eventData?.eventRef ?? null,
+      status: data.status ?? null, title: data.titleAr || data.titleEn || data.eventData?.titleAr || data.eventData?.titleEn || null, issues };
+    try {
+      if (collection === 'events') {
+        entry.placeholder = data.isEmpty === true;
+        entry.published = isPublishedAd(data);
+        entry.claimedSubmissionId = adSubmissionId(data) ?? null;
+        if (!entry.placeholder) {
+          const details = adExpiryDetails(data);
+          entry.expiry = Number.isFinite(details.expiresAt) ? iso(details.expiresAt) : null;
+          entry.phase = entry.published ? getAdLifecycle(details.expiresAt, now).phase : 'unpublished';
+          if (!entry.expiry) issues.push(details.issue || 'UNKNOWN_AD_EXPIRY');
+          if (data.adSubmissionId && data.archiveSubmissionId && data.adSubmissionId !== data.archiveSubmissionId) issues.push('CONFLICTING_SUBMISSION_LINKS');
+          if (data.renewalRequestId) entry.pendingRenewalId = data.renewalRequestId;
+          const linked = await findSubmission(db, doc);
+          entry.verifiedSubmissionId = linked?.id ?? null;
+          if (linked && !entry.published) issues.push('LINKED_UNPUBLISHED_RECORD');
+        }
+      } else if (collection === 'ad_submissions') {
+        entry.recordedEventId = data.eventData?.id ?? null;
+        entry.reviewFlags = { renewal: Boolean(data.renewalRequest), media: Boolean(data.mediaChangeRequest) };
+        const diagnostic = {};
+        const linked = await db.runTransaction(async tx => {
+          const fresh = await tx.get(doc.ref);
+          if (!fresh.exists) throw new Error('RECORD_CHANGED_DURING_SCAN');
+          const publication = await eventForAdSubmission(tx, db, fresh);
+          if (!publication) await orphanPlan(tx, db, fresh, collection, now, true, diagnostic);
+          return publication;
+        }, { readOnly: true });
+        entry.verifiedEventId = linked?.id ?? null;
+        entry.cleanupDiagnostic = linked ? { reason: 'VERIFIED_PUBLICATION' } : diagnostic;
+        if (linked) {
+          const expiry = verifiedAdExpiry(linked.data(), linked.id, data, doc.id);
+          entry.expiry = Number.isFinite(expiry) ? iso(expiry) : null;
+          if (!entry.expiry) issues.push('UNKNOWN_AD_EXPIRY');
+          if (!isPublishedAd(linked.data())) issues.push('LINKED_UNPUBLISHED_RECORD');
+        } else {
+          if (entry.recordedEventId || entry.reference != null || ['approved', 'archived'].includes(data.status)) issues.push('PUBLICATION_NOT_VERIFIED');
+          if (diagnostic.reason) issues.push(diagnostic.reason);
+          const candidateIds = [...new Set([entry.recordedEventId, ...(diagnostic.publicationIds || [])].filter(validEventId))];
+          entry.candidates = await Promise.all(candidateIds.map(async eventId => {
+            const candidate = await db.collection('events').doc(eventId).get();
+            const event = candidate.data() || {};
+            return { eventId, exists: candidate.exists, placeholder: event.isEmpty === true,
+              published: candidate.exists && isPublishedAd(event), reference: event.eventRef ?? null,
+              linkedSubmissionId: adSubmissionId(event) ?? null,
+              ownerMatches: Boolean(data.advertiserId && event.creatorId === data.advertiserId),
+              hasOwner: Boolean(event.creatorId), recordedIdMatches: entry.recordedEventId === eventId };
+          }));
+        }
+        if (entry.reviewFlags.renewal) issues.push('RENEWAL_REVIEW_FLAG');
+        if (entry.reviewFlags.media) issues.push('MEDIA_REVIEW_FLAG');
+      } else {
+        entry.requestType = data.requestType ?? null;
+        entry.targetId = data.targetId ?? null;
+        entry.eventId = data.eventId ?? null;
+        entry.submittedAt = Number.isFinite(dateMillis(data.submittedAt)) ? iso(dateMillis(data.submittedAt)) : null;
+        entry.renewalDetails = data.renewalDetails === true;
+        const target = validEventId(data.targetId) ? await db.collection('ad_submissions').doc(data.targetId).get() : null;
+        entry.targetStatus = target?.get('status') ?? null;
+        entry.ownerMatches = Boolean(target?.exists && data.advertiserId && target.get('advertiserId') === data.advertiserId);
+        if (!target?.exists) issues.push('CHANGE_TARGET_MISSING');
+        else if (!entry.ownerMatches) issues.push('CHANGE_OWNER_UNVERIFIED');
+        if (data.eventId != null) {
+          const event = validEventId(data.eventId) ? await db.collection('events').doc(data.eventId).get() : null;
+          if (!event?.exists) issues.push('CHANGE_PUBLICATION_MISSING');
+          else if (target?.exists && !linkedAdSubmission(event.data(), event.id, target.data(), target.id)) issues.push('CHANGE_PUBLICATION_CONFLICT');
+        }
+        if (data.status === 'pending') {
+          issues.push('PENDING_CHANGE_REQUEST');
+          if (!entry.submittedAt) issues.push('CHANGE_DATE_UNKNOWN');
+          if (entry.targetStatus === 'rejected') issues.push('PENDING_CHANGE_ON_REJECTED_AD');
+        }
+      }
+    } catch (error) {
+      entry.inspectionError = String(error.code || error.message || 'SCAN_FAILED');
+      issues.push('INSPECTION_FAILED');
+    }
+    items.push(entry);
+  }
+  const nextCursor = page.size === scanPageSize ? collection + ':' + page.docs.at(-1).id
+    : scanCollections[index + 1] ? scanCollections[index + 1] + ':' : null;
+  return { readOnly: true, collection, scanned: page.size, items, nextCursor };
+}
+
 export async function inventoryAds(db, cursor, now, config = cloudinarySettings()) {
   if (cursor?.startsWith('submissions:')) {
     const start = cursor.slice('submissions:'.length);
@@ -794,6 +903,10 @@ export function createAdCleanupHandler({
       const { action, cursor, reference } = req.body || {};
       if (action === 'audit-reference' && Number.isSafeInteger(reference) && reference > 0) {
         return res.status(200).json(await auditAdReference(db, reference, clock(), getMediaConfig()));
+      }
+      if (action === 'scan-all-ads') {
+        try { parseScanCursor(cursor); } catch { return res.status(400).json({ error: 'INVALID_SCAN_CURSOR' }); }
+        return res.status(200).json(await scanAdLifecyclePage(db, cursor, clock()));
       }
       if (action !== 'inventory' || (cursor && !validEventId(cursor))) return res.status(400).json({ error: 'INVALID_ACTION' });
       return res.status(200).json(await inventoryAds(db, cursor, clock(), getMediaConfig()));
