@@ -5,7 +5,7 @@ import { auditAdReference, createAdCleanupHandler, inventoryAds, resolvePurgeMed
 import { reserveEventReference } from '../api/_lib/adReferences.js';
 import { createAdChangeRequestsHandler } from '../api/_lib/handlers/ad-change-requests.js';
 import { bookingReceiptDueAt, createBookingReceiptHandler, deleteBookingReceipt } from '../api/_lib/handlers/cleanup-booking-receipts.js';
-import { isOwnedAsset, loadAssetReferences, makeOwnedPublicId, parseCloudinaryAsset } from '../api/_lib/lifecycleMedia.js';
+import { isOwnedAdMedia, isOwnedAsset, loadAssetReferences, makeAdMediaPublicId, makeOwnedPublicId, parseCloudinaryAsset } from '../api/_lib/lifecycleMedia.js';
 
 const now = Date.parse('2026-12-01T12:00:00Z');
 const iso = n => new Date(n).toISOString();
@@ -24,7 +24,13 @@ function store(initial = {}, updateTimes = {}) {
     return {
       id, path,
       get: async () => snapshot(path),
-      update: async patch => { effects.push(['update', path]); records.set(path, { ...records.get(path), ...patch }); },
+      collection: name => query(path + '/' + name),
+      update: async patch => {
+        effects.push(['update', path]);
+        const data = { ...records.get(path), ...patch };
+        for (const [key, val] of Object.entries(patch)) if (val?.constructor?.name === 'DeleteTransform') delete data[key];
+        records.set(path, data);
+      },
       set: async (data, opts) => { effects.push(['set', path]); records.set(path, opts?.merge ? { ...records.get(path), ...data } : data); },
       delete: async () => { effects.push(['delete', path]); records.delete(path); },
     };
@@ -37,7 +43,7 @@ function store(initial = {}, updateTimes = {}) {
   function query(name, filters = [], order = null, cursor = undefined, max = Infinity) {
     const get = () => {
       const key = d => typeof order === 'string' ? d.get(order) : d.id;
-      const docs = [...records.keys()].filter(path => path.startsWith(name + '/') && path.split('/').length === 2)
+      const docs = [...records.keys()].filter(path => path.startsWith(name + '/') && path.split('/').length === name.split('/').length + 1)
         .map(snapshot)
         .filter(doc => filters.every(([field, op, expected]) =>
           op === '<=' ? doc.get(field) != null && doc.get(field) <= expected
@@ -127,7 +133,7 @@ test('the countdown uses Arabic or English independently of Firebase and switche
   assert.equal(formatRenewalCountdown(deadline, deadline, 'en'), '');
 });
 
-test('a legacy event uses its Cairo date only with a verified request and no contrary expiry', async () => {
+test('a known legacy event uses its original Cairo date without inventing a new grace period', async () => {
   const oldDate = '2026-11-26T00:00:00Z';
   const db = store({
     ...eventRecords({ eventDate: oldDate }),
@@ -135,13 +141,12 @@ test('a legacy event uses its Cairo date only with a verified request and no con
     'events/invalid-expiry': { createdSource: 'admin', adExpiresAt: 'bad' },
   });
   const result = await run(db);
-  assert.equal(result.renewal, 1);
+  assert.equal(result.renewal, 2);
   assert.equal(result.unverified, 1);
-  assert.equal(result.failed, 1);
   const event = db.records.get('events/example');
   assert.equal(event.adExpiresAt, undefined);
   assert.equal(dateMillis(event.lifecycleDueAt), adRenewalDeadline(legacyEventExpiry(oldDate)));
-  assert.equal(db.records.get('events/orphan').lifecycleIssue, 'AD_PUBLICATION_OR_LINK_UNVERIFIED');
+  assert.equal(db.records.get('events/orphan').lifecycleIssue, null);
   assert.equal(db.records.get('events/invalid-expiry').adExpiresAt, 'bad');
   assert.equal(db.effects.some(([effect]) => effect === 'delete'), false);
 });
@@ -212,25 +217,48 @@ test('canonical Cloudinary aliases share identity, video thumbnails stay with th
   assert.notEqual(makeOwnedPublicId('ad-receipt', 'owner', config.secret), signed);
 });
 
-test('shared and unverified dependent files prevent destructive cleanup', async () => {
-  const mediaUrl = cloud('poster.jpg');
+test('shared and unverified legacy files stay untouched without blocking Firebase cleanup', async () => {
+  const shared = makeOwnedPublicId('ad', 'owner', config.secret);
+  const mediaUrl = cloud(shared + '.jpg');
   const db = store({
-    ...eventRecords({ archiveExpiresAt: iso(now - 40 * dayMs), isArchived: true, archivedAt: iso(now - 31 * dayMs), mediaUrl }),
-    'events/live': { createdSource: 'admin', archiveExpiresAt: iso(now + dayMs), mediaUrl: cloud('poster.webp') },
+    ...eventRecords({ archiveExpiresAt: iso(now - 40 * dayMs), mediaUrl }, { receiptImage: cloud('unsigned.jpg') }),
+    'events/live': { createdSource: 'admin', archiveExpiresAt: iso(now + dayMs), mediaUrl: cloud(shared + '.webp') },
   });
   let deletes = 0;
-  assert.equal((await run(db, { removeMedia: async () => { deletes++; } })).failed, 1);
+  const result = await run(db, { removeMedia: async () => { deletes++; } });
+  assert.equal(result.purged, 1);
   assert.equal(deletes, 0);
-  assert.equal(db.records.get('events/example').lifecycleIssue, 'AD_ASSET_SHARED');
+  assert.equal(db.records.has('events/example'), false);
   assert.equal(db.records.has('events/live'), true);
-  await assert.rejects(resolvePurgeMedia([{ url: cloud('unsigned.jpg'), scope: 'ad-receipt', owner: 'owner' }],
-    new Set(), async () => new Map(), config), /UNVERIFIED/);
+  assert.deepEqual(new Set(result.details[0].skipped.map(file => file.reason)), new Set(['AD_ASSET_SHARED', 'AD_ASSET_OWNERSHIP_UNVERIFIED']));
+});
+
+test('a legacy media provider failure is reported and cannot block Firebase cleanup', async () => {
+  const file = makeOwnedPublicId('ad', 'owner', config.secret);
+  const db = store(eventRecords({ archiveExpiresAt: iso(now - 40 * dayMs), mediaUrl: cloud(file + '.jpg') }));
+  const result = await run(db, { removeMedia: async () => { throw new Error('PROVIDER_FAILURE'); } });
+  assert.equal(result.purged, 1);
+  assert.equal(result.details[0].skipped[0].reason, 'AD_ASSET_PROVIDER_UNAVAILABLE');
+  assert.equal(db.records.has('events/example'), false);
+});
+
+test('the same account cannot reuse the bound asset in a different ad', async () => {
+  const file = makeAdMediaPublicId('ad', 'ad-one', config.secret);
+  const url = cloud(file + '.jpg');
+  const asset = parseCloudinaryAsset(url, cloudName);
+  assert.equal(isOwnedAdMedia(asset, 'ad', 'ad-one', config.secret), true);
+  assert.equal(isOwnedAdMedia(asset, 'ad', 'ad-two', config.secret), false);
+  assert.equal(isOwnedAdMedia(asset, 'ad-receipt', 'ad-one', config.secret), false);
+  await assert.rejects(resolvePurgeMedia([{ url, scope: 'ad', adId: 'ad-two' }],
+    new Set(), async () => new Map(), config), /OWNERSHIP_UNVERIFIED/);
+  await assert.rejects(resolvePurgeMedia([{ url, scope: 'ad', adId: 'ad-one' }],
+    new Set(), async () => new Map([[asset.key, new Set(['events/other'])]]), config), /ASSET_SHARED/);
 });
 
 test('purge preserves roots on partial media failure, retries idempotently, and removes only scoped records', async () => {
-  const mediaUrl = cloud('media.mp4', 'video');
+  const mediaUrl = cloud(makeAdMediaPublicId('ad', 'request', config.secret) + '.mp4', 'video');
   const receipt = cloud(makeOwnedPublicId('booking-receipt', 'buyer', config.secret) + '.jpg');
-  const adReceipt = cloud(makeOwnedPublicId('ad-receipt', 'owner', config.secret) + '.jpg');
+  const adReceipt = cloud(makeAdMediaPublicId('ad-receipt', 'request', config.secret) + '.jpg');
   const db = store({
     ...eventRecords({ archiveExpiresAt: iso(now - 45 * dayMs), archivedAt: iso(now - 31 * dayMs), isArchived: true, mediaUrl },
       { status: 'archived', receiptImage: adReceipt }),
@@ -519,8 +547,8 @@ test('checkout proposal enforces price and receipt, applies plan, saves only spe
   });
   const api = renewalApi(db, () => now);
   const event = db.records.get('events/example');
-  const video = cloud(makeOwnedPublicId('ad', 'owner', config.secret) + '.mp4', 'video');
-  const receipt = cloud(makeOwnedPublicId('ad-receipt', 'owner', config.secret) + '.jpg');
+  const video = cloud(makeAdMediaPublicId('ad', 'request', config.secret) + '.mp4', 'video');
+  const receipt = cloud(makeAdMediaPublicId('ad-receipt', 'request', config.secret) + '.jpg');
   const options = { adType: 'standard', mode: 'ar', days: 9, receiptImage: receipt,
     eventData: { mediaUrl: video, mediaType: 'video', priceAr: '200', priceEn: '200' } };
   assert.equal((await api.request('owner', renewalInput(event, { ...options, total: 590 }))).result.error, 'RENEWAL_PRICE_CHANGED');
@@ -568,4 +596,30 @@ test('a bilingual free renewal stays free, removes paid features and cannot exce
   assert.equal(event.priceAr, '');
   db.records.set('events/example', { ...event, adExpiresAt: iso(now) });
   assert.equal((await api.request('owner', proposal)).result.error, 'FREE_RENEWAL_LIMIT');
+});
+
+test('orphan cleanup removes only old verified detached records and preserves each possible live relationship', async () => {
+  const old = iso(now - 40 * dayMs);
+  const db = store({
+    'ad_submissions/eligible': { status: 'approved', eventData: { id: 'gone' }, submittedAt: old },
+    'ad_submissions/active-link': { status: 'approved', eventRef: '3865', submittedAt: old },
+    'ad_submissions/booking-link': { status: 'archived', eventData: { id: 'booking-parent' }, submittedAt: old },
+    'ad_submissions/new-paid': { status: 'rejected', adMediaPolicyVersion: 2, submittedAt: old },
+    'ad_submissions/pending': { status: 'pending', eventData: { id: 'missing' }, submittedAt: old },
+    'ad_submissions/conflicting-change': { status: 'approved', eventData: { id: 'absent' }, submittedAt: old },
+    'ad_change_requests/associated': { targetId: 'eligible', status: 'rejected', eventId: 'gone', submittedAt: old },
+    'ad_change_requests/protected': { targetId: 'conflicting-change', status: 'pending', submittedAt: old },
+    'ad_change_requests/standalone': { targetId: 'missing-request', status: 'rejected', eventId: 'missing-event', submittedAt: old },
+    'bookings/protected': { eventId: 'booking-parent' },
+    'events/active': { eventRef: 3865, adExpiresAt: iso(now + 30 * dayMs), lifecycleVersion: adLifecycleVersion },
+  });
+  const first = await run(db);
+  assert.deepEqual(first.orphans.removed.map(item => item.id), ['eligible']);
+  assert.equal(db.records.has('ad_change_requests/associated'), false);
+  for (const id of ['active-link', 'booking-link', 'new-paid', 'pending', 'conflicting-change']) {
+    assert.equal(db.records.has('ad_submissions/' + id), true, id);
+  }
+  assert.equal(db.records.has('events/active'), true);
+  const second = await run(db);
+  assert.deepEqual(second.orphans.removed.map(item => item.id), ['standalone']);
 });

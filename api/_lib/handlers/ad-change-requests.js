@@ -1,4 +1,4 @@
-import { getAdminDb, verifyRequestUser } from '../firebaseAdmin.js';
+import { admin, getAdminDb, verifyRequestUser } from '../firebaseAdmin.js';
 
 import {
   adLifecycleVersion, adRenewalDeadline, canRequestAdRenewal, dateMillis, dayMs, isAdPurgeLocked, isPublishedAd, verifiedAdExpiry,
@@ -129,16 +129,20 @@ async function reviewRequest(db, requestId, decision, actor, reviewNote, clock) 
         price: '', ticketPrice: '', bookingSubtextAr: '', bookingSubtextEn: '',
         isFeatured: proposal.adType === 'vip', retiredMediaUrls,
         isPaused: event.isArchived ? false : Boolean(event.isPaused),
-        isArchived: false, archivedAt: null, isExpiredBy15DaysRule: false, seoIndexable: true,
+        seoIndexable: true,
       };
-      tx.update(published.ref, publishedChanges);
+      const obsolete = ['archiveSubmissionId', 'archiveExpiresAt', 'archivePurgeStarted', 'isArchived', 'archivedAt', 'isExpiredBy15DaysRule'];
+      const remove = admin.firestore.FieldValue.delete();
+      const nextEvent = { ...event, ...publishedChanges, id: published.id };
+      for (const key of obsolete) delete nextEvent[key];
+      tx.update(published.ref, { ...publishedChanges, ...Object.fromEntries(obsolete.map(key => [key, remove])) });
       const retiredReceiptUrls = [...new Set([...(ad.retiredReceiptUrls || []),
         ...[ad.receiptImage, ad.receiptUrl].filter(url => url && url !== proposal.receiptImage),
       ])];
       tx.update(submission.ref, {
-        ...proposal, eventData: { ...event, ...publishedChanges, id: published.id }, receiptUrl: '', retiredReceiptUrls,
+        ...proposal, eventData: nextEvent, receiptUrl: '', retiredReceiptUrls,
         status: 'approved', expiresAt, reviewedAt: review.reviewedAt, userRead: false,
-        renewalRequest: false, archivedAt: null, removedFromAdvertiserAt: null,
+        renewalRequest: remove, archivedAt: remove, removedFromAdvertiserAt: remove, deletionRequestedAt: remove,
         renewalCount: (Number(ad.renewalCount) || 0) + 1,
       });
     } else {
@@ -173,7 +177,7 @@ async function createRequest(db, targetId, requestType, proposedData, actor, clo
       const now = clock();
       if (!canRequestAdRenewal(expiry, now)) throw new Error('RENEWAL_WINDOW_CLOSED');
       if (existing?.data.renewalDetails === true) return { id: existing.ref.id, alreadyPending: true };
-      const proposal = validateRenewalProposal(proposedData, event, actor.uid, pricing?.data(), getMediaConfig(), now);
+      const proposal = validateRenewalProposal(proposedData, event, submission.id, pricing?.data(), getMediaConfig(), now);
       if (proposal.receiptImage && [ad.receiptImage, ad.receiptUrl, ...(ad.retiredReceiptUrls || [])].includes(proposal.receiptImage)) {
         throw new Error('INVALID_RENEWAL_RECEIPT');
       }

@@ -452,7 +452,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
       }
       
       setMediaUploadProgress(60);
-      const url = await uploadLifecycleMedia(fileToUpload, 'ad');
+      const url = await uploadLifecycleMedia(fileToUpload, 'ad', editingSubId || undefined);
       
       if (url) {
         setEditMediaUrl(url);

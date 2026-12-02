@@ -1,7 +1,7 @@
 import { adLifecycleVersion, adRenewalDeadline, verifiedAdExpiry, dayMs, isAdPurgeLocked, linkedAdSubmission } from '../../shared/eventExpiry.js';
 import { retainReplacedMedia } from '../utils/cloudinary';
 import { doc, runTransaction } from 'firebase/firestore';
-import { db, sanitizeForFirestore } from './firebase';
+import { db, sanitizeForFirestore, validateAdMedia } from './firebase';
 import { reserveAdReference } from './adChangeRequests';
 import type { AdSubmission, DanceEvent } from '../types';
 
@@ -66,6 +66,7 @@ function buildPublishedAd(request: AdSubmission, eventId: string, eventRef: numb
     id: eventId,
     contentLangMode: request.contentLangMode || fields?.contentLangMode,
     adSubmissionId: request.id,
+    adMediaPolicyVersion: request.adMediaPolicyVersion,
     adExpiresAt: expiresAt,
     adDurationDays: (Date.parse(expiresAt) - Date.parse(now)) / dayMs,
     lifecycleVersion: adLifecycleVersion,
@@ -140,6 +141,13 @@ export async function reviewAdSubmission(
       return { status: 'rejected' as const };
     }
     if (!options) throw new Error('APPROVAL_OPTIONS_REQUIRED');
+    const assets = [request, ...(request.eventData ? [request.eventData] : [])];
+    if (request.adMediaPolicyVersion === 2) await validateAdMedia(request.id, assets);
+    else {
+      const bound = (url?: string) => url?.includes('/cityeve-managed/v2/') ? url : undefined;
+      await validateAdMedia(request.id, assets.map(asset => ({ mediaUrl: bound(asset.mediaUrl), thumbnailUrl: bound(asset.thumbnailUrl),
+        receiptImage: 'receiptImage' in asset ? bound(asset.receiptImage) : undefined })));
+    }
 
     const existingId = options.linkedEventId || (expected.kind === 'media-edit' ? request.eventData?.id : undefined);
     const eventId = existingId || newEventId;

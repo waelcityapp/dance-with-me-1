@@ -327,6 +327,7 @@ export const AdminPanel: React.FC = () => {
   };
   const adminTitlePlaceholder = adminTitleExamples[adminCategory] || adminTitleExamples.party;
   const [adminMediaType, setAdminMediaType] = useState<'video' | 'image'>('image');
+  const [adminMediaAdId, setAdminMediaAdId] = useState(() => `sub-adm-${crypto.randomUUID()}`);
   const [adminMediaUrl, setAdminMediaUrl] = useState('');
   const [adminPriceAr, setAdminPriceAr] = useState('');
   const [adminPriceEn, setAdminPriceEn] = useState('');
@@ -390,6 +391,7 @@ export const AdminPanel: React.FC = () => {
         if (draft.adminCategory) setAdminCategory(draft.adminCategory);
         if (draft.adminSelectedStyles) setAdminSelectedStyles(draft.adminSelectedStyles);
         if (draft.adminMediaType) setAdminMediaType(draft.adminMediaType);
+        if (draft.adminMediaAdId) setAdminMediaAdId(draft.adminMediaAdId);
         if (draft.adminMediaUrl) setAdminMediaUrl(draft.adminMediaUrl);
         if (draft.adminLocationNameAr) setAdminLocationNameAr(draft.adminLocationNameAr);
         if (draft.adminLocationNameEn) setAdminLocationNameEn(draft.adminLocationNameEn);
@@ -420,14 +422,14 @@ export const AdminPanel: React.FC = () => {
   useEffect(() => {
     const draft = {
       adminTitleAr, adminTitleEn, adminDescAr, adminDescEn, adminPriceAr, adminPriceEn,
-      adminCategory, adminSelectedStyles, adminMediaType, adminMediaUrl,
+      adminCategory, adminSelectedStyles, adminMediaType, adminMediaUrl, adminMediaAdId,
       adminLocationNameAr, adminLocationNameEn, adminAddressAr, adminAddressEn, adminGovernorateAr, adminGovernorateEn, adminAreaAr, adminAreaEn, adminGoogleMapsUrl,
       adminPhone, adminWhatsapp, adminOrganizerName, adminEventDate, adminEventStartTime, adminEventEndDate, adminEventEndTime, adminPosition, adminIsFeatured, adminIsWeeklyPromo, adminShowBookingButton, adminShowViewsCount, adminBookingSubtextAr, adminBookingSubtextEn
     };
     localStorage.setItem(DRAFT_KEY, JSON.stringify(draft));
   }, [
     adminTitleAr, adminTitleEn, adminDescAr, adminDescEn, adminPriceAr, adminPriceEn,
-    adminCategory, adminSelectedStyles, adminMediaType, adminMediaUrl,
+    adminCategory, adminSelectedStyles, adminMediaType, adminMediaUrl, adminMediaAdId,
     adminLocationNameAr, adminLocationNameEn, adminAddressAr, adminAddressEn, adminGovernorateAr, adminGovernorateEn, adminAreaAr, adminAreaEn, adminGoogleMapsUrl,
     adminPhone, adminWhatsapp, adminOrganizerName, adminEventDate, adminEventStartTime, adminEventEndDate, adminEventEndTime, adminPosition, adminIsFeatured, adminIsWeeklyPromo, adminShowBookingButton, adminShowViewsCount, adminBookingSubtextAr, adminBookingSubtextEn
   ]);
@@ -624,7 +626,7 @@ export const AdminPanel: React.FC = () => {
         }
       }
 
-      const { url, formData } = await prepareLifecycleUpload(fileToUpload, 'ad');
+      const { url, formData } = await prepareLifecycleUpload(fileToUpload, 'ad', adminMediaAdId);
       return await new Promise<string>((resolve, reject) => {
         const xhr = new XMLHttpRequest();
         xhr.open('POST', url, true);
@@ -737,7 +739,7 @@ export const AdminPanel: React.FC = () => {
       const coords = parseAdminCoordinates(adminGoogleMapsUrl || '');
       
       const newEventId = `ev-adm-${crypto.randomUUID()}`;
-      const submissionId = `sub-adm-${crypto.randomUUID()}`;
+      const submissionId = adminMediaAdId;
       const expiresAt = new Date(Date.now() + 30 * 86400000).toISOString();
       const date = Date.parse(adminEventDate);
       const safeDateStr = Number.isFinite(date) ? new Date(date).toISOString() : '';
@@ -877,6 +879,7 @@ export const AdminPanel: React.FC = () => {
       setAdminDescAr('');
       setAdminDescEn('');
       setAdminMediaUrl('');
+      setAdminMediaAdId(`sub-adm-${crypto.randomUUID()}`);
       setAdminUploadedFileName(null);
       setAdminPendingFile(null);
       setHasAutoSetPosition(false);

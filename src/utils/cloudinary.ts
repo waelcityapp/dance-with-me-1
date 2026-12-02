@@ -25,13 +25,14 @@ type LifecycleUploadScope = 'ad' | 'ad-receipt' | 'booking-receipt';
 export async function prepareLifecycleUpload(
   file: File,
   scope: LifecycleUploadScope,
+  adId?: string,
 ): Promise<{ url: string; formData: FormData }> {
   const token = await auth.currentUser?.getIdToken();
   if (!token) throw new Error('UNAUTHENTICATED');
   const response = await fetch('/api/delete-media', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-    body: JSON.stringify({ action: 'sign-lifecycle-upload', scope }),
+    body: JSON.stringify({ action: 'sign-lifecycle-upload', scope, adId }),
   });
   if (!response.ok) throw new Error('CLOUDINARY_UPLOAD_AUTHORIZATION_FAILED');
   const { cloudName, fields }: { cloudName: string; fields: Record<string, string | number | boolean> } = await response.json();
@@ -42,8 +43,8 @@ export async function prepareLifecycleUpload(
   return { url: `https://api.cloudinary.com/v1_1/${cloudName}/${resourceType}/upload`, formData };
 }
 
-export async function uploadLifecycleMedia(file: File, scope: LifecycleUploadScope): Promise<string | null> {
-  const { url, formData } = await prepareLifecycleUpload(file, scope);
+export async function uploadLifecycleMedia(file: File, scope: LifecycleUploadScope, adId?: string): Promise<string | null> {
+  const { url, formData } = await prepareLifecycleUpload(file, scope, adId);
   const response = await fetch(url, { method: 'POST', body: formData });
   if (!response.ok) return null;
   const { secure_url }: { secure_url?: string } = await response.json();

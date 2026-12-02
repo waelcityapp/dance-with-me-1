@@ -224,6 +224,24 @@ export function subscribeToEvents(
 /**
  * Save or update a single event in Firestore
  */
+type AdMediaFields = Partial<Pick<AdSubmission, 'mediaUrl' | 'thumbnailUrl' | 'receiptImage' | 'receiptUrl'>>;
+
+export async function validateAdMedia(adId: string, records: AdMediaFields[], skip: string[] = []) {
+  const trusted = new Set(skip);
+  const assets = records.flatMap(record => [
+    ...[record.mediaUrl, record.thumbnailUrl].filter(Boolean).map(url => ({ url, scope: 'ad' })),
+    ...[record.receiptImage, record.receiptUrl].filter(Boolean).map(url => ({ url, scope: 'ad-receipt' })),
+  ]).filter(item => !trusted.has(item.url || ''));
+  if (!assets.length) return;
+  const user = auth.currentUser;
+  if (!user) throw new Error('UNAUTHENTICATED');
+  const response = await fetch('/api/delete-media', {
+    method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${await user.getIdToken()}` },
+    body: JSON.stringify({ action: 'validate-ad-media', adId, assets }),
+  });
+  if (!response.ok) throw new Error('AD_MEDIA_NOT_BOUND');
+}
+
 export async function saveEventToFirestore(event: DanceEvent, { publish = false, submission, editSchedule = false }:
   { publish?: boolean; submission?: AdSubmission; editSchedule?: boolean } = {}): Promise<boolean> {
   try {
@@ -232,16 +250,18 @@ export async function saveEventToFirestore(event: DanceEvent, { publish = false,
     if (!eventId) return false;
     const docRef = doc(db, COLLECTIONS.EVENTS, eventId);
     if (publish) {
+      if (!event.mediaUrl) throw new Error('AD_MEDIA_REQUIRED');
+      await validateAdMedia(submission?.id || eventId, [event, ...(submission ? [submission] : [])]);
       await runTransaction(db, async tx => {
         if ((await tx.get(docRef)).exists()) throw new Error('AD_ALREADY_PUBLISHED');
-        tx.set(docRef, sanitizeForFirestore({ ...event, id: eventId }));
-        if (submission) tx.set(doc(db, COLLECTIONS.AD_SUBMISSIONS, submission.id), sanitizeForFirestore(submission));
+        tx.set(docRef, sanitizeForFirestore({ ...event, id: eventId, adMediaPolicyVersion: 2 }));
+        if (submission) tx.set(doc(db, COLLECTIONS.AD_SUBMISSIONS, submission.id), sanitizeForFirestore({ ...submission, adMediaPolicyVersion: 2 }));
       });
     } else {
       // Ordinary edits, pause and position controls must not restore a stale renewal or purge state.
       const {
         adSubmissionId, adExpiresAt, adDurationDays, adPurgeStarted, renewalRequestId, lifecycleVersion, lifecycleDueAt,
-        lifecycleLeaseUntil, lifecycleToken, lifecycleIssue, bookingOccurrenceId, renewalFormSubmitted,
+        lifecycleLeaseUntil, lifecycleToken, lifecycleIssue, bookingOccurrenceId, renewalFormSubmitted, adMediaPolicyVersion,
         archiveSubmissionId, archiveExpiresAt, archivePurgeStarted, archivedAt, isArchived, eventRef,
         eventDate, eventStartTime, eventEndDate, eventEndTime, endDate, ...editable
       } = event;
@@ -249,6 +269,10 @@ export async function saveEventToFirestore(event: DanceEvent, { publish = false,
         const snapshot = await tx.get(docRef);
         if (!snapshot.exists() || isAdPurgeLocked(snapshot.data())) throw new Error('AD_UNAVAILABLE');
         const current = snapshot.data();
+        if (event.mediaUrl !== current.mediaUrl || event.thumbnailUrl !== current.thumbnailUrl) {
+          await validateAdMedia(current.adSubmissionId || current.archiveSubmissionId || eventId, [event],
+            [current.mediaUrl, current.thumbnailUrl].filter(Boolean));
+        }
         const schedule = editSchedule ? sanitizeForFirestore({ eventDate, eventStartTime, eventEndDate, eventEndTime, endDate }) : {};
         const changed = Object.entries(schedule).some(([key, value]) => current[key] !== value);
         const expiry = verifiedAdExpiry({ ...current, ...schedule });
@@ -480,7 +504,16 @@ export async function saveAdSubmissionToFirestore(submission: AdSubmission): Pro
     if (!submission) return false;
     const subId = submission.id ? String(submission.id).trim() : `sub-${Date.now()}`;
     const docRef = doc(db, COLLECTIONS.AD_SUBMISSIONS, subId);
-    await setDoc(docRef, sanitizeForFirestore({ ...submission, id: subId }), { merge: true });
+    await runTransaction(db, async tx => {
+      const current = (await tx.get(docRef)).data() as AdSubmission | undefined;
+      const records = [submission, ...(submission.eventData ? [submission.eventData] : [])];
+      const previous = [current?.mediaUrl, current?.thumbnailUrl, current?.receiptImage, current?.receiptUrl,
+        current?.eventData?.mediaUrl, current?.eventData?.thumbnailUrl].filter((url): url is string => Boolean(url));
+      if (submission.adMediaPolicyVersion === 2 && !submission.mediaUrl) throw new Error('AD_MEDIA_REQUIRED');
+      // Historic links can stay on the same ad. Any newly supplied asset is checked against this ID.
+      if (current || submission.adMediaPolicyVersion === 2) await validateAdMedia(subId, records, previous);
+      tx.set(docRef, sanitizeForFirestore({ ...submission, id: subId }), { merge: true });
+    });
     return true;
   } catch (error) {
     console.error('Error saving ad submission to Firestore:', error);

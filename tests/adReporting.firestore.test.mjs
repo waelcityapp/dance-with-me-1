@@ -10,7 +10,7 @@ import { createAdCleanupHandler } from '../api/_lib/handlers/cleanup-expired-ads
 import { createAdChangeRequestsHandler } from '../api/_lib/handlers/ad-change-requests.js';
 import bookings from '../api/_lib/handlers/bookings.js';
 import { dayMs } from '../shared/eventExpiry.js';
-import { makeOwnedPublicId } from '../api/_lib/lifecycleMedia.js';
+import { makeAdMediaPublicId, makeOwnedPublicId } from '../api/_lib/lifecycleMedia.js';
 import previewHandler, { createAdReportHandler } from '../api/_lib/handlers/ad-report.js';
 import { createMarketingRedirectHandler } from '../api/_lib/handlers/marketing-redirect.js';
 import eventPage from '../api/_lib/handlers/og-event.js';
@@ -474,10 +474,11 @@ test('authorized lifecycle cron deletes a verified event and all its reports, wi
   const campaignId = 'a9'.repeat(16);
   const action = { eventId: archivedId, action: 'phone', source: 'unknown' };
   const cloudinary = { cloudName: 'isolated-cloud', secret: 'isolated-media-key' };
+  const poster = makeAdMediaPublicId('ad', submission.id, cloudinary.secret);
   const retiredReceipt = makeOwnedPublicId('ad-receipt', 'receipt-owner', cloudinary.secret);
   await event.set({
     isArchived: true, archiveExpiresAt: '2026-10-01', archiveSubmissionId: submission.id,
-    mediaUrl: 'https://res.cloudinary.com/isolated-cloud/image/upload/v123/poster.jpg', lifecycleDueAt: '2026-10-16T00:00:00.000Z',
+    mediaUrl: `https://res.cloudinary.com/isolated-cloud/image/upload/v123/${poster}.jpg`, lifecycleDueAt: '2026-10-16T00:00:00.000Z',
   });
   await active.set({ adExpiresAt: '2099-01-01', createdSource: 'admin' });
   await db.doc('events/expiry-fixture').set({ adSubmissionId: expiring.id, adExpiresAt: '2026-11-25', lifecycleDueAt: '2026-11-25T00:00:00.000Z' });
@@ -525,7 +526,7 @@ test('authorized lifecycle cron deletes a verified event and all its reports, wi
     if (previousSecret === undefined) delete process.env.CRON_SECRET;
     else process.env.CRON_SECRET = previousSecret;
   }
-  assert.deepEqual(media, ['poster', 'poster', retiredReceipt]);
+  assert.deepEqual(media, [poster, poster, retiredReceipt]);
   assert.deepEqual((await profile.get()).get('likedEventIds'), [activeId]);
   assert.deepEqual((await profile.get()).get('bookedEventIds'), []);
   assert.equal((await ticketScope.get()).exists, false);

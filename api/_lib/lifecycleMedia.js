@@ -1,4 +1,4 @@
-import { createHmac, randomUUID } from 'node:crypto';
+import { createHash, createHmac, randomUUID } from 'node:crypto';
 import { v2 as cloudinary } from 'cloudinary';
 
 const protectedIds = new Set(['fbyjfjq8equle5pl7kwz', 'r5uj8nyeht88n4wqdihq']);
@@ -26,7 +26,7 @@ export function parseCloudinaryAsset(value, cloudName) {
     return { kind: 'invalid' };
   }
   if (parts.some(part => !part || !/^[\w.,:+-]+$/.test(part) || part === '..' || part === '.')) return { kind: 'invalid' };
-  const versionIndex = parts.findLastIndex(part => /^v\d+$/.test(part));
+  const versionIndex = parts.findLastIndex((part, index) => /^v\d+$/.test(part) && parts[index - 1] !== 'cityeve-managed');
   if (versionIndex >= 0) parts = parts.slice(versionIndex + 1);
   // Unversioned transformations cannot be separated reliably from public-ID folders.
   if (versionIndex < 0 && parts.slice(0, -1).some(part => part.includes(',') || /^(?:[a-z]{1,4}_|t_)/.test(part))) {
@@ -44,6 +44,20 @@ function ownershipMac(secret, scope, owner, nonce) {
 
 export function makeOwnedPublicId(scope, owner, secret, nonce = randomUUID()) {
   return `cityeve-managed/${scope}/${nonce}-${ownershipMac(secret, scope, owner, nonce)}`;
+}
+
+const adMediaPrefix = 'cityeve-managed/v2/';
+const adMediaKey = id => createHash('sha256').update(id).digest('hex').slice(0, 24);
+export const isAdBoundMedia = asset => asset?.publicId?.startsWith(adMediaPrefix) === true;
+
+export function makeAdMediaPublicId(scope, adId, secret, nonce = randomUUID()) {
+  return `${adMediaPrefix}${scope}/${adMediaKey(adId)}/${nonce}-${ownershipMac(secret, scope, adId, nonce)}`;
+}
+
+export function isOwnedAdMedia(asset, scope, adId, secret) {
+  if (!adId || !secret || !isAdBoundMedia(asset)) return false;
+  const nonce = asset.publicId.match(/\/([a-f0-9-]{36})-[a-f0-9]{32}$/)?.[1];
+  return Boolean(nonce && asset.publicId === makeAdMediaPublicId(scope, adId, secret, nonce));
 }
 
 export function isOwnedAsset(asset, scope, owner, secret) {

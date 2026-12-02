@@ -1,6 +1,7 @@
 import { createVerify } from 'crypto';
 import { v2 as cloudinary } from 'cloudinary';
-import { assetReferencePaths, cloudinarySettings, isOwnedAsset, loadAssetReferences, makeOwnedPublicId, parseCloudinaryAsset } from '../lifecycleMedia.js';
+import { assetReferencePaths, cloudinarySettings, isAdBoundMedia, isOwnedAdMedia, isOwnedAsset, loadAssetReferences, makeAdMediaPublicId, makeOwnedPublicId, parseCloudinaryAsset } from '../lifecycleMedia.js';
+import { validEventId } from '../adTrackingLinks.js';
 
 import { getAdminDb } from '../firebaseAdmin.js';
 
@@ -93,6 +94,14 @@ function parseFirestoreFields(fields) {
   );
 }
 
+async function canSignAdUpload(db, adId, claims) {
+  const [submission, event] = await db.getAll(db.collection('ad_submissions').doc(adId), db.collection('events').doc(adId));
+  if ((!submission.exists || submission.get('advertiserId') === claims.sub)
+    && (!event.exists || event.get('creatorId') === claims.sub)) return true;
+  if (claims.email === adminEmail && claims.email_verified === true) return true;
+  return (await db.collection('users').doc(claims.sub).get()).get('isAdmin') === true;
+}
+
 async function verifyOwnerSubmission(req, submissionId, url, claims) {
   const token = (req.headers.authorization || '').slice('Bearer '.length);
   const firestoreUrl =
@@ -153,6 +162,16 @@ export default async function handler(req, res) {
     }
 
     const body = typeof req.body === 'string' ? JSON.parse(req.body) : (req.body || {});
+    if (body.action === 'validate-ad-media') {
+      if (!validEventId(body.adId) || !Array.isArray(body.assets) || body.assets.length === 0 || body.assets.length > 12) {
+        return res.status(400).json({ error: 'INVALID_AD_MEDIA' });
+      }
+      const config = cloudinarySettings();
+      if (!config.cloudName || !config.secret) return res.status(503).json({ error: 'CLOUDINARY_CONFIG_MISSING' });
+      const valid = body.assets.every(file => ['ad', 'ad-receipt'].includes(file?.scope)
+        && isOwnedAdMedia(parseCloudinaryAsset(file.url, config.cloudName), file.scope, body.adId, config.secret));
+      return valid ? res.status(200).json({ success: true }) : res.status(422).json({ error: 'AD_MEDIA_NOT_BOUND' });
+    }
     if (body.action === 'sign-lifecycle-upload') {
       if (!['ad', 'ad-receipt', 'booking-receipt'].includes(body.scope)) {
         return res.status(400).json({ success: false, error: 'INVALID_UPLOAD_SCOPE' });
@@ -161,8 +180,12 @@ export default async function handler(req, res) {
       if (!config.cloudName || !config.apiKey || !config.secret) {
         return res.status(503).json({ success: false, error: 'CLOUDINARY_CONFIG_MISSING' });
       }
+      const advertisement = body.scope !== 'booking-receipt';
+      if (advertisement && (!validEventId(body.adId) || !await canSignAdUpload(getAdminDb(), body.adId, claims))) {
+        return res.status(403).json({ success: false, error: 'AD_UPLOAD_NOT_AUTHORIZED' });
+      }
       const params = {
-        public_id: makeOwnedPublicId(body.scope, claims.sub, config.secret),
+        public_id: advertisement ? makeAdMediaPublicId(body.scope, body.adId, config.secret) : makeOwnedPublicId(body.scope, claims.sub, config.secret),
         timestamp: Math.floor(Date.now() / 1000),
         overwrite: false,
       };
@@ -205,8 +228,8 @@ export default async function handler(req, res) {
     if (asset.kind !== 'cloudinary' || !config.apiKey || !config.secret) {
       return res.status(422).json({ success: false, error: 'تعذر التحقق من معرّف الوسيط' });
     }
-    if (!isAdmin && asset.publicId.startsWith('cityeve-managed/')
-      && !['ad', 'ad-receipt'].some(scope => isOwnedAsset(asset, scope, claims.sub, config.secret))) {
+    if (!isAdmin && !['ad', 'ad-receipt'].some(scope => isAdBoundMedia(asset)
+      ? isOwnedAdMedia(asset, scope, submissionId, config.secret) : isOwnedAsset(asset, scope, claims.sub, config.secret))) {
       return res.status(403).json({ success: false, error: 'تعذر التحقق من ملكية الوسيط' });
     }
     const paths = assetReferencePaths(await loadAssetReferences(getAdminDb(), config.cloudName), asset);

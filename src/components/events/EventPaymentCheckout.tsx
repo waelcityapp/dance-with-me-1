@@ -54,6 +54,7 @@ export interface EventPaymentCheckoutProps {
   adType?: 'vip' | 'standard' | 'free';
   contentLangMode?: 'both' | 'ar' | 'en' | null;
   renewalTargetId?: string;
+  mediaAdId: string;
   onBack: () => void;
   onReviewTerms?: () => void;
   onSuccessComplete: () => void;
@@ -76,7 +77,7 @@ export const EventPaymentCheckout: React.FC<EventPaymentCheckoutProps> = ({
   eventData,
   adType = 'standard',
   contentLangMode = 'both',
-  renewalTargetId,
+  renewalTargetId, mediaAdId,
   onBack,
   onReviewTerms,
   onSuccessComplete
@@ -95,7 +96,7 @@ export const EventPaymentCheckout: React.FC<EventPaymentCheckoutProps> = ({
   const [uploadProgress, setUploadProgress] = useState<number>(0);
 
   const performMediaUpload = async (file: File): Promise<string> => {
-    const { url, formData } = await prepareLifecycleUpload(file, 'ad');
+    const { url, formData } = await prepareLifecycleUpload(file, 'ad', mediaAdId);
     return await new Promise<string>((resolve, reject) => {
       const xhr = new XMLHttpRequest();
       xhr.open('POST', url, true);
@@ -234,13 +235,13 @@ export const EventPaymentCheckout: React.FC<EventPaymentCheckoutProps> = ({
     }
 
     const advName = user?.name || (lang === 'ar' ? 'معلن DWM VIP' : 'DWM VIP Advertiser');
-    const submissionId = `sub_${Date.now()}`;
+    const submissionId = mediaAdId;
     let receiptForAd = receiptImage;
     if (receiptImage?.startsWith('data:image/')) {
       try {
         const blob = await (await fetch(receiptImage)).blob();
         receiptForAd = uploadedReceipt?.image === receiptImage ? uploadedReceipt.url
-          : await uploadLifecycleMedia(new File([blob], 'ad-receipt', { type: blob.type }), 'ad-receipt');
+          : await uploadLifecycleMedia(new File([blob], 'ad-receipt', { type: blob.type }), 'ad-receipt', mediaAdId);
         if (!receiptForAd) throw new Error('RECEIPT_UPLOAD_FAILED');
         setUploadedReceipt({ image: receiptImage, url: receiptForAd });
       } catch (error) {
@@ -254,6 +255,7 @@ export const EventPaymentCheckout: React.FC<EventPaymentCheckoutProps> = ({
     
     const submissionData: AdSubmission = {
       id: submissionId,
+      adMediaPolicyVersion: 2,
       invoiceNumber: invNum,
       advertiserId: user?.id,
       advertiserName: advName,
@@ -313,19 +315,8 @@ export const EventPaymentCheckout: React.FC<EventPaymentCheckoutProps> = ({
       return;
     }
 
-    // 1. Save immediately to LocalStorage for 0ms instant display in Admin Panel
     try {
-      const existing: AdSubmission[] = JSON.parse(localStorage.getItem('dwm_ad_submissions') || '[]');
-      localStorage.setItem('dwm_ad_submissions', JSON.stringify([submissionData, ...existing]));
-    } catch (e) {}
-
-    // 2. Save to Firestore with timeout safety guard so button never hangs
-    try {
-      await Promise.race([
-        saveAdSubmissionToFirestore(submissionData),
-        new Promise(resolve => setTimeout(resolve, 3500))
-      ]);
-
+      if (!await saveAdSubmissionToFirestore(submissionData)) throw new Error('AD_MEDIA_OR_SAVE_FAILED');
       await Promise.race([
         saveNotificationToFirestore({
           id: `notif_${Date.now()}`,
@@ -343,7 +334,11 @@ export const EventPaymentCheckout: React.FC<EventPaymentCheckoutProps> = ({
 
 
     } catch (err) {
-      console.warn('Firestore save completed offline or timed out, local state is saved:', err);
+      console.warn('Could not submit ad:', err);
+      setSubmitError(lang === 'ar' ? 'تعذّر حفظ الإعلان. تأكد من رفع الوسائط من هذا النموذج وحاول مجددًا.'
+        : 'Could not save the ad. Upload media from this form and try again.');
+      setIsSubmitting(false);
+      return;
     }
 
     setIsSubmitting(false);

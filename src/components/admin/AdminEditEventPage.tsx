@@ -199,7 +199,7 @@ export const AdminEditEventPage: React.FC<AdminEditEventPageProps> = ({ onComple
       }
       
       setUploadProgress(60);
-      const url = await uploadLifecycleMedia(fileToUpload, 'ad');
+      const url = await uploadLifecycleMedia(fileToUpload, 'ad', editingEvent?.adSubmissionId || editingEvent?.archiveSubmissionId || editingEvent?.id);
       
       if (url) {
         setMediaUrl(url);

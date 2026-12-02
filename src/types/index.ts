@@ -107,6 +107,7 @@ export interface DanceEvent {
   retiredMediaUrls?: string[];
   uploadDate: string; // ISO string e.g. "2026-07-01T10:00:00Z"
   adSubmissionId?: string;
+  adMediaPolicyVersion?: 2;
   adExpiresAt?: string;
   adDurationDays?: number;
   adPurgeStarted?: boolean;
@@ -210,6 +211,7 @@ export interface AdSubmission {
   id: string;
   eventRef?: number;
   invoiceNumber: string;
+  adMediaPolicyVersion?: 2;
   advertiserId?: string;
   advertiserName: string;
   phone: string;
@@ -247,8 +249,6 @@ export interface AdSubmission {
   expiresAt?: string;
   archivedAt?: string;
   previousMediaUrl?: string;
-  deletionRequestedAt?: string;
-  removedFromAdvertiserAt?: string;
   renewalCount?: number;
   /** Marks a pending submission that is requesting a renewal rather than a new ad. */
   renewalRequest?: boolean;

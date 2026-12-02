@@ -53,7 +53,7 @@ export function linkedAdSubmission(event, eventId, request, requestId) {
   if (request.eventData?.id === eventId) return Boolean(owner && event.creatorId === owner);
   if (!['approved', 'archived'].includes(request.status) && !request.renewalRequest && !request.mediaChangeRequest) return false;
   const reference = String(event.eventRef ?? '');
-  return Boolean(owner && event.creatorId === owner && /^\d+$/.test(reference) && reference === String(request.eventRef ?? ''));
+  return Boolean(owner && event.creatorId === owner && /^\d+$/.test(reference) && reference === String(request.eventRef ?? request.eventData?.eventRef ?? ''));
 }
 
 export function findLinkedPublishedAd(events, request, submissions = []) {

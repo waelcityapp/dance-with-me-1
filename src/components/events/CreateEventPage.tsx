@@ -163,6 +163,8 @@ function previousAdValues({ submission, event }: AdRenewalDraft): CreateAdDraft 
 export const CreateEventPage: React.FC<CreateEventPageProps> = ({ onComplete, onCancel, initialAdType = null, renewal }) => {
   const { lang, user, addNewEvent, updateEvent, editingEvent, setEditingEvent, isAdminUnlocked, pricingConfig, loadPricingConfig } = useApp();
   const [savedDraft] = useState<CreateAdDraft | null>(() => renewal ? previousAdValues(renewal) : editingEvent ? null : readCreateAdDraft());
+  const [mediaAdId] = useState(() => renewal?.submission.id || editingEvent?.adSubmissionId || editingEvent?.archiveSubmissionId
+    || editingEvent?.id || savedDraft?.mediaAdId || `sub-${crypto.randomUUID()}`);
   const hasRestoredDraft = !renewal && Boolean(savedDraft);
 
   const [adType, setAdType] = useState<'vip' | 'standard' | 'free' | null>(savedDraft?.adType || initialAdType || (editingEvent ? ((editingEvent.adType as any) || 'vip') : null));
@@ -525,7 +527,7 @@ export const CreateEventPage: React.FC<CreateEventPageProps> = ({ onComplete, on
         } catch (compressErr) {}
       }
 
-      const { url, formData } = await prepareLifecycleUpload(fileToUpload, 'ad');
+      const { url, formData } = await prepareLifecycleUpload(fileToUpload, 'ad', mediaAdId);
       return await new Promise<string>((resolve, reject) => {
         const xhr = new XMLHttpRequest();
         xhr.open('POST', url, true);
@@ -558,10 +560,10 @@ export const CreateEventPage: React.FC<CreateEventPageProps> = ({ onComplete, on
 
   useEffect(() => {
     if (editingEvent || renewal) return;
-    const draft = { adType, contentLangMode, step, titleAr, titleEn, descAr, descEn, category, subcategory, mediaType, mediaUrl, priceAr, priceEn, eventDate, eventStartTime, eventEndDate, eventEndTime, phone, whatsapp, organizerName, locationNameAr, locationNameEn, addressAr, addressEn, governorateAr, governorateEn, areaAr, areaEn, googleMapsUrl, selectedStyles, searchKeywordsText, position, adNumber, showViewsCount, createTab, previewLang, subscriptionDays, agreedToTerms, paymentMethod };
+    const draft = { mediaAdId, adType, contentLangMode, step, titleAr, titleEn, descAr, descEn, category, subcategory, mediaType, mediaUrl, priceAr, priceEn, eventDate, eventStartTime, eventEndDate, eventEndTime, phone, whatsapp, organizerName, locationNameAr, locationNameEn, addressAr, addressEn, governorateAr, governorateEn, areaAr, areaEn, googleMapsUrl, selectedStyles, searchKeywordsText, position, adNumber, showViewsCount, createTab, previewLang, subscriptionDays, agreedToTerms, paymentMethod };
     const hasContent = hasCreateAdDraftContent(draft);
     try { if (hasContent) localStorage.setItem(CREATE_AD_DRAFT_KEY, JSON.stringify(draft)); else localStorage.removeItem(CREATE_AD_DRAFT_KEY); } catch (e) {}
-  }, [editingEvent, renewal, adType, contentLangMode, step, titleAr, titleEn, descAr, descEn, category, subcategory, mediaType, mediaUrl, priceAr, priceEn, eventDate, eventStartTime, eventEndDate, eventEndTime, phone, whatsapp, organizerName, locationNameAr, locationNameEn, addressAr, addressEn, governorateAr, governorateEn, areaAr, areaEn, googleMapsUrl, selectedStyles, searchKeywordsText, position, adNumber, showViewsCount, createTab, previewLang, subscriptionDays, agreedToTerms, paymentMethod]);
+  }, [editingEvent, renewal, mediaAdId, adType, contentLangMode, step, titleAr, titleEn, descAr, descEn, category, subcategory, mediaType, mediaUrl, priceAr, priceEn, eventDate, eventStartTime, eventEndDate, eventEndTime, phone, whatsapp, organizerName, locationNameAr, locationNameEn, addressAr, addressEn, governorateAr, governorateEn, areaAr, areaEn, googleMapsUrl, selectedStyles, searchKeywordsText, position, adNumber, showViewsCount, createTab, previewLang, subscriptionDays, agreedToTerms, paymentMethod]);
 
   const days = isFreeAd ? minAdDays : Math.min(maxAdDays, Math.max(minAdDays, subscriptionDays || minAdDays));
   const currentQuote = quoteAd(pricingConfig, adType, days, mediaType);
@@ -734,6 +736,7 @@ export const CreateEventPage: React.FC<CreateEventPageProps> = ({ onComplete, on
       if (user?.isAdmin || isAdminUnlocked) {
         try {
           await addNewEvent({
+          adSubmissionId: mediaAdId,
           seoIndexable: true,
           createdSource: 'admin',
           titleAr: adTitleAr || ((renewal || isSingleLanguageFreeAd) ? '' : 'سهرة سالسا وباتشاتا ملكية جديدة'),
@@ -820,6 +823,7 @@ export const CreateEventPage: React.FC<CreateEventPageProps> = ({ onComplete, on
         user={user}
         pricing={pricing}
         renewalTargetId={renewal?.submission.id}
+        mediaAdId={mediaAdId}
         titleAr={titleAr}
         titleEn={titleEn}
         mediaType={mediaType}

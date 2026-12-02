@@ -5,7 +5,7 @@ import {
   adExpiryDetails, adLifecycleVersion, adSubmissionId, dateMillis, dayMs, getAdLifecycle, isPublishedAd, linkedAdSubmission, verifiedAdExpiry,
 } from '../../../shared/eventExpiry.js';
 import { eventForAdSubmission, pendingAdRenewal } from '../adRenewal.js';
-import { assetReferencePaths, cloudinarySettings, destroyLifecycleAsset, isOwnedAsset, loadAssetReferences, parseCloudinaryAsset } from '../lifecycleMedia.js';
+import { assetReferencePaths, cloudinarySettings, destroyLifecycleAsset, isAdBoundMedia, isOwnedAdMedia, isOwnedAsset, loadAssetReferences, parseCloudinaryAsset } from '../lifecycleMedia.js';
 
 const batchLimit = 20;
 const legacyPageSize = 40;
@@ -24,9 +24,15 @@ async function findSubmission(db, snapshot) {
   if (linkedId && !validEventId(linkedId)) throw new Error('INVALID_AD_SUBMISSION_ID');
 
   let submission = linkedId ? await submissions.doc(linkedId).get() : verified[0];
-  if (!submission?.exists && !linkedId && /^\d+$/.test(String(event.eventRef ?? '')) && event.creatorId) {
-    const matches = await submissions.where('eventRef', 'in', [String(event.eventRef), Number(event.eventRef)]).get();
-    const linked = matches.docs.filter(doc => linkedAdSubmission(event, snapshot.id, doc.data(), doc.id));
+  if (!submission?.exists && !linkedId && /^\d+$/.test(String(event.eventRef ?? ''))) {
+    const refs = [String(event.eventRef), Number(event.eventRef)];
+    const [outer, nested] = await Promise.all([
+      submissions.where('eventRef', 'in', refs).get(), submissions.where('eventData.eventRef', 'in', refs).get(),
+    ]);
+    const related = [...new Map([...outer.docs, ...nested.docs].map(doc => [doc.id, doc])).values()];
+    const linked = related.filter(doc => linkedAdSubmission(event, snapshot.id,
+      { ...doc.data(), eventRef: doc.get('eventRef') ?? doc.get('eventData.eventRef') }, doc.id));
+    if (related.length && linked.length === 0) throw new Error('AD_PUBLICATION_OR_LINK_UNVERIFIED');
     if (linked.length > 1) throw new Error('AMBIGUOUS_AD_SUBMISSION');
     submission = linked[0];
     if (submission) {
@@ -38,7 +44,8 @@ async function findSubmission(db, snapshot) {
   }
   if (!submission?.exists) {
     if (linkedId || candidates.size) throw new Error('LINKED_AD_SUBMISSION_MISSING');
-    if (event.createdSource !== 'admin') throw new Error('AD_PUBLICATION_OR_LINK_UNVERIFIED');
+    const detached = await submissions.doc(snapshot.id).get();
+    if (detached.exists || event.renewalRequestId) throw new Error('AD_PUBLICATION_OR_LINK_UNVERIFIED');
     return null;
   }
   if (!linkedAdSubmission(event, snapshot.id, submission.data(), submission.id)
@@ -53,11 +60,12 @@ async function getRelatedRecords(db, eventId, submissionId) {
   const legacyBookingId = submissionId && submissionId !== eventId
     && !(await db.collection('events').doc(submissionId).get()).exists ? submissionId : null;
   const users = db.collection('users');
-  const [bookings, historicalBookings, ticketScopes, changes, rateLimits, notifications, targetedNotifications, eventRules, likes, patronLinks] = await Promise.all([
+  const [bookings, historicalBookings, ticketScopes, changes, eventChanges, rateLimits, notifications, targetedNotifications, eventRules, likes, patronLinks] = await Promise.all([
     collection('bookings', 'eventId', eventId),
     legacyBookingId ? collection('bookings', 'eventId', legacyBookingId) : null,
     collection('booking_ticket_scopes', 'eventId', eventId),
     submissionId ? collection('ad_change_requests', 'targetId', submissionId) : null,
+    collection('ad_change_requests', 'eventId', eventId),
     submissionId ? collection('ad_change_rate_limits', 'targetId', submissionId) : null,
     collection('notifications', 'relatedEventId', eventId),
     collection('notifications', 'targetEventId', eventId),
@@ -67,11 +75,15 @@ async function getRelatedRecords(db, eventId, submissionId) {
   ]);
   const scopedRules = eventRules.docs.filter(doc => doc.get('scope') === 'event');
   const linkedBookings = [...bookings.docs, ...(historicalBookings?.docs || [])];
-  const related = [...linkedBookings, ...ticketScopes.docs, ...(changes?.docs || []), ...(rateLimits?.docs || []),
+  const allChanges = [...new Map([...(changes?.docs || []), ...eventChanges.docs].map(doc => [doc.id, doc])).values()];
+  if (allChanges.some(change => change.get('status') === 'pending' && change.get('targetId') !== submissionId)) {
+    throw new Error('PENDING_RENEWAL_LINK_UNVERIFIED');
+  }
+  const related = [...linkedBookings, ...ticketScopes.docs, ...allChanges, ...(rateLimits?.docs || []),
     ...notifications.docs, ...targetedNotifications.docs, ...scopedRules];
   return {
     bookings: linkedBookings,
-    changes: changes?.docs || [],
+    changes: allChanges,
     records: [...new Map(related.map(doc => [doc.ref.path, doc])).values()],
     linkedProfiles: [...new Map([...likes.docs, ...patronLinks.docs].map(doc => [doc.ref.path, doc.ref])).values()],
   };
@@ -79,22 +91,24 @@ async function getRelatedRecords(db, eventId, submissionId) {
 
 function candidatesForMedia(event, submission, related) {
   const files = [];
-  const add = (record, owner, trusted = false) => {
+  const adId = submission?.id || adSubmissionId(event) || event?.id;
+  const add = (record, owner, strict = false) => {
     if (!record) return;
     for (const field of ['mediaUrl', 'thumbnailUrl', 'previousMediaUrl', 'receiptImage', 'receiptUrl']) {
-      if (record[field]) files.push({ url: record[field], owner, trusted, scope: field.startsWith('receipt') ? 'ad-receipt' : 'ad' });
+      if (record[field]) files.push({ url: record[field], owner, adId, strict, scope: field.startsWith('receipt') ? 'ad-receipt' : 'ad' });
     }
     if (Array.isArray(record.retiredMediaUrls)) {
-      for (const url of record.retiredMediaUrls) files.push({ url, owner, trusted, scope: 'ad' });
+      for (const url of record.retiredMediaUrls) files.push({ url, owner, adId, scope: 'ad' });
     }
     if (Array.isArray(record.retiredReceiptUrls)) {
-      for (const url of record.retiredReceiptUrls) files.push({ url, owner, trusted: false, scope: 'ad-receipt' });
+      for (const url of record.retiredReceiptUrls) files.push({ url, owner, adId, scope: 'ad-receipt' });
     }
   };
-  add(event, event.creatorId, true);
+  add(event, event?.creatorId, event?.adMediaPolicyVersion === 2);
   const sub = submission?.data();
-  add(sub, sub?.advertiserId);
-  add(sub?.eventData, sub?.advertiserId);
+  const strictAd = event?.adMediaPolicyVersion === 2 || sub?.adMediaPolicyVersion === 2;
+  add(sub, sub?.advertiserId, sub?.adMediaPolicyVersion === 2);
+  add(sub?.eventData, sub?.advertiserId, sub?.adMediaPolicyVersion === 2);
   for (const change of related.changes) {
     const record = change.data();
     add(record.proposedData, record.advertiserId);
@@ -103,7 +117,7 @@ function candidatesForMedia(event, submission, related) {
   for (const booking of related.bookings) {
     const { receiptImage, receiptUrl, userId } = booking.data();
     for (const url of [receiptImage, receiptUrl]) {
-      if (url) files.push({ url, owner: userId, trusted: false, scope: 'booking-receipt' });
+      if (url) files.push({ url, owner: userId, strict: strictAd, scope: 'booking-receipt' });
     }
   }
   return files;
@@ -111,24 +125,62 @@ function candidatesForMedia(event, submission, related) {
 
 export async function resolvePurgeMedia(files, allowedPaths, getReferences, config) {
   const known = new Map();
+  const skipped = [];
+  const skip = (asset, reason, strict, scope) => {
+    if (strict) throw new Error(reason);
+    skipped.push({ asset: asset?.key, scope, reason });
+  };
   for (const file of files) {
     const asset = parseCloudinaryAsset(file.url, config.cloudName);
-    if (asset.kind === 'inline' || asset.kind === 'protected' || asset.kind === 'none') continue;
-    if (asset.kind === 'external' && file.scope === 'ad') continue;
-    if (asset.kind !== 'cloudinary') throw new Error('AD_ASSET_OWNERSHIP_UNVERIFIED');
-    const owned = isOwnedAsset(asset, file.scope, file.owner, config.secret);
-    const trusted = file.trusted && file.scope === 'ad'
-      && (!asset.publicId.startsWith('cityeve-managed/') || asset.publicId.startsWith('cityeve-managed/ad/'));
+    const strict = file.strict === true || isAdBoundMedia(asset) || String(file.url).includes('/cityeve-managed/v2/');
+    if (asset.kind === 'none' || (asset.kind === 'inline' && !strict)) continue;
+    if (asset.kind !== 'cloudinary') {
+      const reason = asset.kind === 'protected' ? 'AD_ASSET_PROTECTED'
+        : asset.kind === 'external' ? 'AD_ASSET_EXTERNAL' : 'AD_ASSET_OWNERSHIP_UNVERIFIED';
+      skip(asset, reason, strict, file.scope);
+      continue;
+    }
+    const owned = isAdBoundMedia(asset)
+      ? isOwnedAdMedia(asset, file.scope, file.adId, config.secret)
+      : (!strict || file.scope === 'booking-receipt') && isOwnedAsset(asset, file.scope, file.owner, config.secret);
     const previous = known.get(asset.key);
-    known.set(asset.key, { asset, verified: owned || trusted || previous?.verified === true });
+    known.set(asset.key, { asset, strict: strict || previous?.strict === true, owned: owned || previous?.owned === true });
   }
-  if (!known.size) return [];
-  const index = await getReferences();
-  for (const { asset, verified } of known.values()) {
-    if (!verified) throw new Error('AD_ASSET_OWNERSHIP_UNVERIFIED');
-    if ([...assetReferencePaths(index, asset)].some(path => !allowedPaths.has(path))) throw new Error('AD_ASSET_SHARED');
+  const candidates = [];
+  for (const { asset, strict, owned } of known.values()) {
+    if (!owned) skip(asset, 'AD_ASSET_OWNERSHIP_UNVERIFIED', strict);
+    else candidates.push({ asset, strict });
   }
-  return [...known.values()].map(item => item.asset);
+  if (candidates.length === 0) return { media: [], skipped };
+  let index;
+  try {
+    index = await getReferences();
+  } catch {
+    for (const { asset, strict } of candidates) skip(asset, 'AD_ASSET_REFERENCES_UNAVAILABLE', strict);
+    return { media: [], skipped };
+  }
+  const media = [];
+  for (const candidate of candidates) {
+    if ([...assetReferencePaths(index, candidate.asset)].some(path => !allowedPaths.has(path))) {
+      skip(candidate.asset, 'AD_ASSET_SHARED', candidate.strict);
+    } else media.push(candidate);
+  }
+  return { media, skipped };
+}
+
+async function removePurgeMedia(plan, config, removeMedia) {
+  const removed = [];
+  const skipped = [...plan.skipped];
+  for (const { asset, strict } of plan.media) {
+    try {
+      await removeMedia(asset, config);
+      removed.push(asset.key);
+    } catch (error) {
+      if (strict) throw error;
+      skipped.push({ asset: asset.key, reason: 'AD_ASSET_PROVIDER_UNAVAILABLE' });
+    }
+  }
+  return { removed, skipped };
 }
 
 async function planPurge(db, eventSnapshot, submission, now, getReferences, config) {
@@ -141,9 +193,8 @@ async function planPurge(db, eventSnapshot, submission, now, getReferences, conf
     if (data.commissionStatus === 'pending' && data.commissionLedgerId) throw new Error('BOOKING_COMMISSION_PENDING');
   }
   const allowedPaths = new Set([eventSnapshot, submission, ...related.records].filter(Boolean).map(item => item.ref.path));
-  const files = candidatesForMedia(event, submission, related);
-  const media = await resolvePurgeMedia(files, allowedPaths, getReferences, config);
-  return { ...related, media };
+  const files = candidatesForMedia({ ...event, id: eventSnapshot.id }, submission, related);
+  return { ...related, ...await resolvePurgeMedia(files, allowedPaths, getReferences, config) };
 }
 
 async function processEvent(db, snapshot, options) {
@@ -202,8 +253,7 @@ async function processEvent(db, snapshot, options) {
 
   try {
     const related = await planPurge(db, result.snapshot, result.submission, now, getReferences, config);
-    // Keep the roots until every media operation has succeeded. Provider "not found" is idempotent.
-    for (const asset of related.media) await removeMedia(asset, config);
+    const media = await removePurgeMedia(related, config, removeMedia);
     await db.recursiveDelete(db.collection('ad_reports').doc(snapshot.id));
     for (const doc of related.records) await doc.ref.delete();
     const removeLink = admin.firestore.FieldValue.arrayRemove(snapshot.id);
@@ -220,7 +270,9 @@ async function processEvent(db, snapshot, options) {
       if (result.submission) tx.delete(result.submission.ref);
       tx.delete(snapshot.ref);
     });
-    return 'purged';
+    const report = { id: snapshot.id, reference: result.snapshot.get('eventRef'), ...media };
+    console.info('Ad lifecycle removed:', JSON.stringify(report));
+    return { outcome: 'purged', report };
   } catch (error) {
     console.warn('Ad lifecycle retry:', snapshot.id, error.code ?? error.message);
     await db.runTransaction(async tx => {
@@ -238,6 +290,101 @@ function pageFrom(query, cursor, size) {
   return (cursor ? ordered.startAfter(cursor) : ordered).limit(size).get();
 }
 
+async function orphanPlan(tx, db, snapshot, kind, now) {
+  if (!snapshot.exists) return null;
+  const data = snapshot.data();
+  const submission = kind === 'ad_submissions';
+  if (!(submission ? ['approved', 'archived', 'rejected'] : ['approved', 'rejected']).includes(data.status)
+    || data.renewalRequest || data.renewalDetails || data.adMediaPolicyVersion === 2) return null;
+  const dates = [snapshot.updateTime, data.reviewedAt, data.expiresAt, data.submittedAt].map(dateMillis).filter(Number.isFinite);
+  if (dates.length === 0 || Math.max(...dates) + 15 * dayMs > now) return null;
+  const claimed = submission ? data.eventData?.id : data.eventId;
+  const reference = String(data.eventRef ?? data.eventData?.eventRef ?? '');
+  const hasRef = /^\d+$/.test(reference);
+  if ((claimed != null && !validEventId(claimed)) || (!claimed && !hasRef && data.status !== 'rejected')) return null;
+
+  const events = db.collection('events');
+  const id = submission ? snapshot.id : data.targetId;
+  if (!validEventId(id)) return null;
+  if (!submission && (await tx.get(db.collection('ad_submissions').doc(id))).exists) return null;
+  const possibleEvents = [...new Set([id, claimed].filter(Boolean))];
+  const [direct, canonical, legacy, referenced] = await Promise.all([
+    tx.getAll(...possibleEvents.map(eventId => events.doc(eventId))),
+    tx.get(events.where('adSubmissionId', '==', id).limit(1)),
+    tx.get(events.where('archiveSubmissionId', '==', id).limit(1)),
+    hasRef ? tx.get(events.where('eventRef', 'in', [reference, Number(reference)]).limit(1)) : null,
+  ]);
+  if (direct.some(event => event.exists) || !canonical.empty || !legacy.empty || (referenced && !referenced.empty)) return null;
+
+  // A financial record or an event-dependent object with no publication to second-check needs manual reconciliation.
+  for (const eventId of possibleEvents) {
+    const [bookings, report, reportDays, rules, tickets] = await Promise.all([
+      tx.get(db.collection('bookings').where('eventId', '==', eventId).limit(1)),
+      tx.get(db.collection('ad_reports').doc(eventId)),
+      tx.get(db.collection('ad_reports').doc(eventId).collection('days').limit(1)),
+      tx.get(db.collection('marketer_rules').where('targetId', '==', eventId).limit(1)),
+      tx.get(db.collection('booking_ticket_scopes').where('eventId', '==', eventId).limit(1)),
+    ]);
+    if (report.exists || !bookings.empty || !reportDays.empty || !rules.empty || !tickets.empty) return null;
+  }
+  if (hasRef && !(await tx.get(db.collection('marketer_rules').where('targetReference', 'in', [reference, Number(reference)]).limit(1))).empty) return null;
+  const [changes, limits, notices] = submission ? await Promise.all([
+    tx.get(db.collection('ad_change_requests').where('targetId', '==', id)),
+    tx.get(db.collection('ad_change_rate_limits').where('targetId', '==', id)),
+    tx.get(db.collection('notifications').where('relatedEventId', '==', snapshot.id)),
+  ]) : [null, null, null];
+  if (changes?.docs.some(change => !['approved', 'rejected'].includes(change.get('status'))
+    || (change.get('eventId') && !possibleEvents.includes(change.get('eventId'))))) return null;
+  return {
+    changes: submission ? changes.docs : [snapshot],
+    records: [snapshot, ...(changes?.docs ?? []), ...(limits?.docs ?? []), ...(notices?.docs ?? [])],
+  };
+}
+
+async function sweepOrphans(db, { now, config, removeMedia, getReferences, dryRun = false, start }) {
+  const state = db.collection('ad_lifecycle_state').doc('orphans');
+  const saved = dryRun ? null : (await state.get()).data();
+  if (saved?.nextAt && saved.nextAt > now) return { checked: 0, removed: [], failed: 0 };
+  const cursor = start ?? saved?.cursor;
+  const kind = cursor?.startsWith('changes:') ? 'ad_change_requests' : 'ad_submissions';
+  const after = cursor?.split(':').slice(1).join(':');
+  const page = await pageFrom(db.collection(kind), after, batchLimit);
+  const removed = [];
+  let failed = 0;
+  for (const item of page.docs) {
+    try {
+      const planned = await db.runTransaction(async tx => orphanPlan(tx, db, await tx.get(item.ref), kind, now), { readOnly: true });
+      if (!planned) continue;
+      const allowedPaths = new Set(planned.records.map(doc => doc.ref.path));
+      const proposal = await resolvePurgeMedia(candidatesForMedia(null, kind === 'ad_submissions' ? item : null, {
+        bookings: [], changes: planned.changes,
+      }), allowedPaths, getReferences, config);
+      if (proposal.media.some(file => file.strict)) throw new Error('ORPHAN_HAS_NEW_MEDIA');
+      const entry = { id: item.id, collection: kind, reference: item.get('eventRef'),
+        ...(dryRun ? { eligible: true, media: proposal.media.length, skipped: proposal.skipped } : {}) };
+      if (!dryRun) {
+        await db.runTransaction(async tx => {
+          const current = await orphanPlan(tx, db, await tx.get(item.ref), kind, now);
+          if (!current || current.records.length !== allowedPaths.size || current.records.some(doc => !allowedPaths.has(doc.ref.path))) {
+            throw new Error('ORPHAN_CHANGED');
+          }
+          for (const record of current.records) tx.delete(record.ref);
+        });
+        Object.assign(entry, await removePurgeMedia(proposal, config, removeMedia));
+        console.info('Ad orphan removed:', JSON.stringify(entry));
+      }
+      removed.push(entry);
+    } catch (error) {
+      failed++;
+      console.warn('Ad orphan retained:', item.id, error.code ?? error.message);
+    }
+  }
+  const label = kind === 'ad_submissions' ? 'submissions' : 'changes';
+  const nextCursor = page.size === batchLimit ? `${label}:${page.docs.at(-1).id}` : label === 'submissions' ? 'changes:' : null;
+  if (!dryRun) await state.set({ cursor: nextCursor, nextAt: nextCursor ? null : now + 7 * dayMs }, { merge: true });
+  return { checked: page.size, removed, failed, nextCursor };
+}
+
 export async function runAdLifecycle(db, { now, config, removeMedia, getIndexes = loadAssetReferences }) {
   const stateRef = db.collection('ad_lifecycle_state').doc('discovery');
   const saved = await stateRef.get();
@@ -253,6 +400,7 @@ export async function runAdLifecycle(db, { now, config, removeMedia, getIndexes 
   let index;
   const getReferences = () => index ??= getIndexes(db, config.cloudName);
   const results = {};
+  const details = [];
   for (const snapshot of work.values()) {
     let outcome;
     try {
@@ -264,13 +412,16 @@ export async function runAdLifecycle(db, { now, config, removeMedia, getIndexes 
         lifecycleDueAt: iso(now + retryMs), lifecycleIssue: error.code ?? error.message,
       }, { lastUpdateTime: snapshot.updateTime }).catch(() => undefined);
     }
-    results[outcome] = (results[outcome] || 0) + 1;
+    if (outcome.report) details.push(outcome.report);
+    const status = outcome.outcome || outcome;
+    results[status] = (results[status] || 0) + 1;
   }
   if (legacy) await stateRef.set({
     version: adLifecycleVersion, done: legacy.size < legacyPageSize,
     cursor: legacy.size === legacyPageSize ? legacy.docs.at(-1).id : null,
   }, { merge: true });
-  return { checked: work.size, ...results, ranAt: iso(now) };
+  const orphans = await sweepOrphans(db, { now, config, removeMedia, getReferences });
+  return { checked: work.size, ...results, details, orphans, ranAt: iso(now) };
 }
 
 export async function inventoryAds(db, cursor, now, config = cloudinarySettings()) {
@@ -330,7 +481,7 @@ async function inspectPublication(db, doc, now, config, getReferences) {
       } else if (state.phase === 'purge') {
         const related = await planPurge(db, doc, sub, now, getReferences, config);
         Object.assign(entry, { eligible: true, bookings: related.bookings.length, changeRequests: related.changes.length,
-          profileLinks: related.linkedProfiles.length, media: related.media.length });
+          profileLinks: related.linkedProfiles.length, media: related.media.length, mediaSkipped: related.skipped });
       }
     }
   } catch (error) {
@@ -386,9 +537,23 @@ export function createAdCleanupHandler({
       if (req.method === 'GET') {
         const secret = process.env.CRON_SECRET;
         if (!secret || req.headers.authorization !== `Bearer ${secret}`) return res.status(401).json({ success: false, error: 'Unauthorized' });
+        if (req.query?.dryRun === '1') {
+          const cursor = req.query.cursor;
+          if (cursor && !validEventId(cursor)) return res.status(400).json({ error: 'INVALID_CURSOR' });
+          const db = getDb();
+          const config = getMediaConfig();
+          if (cursor?.startsWith('submissions:') || cursor?.startsWith('changes:')) {
+            let index;
+            const orphans = await sweepOrphans(db, { now: clock(), config, dryRun: true, start: cursor,
+              getReferences: () => index ??= loadAssetReferences(db, config.cloudName) });
+            return res.status(200).json({ readOnly: true, items: orphans.removed, nextCursor: orphans.nextCursor, failed: orphans.failed });
+          }
+          return res.status(200).json(await inventoryAds(db, cursor, clock(), config));
+        }
         if (!canWrite()) return res.status(503).json({ success: false, error: 'AD_PURGE_DISABLED' });
         const results = await runAdLifecycle(getDb(), { now: clock(), config: getMediaConfig(), removeMedia });
-        return res.status(results.failed ? 503 : 200).json({ success: !results.failed, ...results });
+        const failed = Boolean(results.failed || results.orphans.failed);
+        return res.status(failed ? 503 : 200).json({ success: !failed, ...results });
       }
       if (req.method !== 'POST') return res.status(405).json({ success: false, error: 'Method not allowed' });
       const actor = await verifyUser(req);

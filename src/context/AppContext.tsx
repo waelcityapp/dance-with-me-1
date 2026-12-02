@@ -1280,7 +1280,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const addNewEvent = async (newEv: Partial<DanceEvent>): Promise<DanceEvent> => {
     if (!user?.id) throw new Error('UNAUTHENTICATED');
     const eventId = newEv.id || `ev-${crypto.randomUUID()}`;
-    const submissionId = `sub-adm-${eventId}`;
+    const submissionId = newEv.adSubmissionId || `sub-adm-${eventId}`;
     const eventDate = newEv.eventDate || '';
     const expiry = verifiedAdExpiry(newEv);
     if (!Number.isFinite(expiry) || expiry <= Date.now()) throw new Error('INVALID_AD_EXPIRY');
