@@ -297,11 +297,14 @@ export interface SupportMessage {
   status: 'pending' | 'replied';
   userRead?: boolean;
   replyText?: string;
+  reply?: string;
   createdAt: string;
   repliedAt?: string;
 }
 
 export interface EventBooking {
+  createdAt?: string;
+  notes?: string;
   deletedFromBookingsAt?: string;
   id: string;
   eventId: string;
@@ -366,4 +369,4 @@ export interface AppAssets {
 
 export type Language = 'ar' | 'en';
 export type ThemeMode = 'light' | 'dark' | 'system';
-export type TabType = 'explore' | 'parties' | 'courses' | 'trips' | 'profile' | 'create_ad' | 'admin' | 'edit_ad_admin' | 'verification' | 'ad_reports';
+export type TabType = 'about_us' | 'explore' | 'parties' | 'courses' | 'trips' | 'profile' | 'create_ad' | 'admin' | 'edit_ad_admin' | 'verification' | 'ad_reports';

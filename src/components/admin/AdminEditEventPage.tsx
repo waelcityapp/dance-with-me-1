@@ -9,8 +9,6 @@ import {
 import { useApp } from '../../context/AppContext';
 import { DanceCategory, DanceEvent, DanceStyle, ALL_DANCE_STYLES, getStyleLabel } from '../../types';
 import { compressImage, uploadLifecycleMedia, retainReplacedMedia } from '../../utils/cloudinary';
-import { db } from '../../lib/firebase';
-import { doc, getDoc, updateDoc } from 'firebase/firestore';
 import { AdSubmission } from '../../types';
 
 interface AdminEditEventPageProps {
@@ -245,6 +243,7 @@ export const AdminEditEventPage: React.FC<AdminEditEventPageProps> = ({ onComple
         eventDate: eventDate ? new Date(eventDate).toISOString() : editingEvent.eventDate,
         eventStartTime, eventEndDate, eventEndTime,
         location: {
+          ...editingEvent.location,
           nameAr: locationNameAr,
           nameEn: locationNameEn,
           addressAr,
@@ -287,34 +286,6 @@ export const AdminEditEventPage: React.FC<AdminEditEventPageProps> = ({ onComple
       // Just update existing
       if (!await updateEvent(baseUpdatedData, true)) throw new Error('AD_UPDATE_FAILED');
 
-      // Sync with ad_submissions in Firestore if matching doc exists
-      if (editingEvent.id) {
-        try {
-          const adDocRef = doc(db, 'ad_submissions', editingEvent.id);
-          const adSnap = await getDoc(adDocRef);
-          if (adSnap.exists()) {
-            await updateDoc(adDocRef, {
-              'eventData.contact.organizerName': organizerName.trim(),
-              'eventData.contact.phone': phone,
-              'eventData.contact.whatsapp': whatsapp,
-              'eventData.titleAr': titleAr,
-              'eventData.titleEn': titleEn,
-              'eventData.descriptionAr': descAr,
-              'eventData.descriptionEn': descEn,
-              'eventData.location.nameAr': locationNameAr,
-              'eventData.location.nameEn': locationNameEn,
-              'eventData.priceAr': priceAr,
-              'eventData.priceEn': priceEn,
-              'eventData.mediaUrl': mediaUrl,
-              'eventData.mediaType': mediaType,
-              eventData: baseUpdatedData
-            });
-          }
-        } catch (syncErr) {
-          console.warn("Could not sync ad_submissions doc:", syncErr);
-        }
-      }
-
       // Sync with local storage ad submissions
       try {
         const localSubsRaw = localStorage.getItem('dwm_ad_submissions');
@@ -324,6 +295,7 @@ export const AdminEditEventPage: React.FC<AdminEditEventPageProps> = ({ onComple
             if (s.id === editingEvent.id || (s.eventData && s.eventData.id === editingEvent.id)) {
               return {
                 ...s,
+                adType: baseUpdatedData.adType,
                 eventData: baseUpdatedData
               };
             }

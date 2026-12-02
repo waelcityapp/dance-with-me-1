@@ -24,11 +24,12 @@ interface EventCardProps {
   hideAdminControls?: boolean;
   isHighlighted?: boolean;
   isAdPreview?: boolean;
+  previewLanguage?: 'ar' | 'en';
 }
 
-export const EventCard: React.FC<EventCardProps> = ({ event, index, onOpenMap, onOpenShare, overrideAdType, isFavoritesTab, hideAdminControls, isHighlighted, isAdPreview }) => {
+export const EventCard: React.FC<EventCardProps> = ({ event, index, onOpenMap, onOpenShare, overrideAdType, isFavoritesTab, hideAdminControls, isHighlighted, isAdPreview, previewLanguage }) => {
   const { 
-    lang, 
+    lang: appLanguage,
     toggleLikeEvent, 
     user, 
     bookTicket, 
@@ -42,6 +43,7 @@ export const EventCard: React.FC<EventCardProps> = ({ event, index, onOpenMap, o
     openAdReport
   } = useApp();
 
+  const lang = previewLanguage || appLanguage;
   const eventDate = recordedEventDate(event);
   const start = cairoEventStart(eventDate.slice(0, 10), event.eventStartTime);
   const startLabel = start && new Intl.DateTimeFormat(lang === 'ar' ? 'ar-EG' : 'en-US', {
@@ -78,7 +80,7 @@ export const EventCard: React.FC<EventCardProps> = ({ event, index, onOpenMap, o
 
   const startVideoPlayback = () => {
     if (!videoRef.current) return;
-    if (!playbackCountedRef.current) {
+    if (!isAdPreview && !playbackCountedRef.current) {
       const reservation = reserveVideoPlay(event.id, viewerKey);
       if (!reservation.allowed) {
         videoRef.current.pause();
@@ -211,7 +213,7 @@ export const EventCard: React.FC<EventCardProps> = ({ event, index, onOpenMap, o
           <span className={`rounded-lg px-2.5 py-0.5 text-[10px] font-bold border backdrop-blur-md shadow-md ${currentCat.color}`}>
             {lang === 'ar' ? currentCat.ar : currentCat.en}
           </span>
-          {user?.isAdmin && !hideAdminControls && (
+          {user?.isAdmin && !hideAdminControls && !isAdPreview && (
             <span 
               className="flex h-6 px-2 items-center justify-center rounded-lg bg-neutral-950/90 border border-amber-500/30 text-[10px] font-extrabold text-amber-400 font-mono shadow-md backdrop-blur-sm" 
               title={lang === 'ar' ? 'الترتيب في الصفحة' : 'Page order'}
@@ -251,7 +253,7 @@ export const EventCard: React.FC<EventCardProps> = ({ event, index, onOpenMap, o
 
 
       {/* Admin Floating Control Toolbar */}
-      {user?.isAdmin && !hideAdminControls && (
+      {user?.isAdmin && !hideAdminControls && !isAdPreview && (
         <div className="absolute top-14 left-4 right-4 z-30 flex flex-wrap gap-2 justify-end pointer-events-none">
           <button
             type="button"
@@ -503,7 +505,7 @@ export const EventCard: React.FC<EventCardProps> = ({ event, index, onOpenMap, o
           <div 
             onClick={() => {
               onOpenMap(event);
-              logAnalyticsEvent('clicks_maps');
+              if (!isAdPreview) logAnalyticsEvent('clicks_maps');
             }}
             className="flex items-start justify-between gap-2 text-neutral-950 dark:text-neutral-300 hover:text-amber-600 dark:hover:text-amber-400 cursor-pointer group/map transition-colors pt-1 border-t border-neutral-100 dark:border-neutral-800/60"
           >
@@ -533,7 +535,7 @@ export const EventCard: React.FC<EventCardProps> = ({ event, index, onOpenMap, o
         </div>
 
         {/* Admin Event Reference Number Badge */}
-        {user?.isAdmin && !hideAdminControls && event.eventRef && (
+        {user?.isAdmin && !hideAdminControls && !isAdPreview && event.eventRef && (
           <div className="mb-3 px-3 py-1.5 rounded-xl bg-indigo-50 dark:bg-indigo-950/40 border border-indigo-200 dark:border-indigo-500/20 text-indigo-900 dark:text-indigo-400 font-mono text-xs flex items-center justify-between">
             <span className="font-semibold">{lang === 'ar' ? 'الرقم المرجعي (أدمن فقط):' : 'Reference Number (Admin Only):'}</span>
             <span className="font-bold bg-white dark:bg-indigo-500/10 text-neutral-950 dark:text-indigo-300 px-2 py-0.5 rounded border border-indigo-200 dark:border-indigo-500/30">{event.eventRef}</span>
@@ -541,7 +543,7 @@ export const EventCard: React.FC<EventCardProps> = ({ event, index, onOpenMap, o
         )}
 
         {/* Admin Event Creator Info Badge */}
-        {user?.isAdmin && !hideAdminControls && (
+        {user?.isAdmin && !hideAdminControls && !isAdPreview && (
           <div 
             onClick={(e) => {
               if (event.creatorId) {
@@ -572,7 +574,7 @@ export const EventCard: React.FC<EventCardProps> = ({ event, index, onOpenMap, o
         )}
 
         {/* Admin Direct Mobile Push Broadcast Bar */}
-        {user?.isAdmin && !hideAdminControls && (
+        {user?.isAdmin && !hideAdminControls && !isAdPreview && (
           <div className="mb-3 px-3.5 py-2.5 rounded-2xl bg-gradient-to-r from-amber-500/15 via-amber-500/5 to-transparent border border-amber-500/30 flex items-center justify-between gap-2 shadow-sm">
             <div className="flex items-center gap-2 text-xs text-amber-900 dark:text-amber-300 font-bold">
               <Smartphone className="w-4 h-4 text-amber-500 shrink-0" />
@@ -611,6 +613,7 @@ export const EventCard: React.FC<EventCardProps> = ({ event, index, onOpenMap, o
                     onClick={(e) => {
                       e.preventDefault();
                       e.stopPropagation();
+                      if (isAdPreview) return;
                       setSelectedViewsEvent(event);
                     }}
                     className={`flex h-10 items-center justify-center gap-1.5 rounded-xl px-2.5 sm:px-3 text-xs font-bold transition-all cursor-pointer active:scale-95 shadow-2xs shrink-0 ${
@@ -662,6 +665,7 @@ export const EventCard: React.FC<EventCardProps> = ({ event, index, onOpenMap, o
               <button
                 onClick={(e) => {
                   e.preventDefault();
+                  if (isAdPreview) return;
                   if (!user?.isAdmin) recordAdReportAction(event.id, 'phone');
                   if (!user) {
                     openGuestAlert('contact');
@@ -679,6 +683,7 @@ export const EventCard: React.FC<EventCardProps> = ({ event, index, onOpenMap, o
               <button
                 onClick={(e) => {
                   e.preventDefault();
+                  if (isAdPreview) return;
                   if (!user?.isAdmin) recordAdReportAction(event.id, 'whatsapp');
                   if (!user) {
                     openGuestAlert('contact');
@@ -713,7 +718,7 @@ export const EventCard: React.FC<EventCardProps> = ({ event, index, onOpenMap, o
                   onClick={(e) => {
                     e.stopPropagation();
                     e.preventDefault();
-                    toggleLikeEvent(event.id);
+                    if (!isAdPreview) toggleLikeEvent(event.id);
                   }}
                   className="flex h-10 items-center gap-1.5 rounded-xl px-3 text-xs font-bold border border-red-500/30 bg-red-600/10 text-red-500 hover:bg-red-600 hover:text-white transition-all cursor-pointer shrink-0"
                   title={lang === 'ar' ? 'إزالة من المفضلة' : 'Remove from Favorites'}
@@ -725,7 +730,7 @@ export const EventCard: React.FC<EventCardProps> = ({ event, index, onOpenMap, o
                 <motion.button
                   whileHover={{ scale: 1.05 }}
                   whileTap={{ scale: 0.95 }}
-                  onClick={(e) => toggleLikeEvent(event.id, e.currentTarget)}
+                  onClick={(e) => { if (!isAdPreview) toggleLikeEvent(event.id, e.currentTarget); }}
                   className={`flex h-10 items-center gap-1.5 rounded-xl px-2.5 sm:px-3 text-xs font-bold border transition-all cursor-pointer shrink-0 ${
                     isLiked
                       ? 'bg-red-600 text-white border-red-500 shadow-md'
@@ -751,7 +756,7 @@ export const EventCard: React.FC<EventCardProps> = ({ event, index, onOpenMap, o
                 <motion.button
                   whileHover={{ scale: 1.01 }}
                   whileTap={{ scale: 0.98 }}
-                  onClick={() => bookTicket(event.id)}
+                  onClick={() => { if (!isAdPreview) bookTicket(event.id); }}
                   className="w-full flex h-11 items-center justify-center rounded-xl px-4 text-sm font-black transition-all bg-amber-500 text-neutral-950 hover:bg-amber-400 active:scale-[0.99] shadow-sm hover:shadow-md cursor-pointer"
                 >
                   <span>{!event.priceAr?.trim() && !event.priceEn?.trim() ? (lang === 'ar' ? 'احجز باسمك' : 'Book by name') : (lang === 'ar' ? 'احجز الآن' : 'Book Now')}</span>
@@ -776,7 +781,7 @@ export const EventCard: React.FC<EventCardProps> = ({ event, index, onOpenMap, o
         titleAr={event.titleAr}
         titleEn={event.titleEn}
         videoId={event.id}
-        viewerKey={viewerKey}
+        viewerKey={isAdPreview ? undefined : viewerKey}
         initialPlaybackCounted={playbackCountedRef.current}
       />
       {/* Broadcast Push Modal for Admins */}

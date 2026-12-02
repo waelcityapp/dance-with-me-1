@@ -41,6 +41,10 @@ service cloud.firestore {
     // Users may submit ads, but submissions remain private to their owner
     // until an admin approves them.
     match /ad_submissions/{submissionId} {
+      // Creation transactions read their new document before writing it.
+      // Only a missing document may be read without an existing owner field.
+      allow get: if isSignedIn()
+        && !exists(/databases/$(database)/documents/ad_submissions/$(submissionId));
       allow read: if isAdmin()
         || (isSignedIn() && resource.data.advertiserId == request.auth.uid);
       function rejectionFields() {

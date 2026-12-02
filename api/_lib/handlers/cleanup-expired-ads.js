@@ -649,6 +649,10 @@ export async function scanAdLifecyclePage(db, cursor, now) {
           if (data.renewalRequestId) entry.pendingRenewalId = data.renewalRequestId;
           const linked = await findSubmission(db, doc);
           entry.verifiedSubmissionId = linked?.id ?? null;
+          entry.savedLifecycleIssue = data.lifecycleIssue ?? null;
+          entry.adType = data.adType ?? null;
+          entry.requestAdType = linked?.get('adType') ?? null;
+          if (entry.requestAdType && entry.adType && entry.requestAdType !== entry.adType) issues.push('AD_TYPE_MISMATCH');
           if (linked && !entry.published) issues.push('LINKED_UNPUBLISHED_RECORD');
         }
       } else if (collection === 'ad_submissions') {
@@ -756,6 +760,7 @@ async function inspectPublication(db, doc, now, config, getReferences) {
   const state = getAdLifecycle(dates.expiresAt, now);
   const entry = { id: doc.id, reference: data.eventRef, titleAr: data.titleAr, titleEn: data.titleEn,
     adType: data.adType, lifecycleIssue: data.lifecycleIssue,
+    savedLifecycleIssue: data.lifecycleIssue ?? null,
     phase: isPublishedAd(data) ? state.phase : 'unpublished',
     expiry: Number.isFinite(dates.expiresAt) ? iso(dates.expiresAt) : undefined,
     deadline: state.deadline ? iso(state.deadline) : undefined,
@@ -766,6 +771,9 @@ async function inspectPublication(db, doc, now, config, getReferences) {
   try {
     const sub = await findSubmission(db, doc);
     Object.assign(entry, { submissionId: sub?.id, invoiceNumber: sub?.get('invoiceNumber') });
+    // Keep the historical flag visible while reporting the freshly verified link separately.
+    entry.publicationLinkVerified = Boolean(sub);
+    if (sub && entry.lifecycleIssue === 'AD_PUBLICATION_OR_LINK_UNVERIFIED') entry.lifecycleIssue = null;
     if (state.phase === 'unknown') entry.issue = dates.issue ?? 'AD_SUBMISSION_OWNERSHIP_UNVERIFIED';
     if (state.phase === 'purge' || data.renewalRequestId) {
       const pending = await db.runTransaction(tx => pendingAdRenewal(tx, db, doc, sub, dates.expiresAt), { readOnly: true });

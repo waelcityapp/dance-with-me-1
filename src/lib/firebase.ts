@@ -1,9 +1,11 @@
+import { isLocalQa, localQaProjectId } from './localQa';
 import { defaultAdPricing } from '../../shared/adPricing.js';
 import { hasValidSubmissionEnd, isValidMediaUrl, isAdPurgeLocked, verifiedAdExpiry, adLifecycleVersion, adRenewalDeadline, hasAdPublicationIdentity, sameAdPublicationIdentity, linkedAdSubmission } from '../../shared/eventExpiry.js';
 export { isValidMediaUrl };
 import { initializeApp, getApps } from 'firebase/app';
 import { 
-  getFirestore, 
+  getFirestore,
+  connectFirestoreEmulator,
   collection, 
   doc, 
   setDoc,
@@ -20,7 +22,8 @@ import {
   runTransaction
 } from 'firebase/firestore';
 import { 
-  getAuth, 
+  getAuth,
+  connectAuthEmulator,
   signInWithPopup, 
   GoogleAuthProvider, 
   createUserWithEmailAndPassword, 
@@ -35,9 +38,9 @@ import { createLiveNotificationTracker } from './liveNotifications';
 
 // Construct dynamic firebase configuration preferring env variables, falling back to local config json
 export const resolvedFirebaseConfig = {
-  apiKey: (import.meta as any).env.VITE_FIREBASE_API_KEY || firebaseConfig.apiKey,
-  authDomain: 'cityeve.online',
-  projectId: (import.meta as any).env.VITE_FIREBASE_PROJECT_ID || firebaseConfig.projectId,
+  apiKey: isLocalQa ? 'demo-key' : (import.meta as any).env.VITE_FIREBASE_API_KEY || firebaseConfig.apiKey,
+  authDomain: isLocalQa ? 'localhost' : 'cityeve.online',
+  projectId: isLocalQa ? localQaProjectId : (import.meta as any).env.VITE_FIREBASE_PROJECT_ID || firebaseConfig.projectId,
   storageBucket: (import.meta as any).env.VITE_FIREBASE_STORAGE_BUCKET || firebaseConfig.storageBucket,
   messagingSenderId: (import.meta as any).env.VITE_FIREBASE_MESSAGING_SENDER_ID || firebaseConfig.messagingSenderId,
   appId: (import.meta as any).env.VITE_FIREBASE_APP_ID || firebaseConfig.appId,
@@ -51,9 +54,11 @@ export const databaseId = '(default)';
 
 // Initialize Firebase App gracefully
 const app = !getApps().length ? initializeApp(resolvedFirebaseConfig) : getApps()[0];
+if (isLocalQa && app.options.projectId !== localQaProjectId) throw new Error('LOCAL_QA_PROJECT_MISMATCH');
 
 // Always use CityEve's primary Firestore database.
 export const db = getFirestore(app);
+if (isLocalQa) connectFirestoreEmulator(db, '127.0.0.1', 8185);
 
 /**
  * Recursively removes keys with `undefined` values from an object or array so Firestore setDoc/updateDoc doesn't fail.
@@ -79,6 +84,7 @@ export function sanitizeForFirestore<T>(data: T): T {
 
 // Initialize Firebase Authentication
 export const auth = getAuth(app);
+if (isLocalQa) connectAuthEmulator(auth, 'http://127.0.0.1:9195', { disableWarnings: true });
 export const googleProvider = new GoogleAuthProvider();
 
 /**
@@ -305,6 +311,7 @@ export async function saveEventToFirestore(event: DanceEvent, { publish = false,
               tx.update(subRef, sanitizeForFirestore({
                 titleAr: nextEvent.titleAr, titleEn: nextEvent.titleEn,
                 descriptionAr: nextEvent.descriptionAr, descriptionEn: nextEvent.descriptionEn,
+                adType: nextEvent.adType,
                 category: nextEvent.category, subcategory: nextEvent.subcategory, styles: nextEvent.styles,
                 mediaUrl: nextEvent.mediaUrl, mediaType: nextEvent.mediaType, thumbnailUrl: nextEvent.thumbnailUrl,
                 retiredMediaUrls: nextEvent.retiredMediaUrls, eventData: nextEvent,
@@ -482,6 +489,7 @@ export async function markNotificationAsReadInFirestore(id: string): Promise<voi
  * Save notification to Firestore
  */
 export async function saveNotificationToFirestore(notif: NotificationItem): Promise<boolean> {
+  if (isLocalQa) return false;
   try {
     if (!notif) return false;
     const notifId = notif.id ? String(notif.id).trim() : `notif-${Date.now()}`;
@@ -940,7 +948,7 @@ export async function fetchPricingConfigOnce() {
     const ref = doc(db, 'app_config', 'pricing');
     const docSnap = await getDoc(ref);
     if (docSnap.exists()) {
-      return docSnap.data();
+      return { ...DEFAULT_PRICING_CONFIG, ...docSnap.data() };
     }
   } catch (error) {
     console.error('Error fetching pricing config:', error);

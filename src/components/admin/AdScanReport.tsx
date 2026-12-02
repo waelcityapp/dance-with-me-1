@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { summarizeAdScan } from '../../../shared/adScanPresentation.js';
 
 const issueLabels: Record<string, [string, string]> = {
+  AD_TYPE_MISMATCH: ['نوع الإعلان المنشور مختلف عن نوع الطلب المعتمد. راجع آخر تعديل للنوع.', 'The publication type differs from its approved request. Review the latest type change.'],
   PUBLICATION_NOT_VERIFIED: ['تعذر تأكيد ارتباط طلب الإعلان بسجل نشره.', 'The link between the ad request and its publication could not be verified.'],
   PUBLICATION_RECORD_EXISTS: ['يوجد سجل نشر أو سجل قديم يمنع الحذف حتى يتم التحقق منه.', 'An existing publication or legacy record blocks deletion until verified.'],
   AD_PUBLICATION_OR_LINK_UNVERIFIED: ['تعذر التحقق من بيانات ربط الإعلان بالنشر.', 'Publication ownership or linkage could not be verified.'],
@@ -69,10 +70,10 @@ export function AdScanReport({ report, lang }: { report: any; lang: 'ar' | 'en' 
       </div>
       {!visible.length && <p className="rounded-xl border border-slate-200 p-4 dark:border-neutral-700">{ar ? 'لا توجد مشكلات في النتائج المتاحة.' : 'No issues found in the available results.'}</p>}
       {visible.map(group => {
-        const candidates = group.records.flatMap(row => Array.isArray(row.candidates) ? row.candidates : []);
-        const missingOriginal = candidates.some(row => row.recordedIdMatches && !row.exists);
-        const emptyReplacement = candidates.some(row => row.exists && row.placeholder && !row.recordedIdMatches);
-        const unlinkedExisting = candidates.some(row => row.exists && !row.placeholder && !row.hasOwner && !row.linkedSubmissionId);
+        const candidates = group.records.flatMap((row: Record<string, any>) => Array.isArray(row.candidates) ? row.candidates : []);
+        const missingOriginal = candidates.some((row: Record<string, any>) => row.recordedIdMatches && !row.exists);
+        const emptyReplacement = candidates.some((row: Record<string, any>) => row.exists && row.placeholder && !row.recordedIdMatches);
+        const unlinkedExisting = candidates.some((row: Record<string, any>) => row.exists && !row.placeholder && !row.hasOwner && !row.linkedSubmissionId);
         const messages = new Set<string>();
         if (missingOriginal && emptyReplacement) messages.add(ar ? 'سجل النشر الأصلي مفقود، ويوجد سجل فارغ يحمل الرقم المرجعي نفسه.' : 'The original publication is missing; an empty record has the same reference.');
         else if (unlinkedExisting) messages.add(ar ? 'سجل النشر موجود، لكنه لا يحتوي على معرّف المالك أو رابط طلب الإعلان.' : 'The publication exists but has neither an owner ID nor a request link.');
@@ -96,8 +97,11 @@ export function AdScanReport({ report, lang }: { report: any; lang: 'ar' | 'en' 
           <details className="border-t border-slate-100 pt-2 dark:border-neutral-700">
             <summary className="cursor-pointer text-xs font-semibold text-blue-700 dark:text-blue-300">{ar ? 'تفاصيل الفحص' : 'Inspection details'}</summary>
             <div className="mt-2 space-y-2 text-xs">
-              {group.records.map(row => <div key={row.collection + ':' + row.id} className="break-words">
+              {group.records.map((row: Record<string, any>) => <div key={row.collection + ':' + row.id} className="break-words">
                 <p>{ar ? ({ events: 'سجل النشر', ad_submissions: 'طلب الإعلان', ad_change_requests: 'طلب التعديل' } as Record<string, string>)[row.collection] || 'سجل' : row.collection}: <span dir="ltr">{row.id}</span></p>
+                {row.savedLifecycleIssue && <p className="text-amber-700 dark:text-amber-400">
+                  {ar ? 'تنبيه محفوظ من فحص سابق: ' : 'Stored warning from an earlier inspection: '}<span dir="ltr">{String(row.savedLifecycleIssue)}</span>
+                </p>}
                 {row.inspectionError && <p dir="ltr" className="break-all text-slate-500 dark:text-slate-400">{row.inspectionError}</p>}
                 {Array.isArray(row.issues) && row.issues.map((code: string) => <p key={code} dir="ltr" className="break-all text-slate-500 dark:text-slate-400">{code}</p>)}
               </div>)}
