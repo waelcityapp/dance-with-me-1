@@ -18,8 +18,8 @@ import type { AdRenewalDraft } from '../../types';
 import { getAdSubmissionReviewKind } from '../../lib/reviewAdSubmission';
 
 import {
-  adRenewalDeadline, advertiserAdAction, dateMillis, dayMs, findLinkedPublishedAd, formatRenewalCountdown, getAdLifecycle, getAdSubmissionState, hourMs,
-  isAdPurgeLocked, verifiedAdExpiry,
+  adExpiryDetails, adRenewalDeadline, advertiserAdAction, dateMillis, dayMs, findLinkedPublishedAd, formatRenewalCountdown, getAdLifecycle, getAdSubmissionState, hourMs,
+  isAdPurgeLocked, scheduledEventEnd, verifiedAdExpiry,
 } from '../../../shared/eventExpiry.js';
 
 import { adStateLabel } from '../../utils/adStateLabel';
@@ -931,6 +931,9 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
             {myUserAdSubmissions.map((sub) => {
               const linkedEvent = findLinkedEvent(sub);
               const expiresAt = verifiedAdExpiry(linkedEvent, linkedEvent?.id, sub, sub.id);
+              const verifiedDates = eventsVerified && linkedEvent ? adExpiryDetails(linkedEvent) : null;
+              const eventEndsAt = verifiedDates?.eventEnd ?? scheduledEventEnd(sub.eventData);
+              const packageEndsAt = verifiedDates?.publicationEnd ?? dateMillis(sub.expiresAt);
               const renewal = getAdLifecycle(expiresAt, renewalNow);
               const state = getAdSubmissionState(sub, linkedEvent, renewalNow);
               const isExpired = state === 'expired';
@@ -1406,10 +1409,20 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                         </span>
                       </div>
                       <div>
-                        <span className="text-slate-400 dark:text-neutral-500 block">{lang === 'ar' ? 'تاريخ الانتهاء' : 'Expiry Date'}</span>
+                        <span className="text-slate-400 dark:text-neutral-500 block">{lang === 'ar' ? 'انتهاء عرض الإعلان' : 'Ad display ends'}</span>
                         <span className="text-slate-600 dark:text-neutral-300 font-mono font-semibold">
-                          {sub.expiresAt ? new Date(sub.expiresAt).toLocaleDateString(lang === 'ar' ? 'ar-EG' : 'en-US') : (lang === 'ar' ? 'يحدد عند التفعيل' : 'On Approval')}
+                          {verifiedDates && Number.isFinite(expiresAt) ? renewalDateFormat.format(expiresAt)
+                            : sub.status === 'pending' && !linkedEvent
+                              ? (lang === 'ar' ? 'يُحدد عند النشر' : 'Set at publication')
+                              : (lang === 'ar' ? 'موعد انتهاء العرض غير مؤكد' : 'Display end unverified')}
                         </span>
+                        {Number.isFinite(eventEndsAt) && <p className="mt-1 text-slate-600 dark:text-neutral-300">
+                          {lang === 'ar' ? 'نهاية الفعالية ' : 'Event ends '}<span>{renewalDateFormat.format(eventEndsAt)}</span>
+                        </p>}
+                        {Number.isFinite(packageEndsAt) && packageEndsAt !== verifiedDates?.expiresAt
+                          && <p className="mt-1 text-slate-600 dark:text-neutral-300">
+                            {lang === 'ar' ? 'نهاية الباقة المسجّلة ' : 'Recorded package end '}<span>{renewalDateFormat.format(packageEndsAt)}</span>
+                          </p>}
                       </div>
                     </div>
                   )}
