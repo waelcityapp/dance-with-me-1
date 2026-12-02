@@ -1,4 +1,5 @@
 import test from 'node:test';
+import { legacyPlaceholderCleanup } from '../api/_lib/legacyPlaceholderCleanup.js';
 import assert from 'node:assert/strict';
 import { adExpiryDetails, adLifecycleVersion, adRenewalDeadline, advertiserAdAction, dateMillis, dayMs, findLinkedPublishedAd, formatRenewalCountdown, getAdLifecycle, getAdSubmissionState, getPublishedAdState, hasValidSubmissionEnd, hasAdPublicationIdentity, sameAdPublicationIdentity, hourMs, isPublishedAdExpired, legacyEventExpiry, verifiedAdExpiry } from '../shared/eventExpiry.js';
 import { auditAdReference, createAdCleanupHandler, inventoryAds, resolvePurgeMedia, runAdLifecycle, scanAdLifecyclePage } from '../api/_lib/handlers/cleanup-expired-ads.js';
@@ -25,6 +26,7 @@ function store(initial = {}, updateTimes = {}) {
       id, path,
       get: async () => snapshot(path),
       collection: name => query(path + '/' + name),
+      listCollections: async () => [...new Set([...records.keys()].filter(key => key.startsWith(path + '/')).map(key => key.slice(path.length + 1).split('/')[0]))],
       update: async patch => {
         effects.push(['update', path]);
         const data = { ...records.get(path), ...patch };
@@ -923,4 +925,53 @@ test('legacy empty records are inspected for retained fields and dependencies wi
   assert.ok(old.legacyEmpty.retainedContent.includes('contact'));
   assert.equal(old.legacyEmpty.retainedContent.includes('titleEn'), false);
   assert.deepEqual(db.effects, []);
+});
+
+test('legacy cleanup plans and atomically deletes verified placeholders and only their references, retaining linked ad requests', async () => {
+  const a = 'ev-100', b = 'ev-200';
+  const db = store({
+    ['events/' + a]: {isEmpty:true,eventRef:1015,creatorId:'owner',titleEn:'',priceEn:'250 EGP'},
+    ['events/' + b]: {isEmpty:true,eventRef:1022,creatorId:'owner'},
+    'events/live': {eventRef:3881,creatorId:'owner',titleEn:'Live'},
+    'ad_submissions/old': {status:'archived',advertiserId:'owner',eventRef:1015,eventData:{id:'missing-old',eventRef:1015}},
+    'notifications/old': {relatedEventId:a}, 'notifications/live': {relatedEventId:'live'},
+    'users/profile': {likedEventIds:[a,b,'live'],bookedEventIds:[b,'live'],name:'keep'},
+    'event_reference_state/event-past': {eventRef:4000},
+  });
+  const plan = await legacyPlaceholderCleanup(db,[a,b]);
+  assert.equal(plan.planned.length,2); assert.equal(plan.planned[0].retainedSubmissionId,'old');
+  assert.equal(plan.referenceFloor,4000); assert.deepEqual(db.effects,[]);
+  const applied = await legacyPlaceholderCleanup(db,[a,b],{apply:true});
+  assert.equal(applied.applied,true);
+  for (const path of ['events/'+a,'events/'+b,'notifications/old']) assert.equal(db.records.has(path),false);
+  for (const path of ['events/live','ad_submissions/old','notifications/live','event_reference_state/event-past']) assert.equal(db.records.has(path),true);
+  assert.deepEqual(db.records.get('users/profile'),{likedEventIds:['live'],bookedEventIds:['live'],name:'keep'});
+  assert.equal(db.records.get('event_reference_state/counter').lastReference,4000);
+});
+
+test('legacy cleanup refuses the entire selected batch if any record has protected or conflicting dependencies', async () => {
+  const a='ev-100',b='ev-200';
+  for (const extra of [
+    {'bookings/protected':{eventId:b}},
+    {['ad_reports/'+b+'/days/d']:{views:1}},
+    {'events/other':{eventRef:1022}},
+    {'ad_submissions/wrong':{eventRef:1022,status:'archived',advertiserId:'different',eventData:{id:'missing'}}},
+    {['events/'+b+'/nested/one']:{value:true}},
+    {'notifications/conflict':{relatedEventId:b,targetEventId:'live'}},
+    {['events/'+b]:{isEmpty:false,eventRef:1022}},
+  ]) {
+    const db=store({['events/'+a]:{isEmpty:true,eventRef:1015},['events/'+b]:{isEmpty:true,eventRef:1022,creatorId:'owner'},...extra});
+    const result=await legacyPlaceholderCleanup(db,[a,b],{apply:true});
+    assert.equal(result.applied,false); assert.equal(result.blocked.length,1); assert.deepEqual(db.effects,[]);
+  }
+});
+
+test('legacy cleanup endpoint remains admin-only and write-disabled on preview', async () => {
+  const db=store({'users/admin':{isAdmin:true},'events/ev-100':{isEmpty:true,eventRef:1015}});
+  const handler=createAdCleanupHandler({getDb:()=>db,verifyUser:async req=>({uid:req.actor}),canWrite:()=>false,clock:()=>now});
+  const body={action:'plan-legacy-cleanup',eventIds:['ev-100']};
+  assert.equal((await invoke(handler,{method:'POST',actor:'member',body})).code,403);
+  assert.equal((await invoke(handler,{method:'POST',actor:'admin',body})).code,200);
+  assert.equal((await invoke(handler,{method:'POST',actor:'admin',body:{...body,action:'apply-legacy-cleanup',confirmation:'DELETE_LEGACY_PLACEHOLDERS'}})).code,403);
+  assert.deepEqual(db.effects,[]);
 });

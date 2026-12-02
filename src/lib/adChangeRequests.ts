@@ -90,6 +90,12 @@ export async function loadAdLifecycleInventory(cursor?: string) {
   });
 }
 
+export function planLegacyCleanup(eventIds: string[]) {
+  return lifecycleRequest<{ readOnly: true; planned: { id: string; reference: number; retainedSubmissionId: string | null; notifications: number; profiles: number }[]; blocked: { id: string; reference: number | null; reason: string }[]; referenceFloor: number; notifications: number; profiles: number; canApply: boolean }>({
+    action: 'plan-legacy-cleanup', eventIds,
+  });
+}
+
 export function scanAdLifecyclePage(cursor?: string) {
   return lifecycleRequest<{ readOnly: true; collection: string; scanned: number; items: Record<string, unknown>[]; nextCursor: string | null }>({
     action: 'scan-all-ads', cursor,

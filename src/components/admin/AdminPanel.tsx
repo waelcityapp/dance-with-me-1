@@ -90,7 +90,7 @@ import {
 
 import { compressImage, uploadToCloudinary, deleteFromCloudinary } from '../../utils/cloudinary';
 import { sendBroadcastPushNotification, getPushSubscribersCount, playNotificationChime } from '../../lib/pushNotifications';
-import { loadAdChangeRequests, reviewAdChangeRequest, loadAdLifecycleInventory, reserveAdReference, auditAdReference, scanAdLifecyclePage } from '../../lib/adChangeRequests';
+import { loadAdChangeRequests, reviewAdChangeRequest, loadAdLifecycleInventory, reserveAdReference, auditAdReference, scanAdLifecyclePage, planLegacyCleanup } from '../../lib/adChangeRequests';
 import { getAdSubmissionReviewKind, reviewAdSubmission } from '../../lib/reviewAdSubmission';
 
 type AdLanguageResolution = ReturnType<typeof resolveSubmissionLanguage>;
@@ -155,6 +155,7 @@ export const AdminPanel: React.FC = () => {
   const [dbSubTab, setDbSubTab] = useState<'events' | 'submissions' | 'notifications' | 'schema'>('events');
   const [auditReference, setAuditReference] = useState('');
   const [fullAdScan, setFullAdScan] = useState<number | null>(null);
+  const [planningLegacyCleanup, setPlanningLegacyCleanup] = useState(false);
   const [selectedJsonDoc, setSelectedJsonDoc] = useState<{ id: string; title: string; data: any } | null>(null);
   const [qrEventDoc, setQrEventDoc] = useState<{ id: string; title: string; bookingOccurrenceId?: string } | null>(null);
   const [viewingAttendeesEvent, setViewingAttendeesEvent] = useState<DanceEvent | null>(null);
@@ -1539,6 +1540,19 @@ export const AdminPanel: React.FC = () => {
     }
   };
 
+  const openLegacyCleanupPlan = async (report: any) => {
+    if (planningLegacyCleanup) return;
+    const ids = (report.items || []).filter((item: any) => item.collection === 'events' && item.placeholder === true).map((item: any) => item.id);
+    if (!ids.length || ids.length > 20 || report.error) return;
+    setPlanningLegacyCleanup(true);
+    try {
+      const plan = await planLegacyCleanup(ids);
+      setSelectedJsonDoc({ id: 'legacy-cleanup-plan', title: lang === 'ar' ? 'خطة تنظيف السجلات القديمة — قراءة فقط' : 'Legacy cleanup plan — read only', data: plan });
+    } catch {
+      alert(lang === 'ar' ? 'تعذر تجهيز خطة التنظيف.' : 'Could not prepare cleanup plan.');
+    } finally { setPlanningLegacyCleanup(false); }
+  };
+
   const openLifecycleInventory = async (cursor?: string) => {
     try {
       const result = await loadAdLifecycleInventory(cursor);
@@ -1837,12 +1851,30 @@ export const AdminPanel: React.FC = () => {
                 <div className="flex-1 min-h-0 overflow-auto my-3 px-1">
                   <AdScanReport report={selectedJsonDoc.data} lang={lang} />
                 </div>
+              ) : selectedJsonDoc.id === 'legacy-cleanup-plan' ? (
+                <div dir={lang === 'ar' ? 'rtl' : 'ltr'} className="flex-1 min-h-0 overflow-auto my-3 rounded-xl bg-neutral-950 p-3 text-white space-y-3">
+                  <p className="text-sm">{lang === 'ar' ? 'هذه خطة للقراءة فقط. لم يتم حذف أي سجل.' : 'Read-only plan. No records deleted.'}</p>
+                  <p className="text-sm">{lang === 'ar' ? 'جاهزة للتنظيف: ' : 'Ready for cleanup: '}{selectedJsonDoc.data.planned.length} • {lang === 'ar' ? 'تحتاج مراجعة: ' : 'Blocked: '}{selectedJsonDoc.data.blocked.length}</p>
+                  <p className="text-sm">{lang === 'ar' ? 'الإشعارات المرتبطة: ' : 'Linked notifications: '}{selectedJsonDoc.data.notifications} • {lang === 'ar' ? 'الحسابات المرتبطة: ' : 'Linked profiles: '}{selectedJsonDoc.data.profiles}</p>
+                  <p className="text-sm">{lang === 'ar' ? 'الحد الأدنى لعداد الأرقام المرجعية: ' : 'Reference counter floor: '}{selectedJsonDoc.data.referenceFloor}</p>
+                  {selectedJsonDoc.data.planned.map((item: any) => <div key={item.id} className="rounded-lg border border-white/10 p-2 text-sm">
+                    {item.reference} — {lang === 'ar' ? 'سجل قديم مؤهل للتنظيف' : 'Eligible legacy record'}
+                    {item.retainedSubmissionId && <p className="text-xs text-amber-300">{lang === 'ar' ? 'طلب الإعلان سيظل محفوظًا لحين مراجعته.' : 'Linked ad request will be retained for review.'}</p>}
+                  </div>)}
+                  {selectedJsonDoc.data.blocked.map((item: any) => <div key={item.id} className="rounded-lg border border-amber-500/40 p-2 text-sm">{item.reference ?? item.id} — {lang === 'ar' ? 'يحتاج مراجعة قبل الحذف' : 'Needs review before deletion'}<p dir="ltr" className="text-xs break-all">{item.reason}</p></div>)}
+                </div>
               ) : (
                 <div className="flex-1 overflow-auto p-4 bg-neutral-950 rounded-2xl my-3 border border-white/5 font-mono text-xs text-blue-300 leading-relaxed text-left" dir="ltr">
                   <pre className="whitespace-pre-wrap break-words">{JSON.stringify(selectedJsonDoc.data, null, 2)}</pre>
                 </div>
               )}
               <div className="flex flex-wrap justify-end gap-2 pt-2">
+                {selectedJsonDoc.id === 'ad-full-scan' && !selectedJsonDoc.data.error && selectedJsonDoc.data.items?.some((item: any) => item.collection === 'events' && item.placeholder === true) && (
+                  <button type="button" disabled={planningLegacyCleanup} onClick={() => void openLegacyCleanupPlan(selectedJsonDoc.data)}
+                    className="rounded-xl border border-slate-400 px-3 py-2 text-xs font-bold text-slate-800 dark:text-white disabled:opacity-50">
+                    {planningLegacyCleanup ? (lang === 'ar' ? 'جاري تجهيز الخطة...' : 'Preparing plan...') : (lang === 'ar' ? 'معاينة خطة تنظيف السجلات القديمة' : 'Preview legacy cleanup plan')}
+                  </button>
+                )}
                 {selectedJsonDoc.id === 'ad-lifecycle' && typeof selectedJsonDoc.data?.nextCursor === 'string' && (
                   <button type="button" onClick={() => openLifecycleInventory(selectedJsonDoc.data.nextCursor)}
                     className="rounded-xl bg-neutral-700 px-4 py-2 text-xs font-bold text-white">
