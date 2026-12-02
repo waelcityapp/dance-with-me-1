@@ -387,9 +387,25 @@ async function orphanPlan(tx, db, snapshot, kind, now, immediate = false, diagno
       || (owner != null && owner !== data.advertiserId)
       || (!directChangePaths.has(change.ref.path) && (!owner || owner !== data.advertiserId));
   })) return blocked('HISTORICAL_CHANGE_OWNERSHIP_UNVERIFIED', { changeIds: allChanges.map(doc => doc.id) });
+  // The pre-checkout client created renewal-count-only requests without an event ID.
+  // A verified detached rejected submission cannot have a valid pending renewal.
+  // Do not discard a modern checkout, an unknown proposal or an ambiguous owner.
+  const obsoleteLegacyRenewal = change => {
+    const request = change.data();
+    const proposal = request.proposedData;
+    const submitted = dateMillis(request.submittedAt);
+    return legacyRejected && request.status === 'pending' && request.requestType === 'renew'
+      && request.targetId === id && Boolean(data.advertiserId) && request.advertiserId === data.advertiserId
+      && request.eventId == null && request.lifecycleVersion == null && request.renewalDeadline == null
+      && request.renewalDetails == null && request.legacySubmission == null
+      && Number.isFinite(submitted) && submitted <= now
+      && proposal && typeof proposal === 'object' && !Array.isArray(proposal)
+      && Object.keys(proposal).length === 1 && Number.isSafeInteger(proposal.renewalCount) && proposal.renewalCount > 0;
+  };
   if (allChanges.some(change => (!['approved', 'rejected'].includes(change.get('status'))
     && !(userDiscard && (immediate || data.rejectionPurgeStarted) && change.get('status') === 'pending'
-      && change.get('requestType') === 'edit' && change.get('advertiserId') === data.advertiserId))
+      && change.get('requestType') === 'edit' && change.get('advertiserId') === data.advertiserId)
+    && !obsoleteLegacyRenewal(change))
     || (change.get('eventId') && !possibleEvents.includes(change.get('eventId'))))) return blocked('UNRESOLVED_CHANGE_REQUEST', { changeIds: allChanges.map(doc => doc.id) });
   const additionalNotices = legacyRejected && claimed ? await Promise.all([
     tx.get(db.collection('notifications').where('relatedEventId', '==', claimed)),
