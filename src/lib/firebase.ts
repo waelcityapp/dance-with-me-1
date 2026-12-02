@@ -31,6 +31,7 @@ import {
 import firebaseConfig from '../../firebase-applet-config.json';
 import { isCampaignLanding, isCityEvePublicHost } from '../utils/seoUrl';
 import { DanceEvent, UserProfile, NotificationItem, AdSubmission, SupportMessage, EventBooking, AccountTier } from '../types';
+import { createLiveNotificationTracker } from './liveNotifications';
 
 // Construct dynamic firebase configuration preferring env variables, falling back to local config json
 export const resolvedFirebaseConfig = {
@@ -409,19 +410,22 @@ export async function getUserByEmailFromFirestore(email: string): Promise<UserPr
  * Subscribe to Notifications
  */
 export function subscribeToNotifications(
-  onUpdate: (notifs: NotificationItem[]) => void
+  onUpdate: (notifs: NotificationItem[], newNotifications: NotificationItem[]) => void
 ): () => void {
   try {
     const notifRef = collection(db, COLLECTIONS.NOTIFICATIONS);
+    const trackNew = createLiveNotificationTracker();
     return onSnapshot(
       notifRef,
+      { includeMetadataChanges: true },
       (snapshot) => {
-        const notifsList: NotificationItem[] = [];
-        snapshot.forEach((docSnap) => {
-          notifsList.push(docSnap.data() as NotificationItem);
-        });
-        notifsList.sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime());
-        onUpdate(notifsList);
+        const notifications = snapshot.docs.map(docSnap => ({
+          item: { ...docSnap.data() as NotificationItem, id: docSnap.id },
+          hasPendingWrites: docSnap.metadata.hasPendingWrites,
+        }));
+        notifications.sort((a, b) => Date.parse(b.item.date) - Date.parse(a.item.date));
+        const newNotifications = trackNew(notifications, snapshot.metadata.fromCache);
+        if (newNotifications) onUpdate(notifications.map(({ item }) => item), newNotifications);
       },
       (error) => {
         console.warn('Firestore notifications subscribe error:', error);
@@ -430,6 +434,16 @@ export function subscribeToNotifications(
   } catch (error) {
     console.warn('Failed to setup notifications subscription:', error);
     return () => {};
+  }
+}
+
+export async function markNotificationAsReadInFirestore(id: string): Promise<void> {
+  try {
+    await updateDoc(doc(db, COLLECTIONS.NOTIFICATIONS, id), { read: true });
+  } catch (error) {
+    if ((error as { code?: string })?.code !== 'not-found') {
+      console.warn('Error marking notification as read:', error);
+    }
   }
 }
 

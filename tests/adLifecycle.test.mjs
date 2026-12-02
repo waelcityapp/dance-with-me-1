@@ -270,6 +270,7 @@ test('purge preserves roots on partial media failure, retries idempotently, and 
     'ad_change_requests/request-edit': { targetId: 'request', status: 'approved' },
     'ad_change_rate_limits/limit': { targetId: 'request' },
     'notifications/publish': { relatedEventId: 'example', targetEventId: 'example' },
+    'notifications/another-approval': { relatedEventId: 'other', read: false },
     'marketer_rules/scoped': { scope: 'event', targetId: 'example', eventSnapshot: {mediaUrl} },
     'marketer_rules/default': { scope: 'default', targetId: 'default' },
     'marketer_ledger/existing': { eventId: 'example', status: 'available', amount: 10 },
@@ -289,6 +290,8 @@ test('purge preserves roots on partial media failure, retries idempotently, and 
     assert.equal(db.records.has(path), false, path);
   }
   for (const path of ['bookings/unrelated','ad_reports/other','marketer_rules/default','marketer_ledger/existing']) assert.equal(db.records.has(path), true);
+  assert.deepEqual([...db.records.keys()].filter(path => path.startsWith('notifications/')), ['notifications/another-approval']);
+  assert.equal(db.records.get('notifications/another-approval').read, false);
   assert.equal(new Set(calls).size, 3);
   assert.equal(calls.length, 5);
 });

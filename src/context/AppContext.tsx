@@ -3,7 +3,7 @@ import { eventSupportsLanguage } from '../../shared/adLanguage.js';
 import { reserveAdReference } from '../lib/adChangeRequests';
 import { adLifecycleVersion, adRenewalDeadline, getPublishedAdState, verifiedAdExpiry } from '../../shared/eventExpiry.js';
 import { recordAdReportAction } from '../lib/adReporting';
-import React, { createContext, useContext, useState, useEffect, useMemo, useCallback } from 'react';
+import React, { createContext, useContext, useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { onAuthStateChanged } from 'firebase/auth';
 import { DanceCategory, DanceEvent, Language, NotificationItem, TabType, ThemeMode, UserProfile, SupportMessage, DanceStyle, EventBooking, AdSubmission, AccountTier } from '../types';
 import { DEFAULT_NEUTRAL_AVATAR } from '../utils/avatars';
@@ -17,6 +17,7 @@ import {
   saveEventToFirestore,
   saveUserToFirestore,
   saveNotificationToFirestore,
+  markNotificationAsReadInFirestore,
   saveSupportMessageToFirestore,
   checkAndSeedEvents,
   countImagelessAds,
@@ -37,6 +38,7 @@ import {
 } from '../lib/firebase';
 import { PricingConfig } from '../types';
 import { MODERN_FEATURED_EVENTS } from '../data/defaultEvents';
+import { isNotificationForUser } from '../lib/liveNotifications';
 
 const ACTIVE_TAB_STORAGE_KEY = 'cityeve:last-active-tab';
 const RESTORABLE_TABS: TabType[] = ['explore', 'parties', 'courses', 'trips', 'profile', 'create_ad', 'admin', 'edit_ad_admin', 'verification'];
@@ -384,6 +386,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   });
 
   const [activePushToast, setActivePushToast] = useState<NotificationItem | null>(null);
+  const notificationViewer = useRef({ userId: user?.id, lang });
+
+  useEffect(() => {
+    notificationViewer.current = { userId: user?.id, lang };
+    setActivePushToast(current => current && isNotificationForUser(current, user?.id) ? current : null);
+  }, [user?.id, lang]);
 
   const triggerPushToast = (item: NotificationItem) => {
     playNotificationChime();
@@ -629,21 +637,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     
 
     // 3. Subscribe to live notifications collection
-    let isInitialNotifSync = true;
-    const unsubNotifs = subscribeToNotifications((liveNotifs) => {
-      const currentList = liveNotifs || [];
-      if (!isInitialNotifSync && currentList.length > 0) {
-        // Find if there's a new unread notification
-        const latest = currentList[0];
-        if (latest && !latest.read) {
-          triggerPushToast(latest);
-          if (typeof window !== 'undefined' && 'Notification' in window && Notification.permission === 'granted') {
-            showNotificationItem(latest, lang);
-          }
-        }
-      }
-      isInitialNotifSync = false;
+    const unsubNotifs = subscribeToNotifications((currentList, newNotifications) => {
       setNotifications(currentList);
+      setActivePushToast(current => current && currentList.some(item => item.id === current.id) ? current : null);
+
+      const viewer = notificationViewer.current;
+      const incoming = newNotifications.filter(item => isNotificationForUser(item, viewer.userId));
+      if (!incoming.length) return;
+      triggerPushToast(incoming[0]);
+      if ('Notification' in window && Notification.permission === 'granted') {
+        for (const item of incoming) void showNotificationItem(item, viewer.lang);
+      }
     });
 
     // 4. Subscribe to live support messages collection
@@ -704,7 +708,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       clearTimeout(loadingTimeout);
       unsubEvents();
       unsubAssets();
-            unsubNotifs();
+      unsubNotifs();
       unsubSupport();
       unsubAuth();
     };
@@ -828,7 +832,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const cleanUpDuplicateAds = countImagelessAds;
 
-  const unreadCount = notifications.filter(n => !n.read).length;
+  const unreadCount = notifications.filter(n => !n.read && isNotificationForUser(n, user?.id)).length;
 
   // Actions
   const loginUser = async (name: string, email: string, avatar?: string, customId?: string, password?: string, accountTier?: AccountTier) => {
@@ -1403,11 +1407,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const markAllNotificationsAsRead = () => {
-    setNotifications(prev => {
-      const updated = prev.map(n => ({ ...n, read: true }));
-      updated.forEach(n => saveNotificationToFirestore(n));
-      return updated;
-    });
+    const unreadIds = new Set(notifications.filter(n => !n.read && isNotificationForUser(n, user?.id)).map(n => n.id));
+    setNotifications(prev => prev.map(n => unreadIds.has(n.id) ? { ...n, read: true } : n));
+    for (const id of unreadIds) void markNotificationAsReadInFirestore(id);
   };
 
   const togglePushNotifications = async () => {

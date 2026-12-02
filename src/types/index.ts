@@ -204,6 +204,7 @@ export interface NotificationItem {
   read: boolean;
   type: 'new_party' | 'course_alert' | 'trip' | 'system' | 'expiry_warning' | 'support_reply';
   relatedEventId?: string;
+  targetEventId?: string;
   refNumber?: string;
 }
 
