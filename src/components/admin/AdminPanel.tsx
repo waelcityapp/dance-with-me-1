@@ -65,6 +65,7 @@ import { useApp } from '../../context/AppContext';
 import { AdChangeRequest, AdSubmission, DanceEvent, UserProfile, getStyleLabel, ALL_DANCE_STYLES, DanceCategory, DanceStyle, AccountTier } from '../../types';
 import { EventCard } from '../events/EventCard';
 import { AdRequestsSection, type RequestLoadState } from './AdRequestsSection';
+import { AdScanReport } from './AdScanReport';
 import { ProfileView } from '../profile/ProfileView';
 import { 
   auth,
@@ -89,7 +90,7 @@ import {
 
 import { compressImage, uploadToCloudinary, deleteFromCloudinary } from '../../utils/cloudinary';
 import { sendBroadcastPushNotification, getPushSubscribersCount, playNotificationChime } from '../../lib/pushNotifications';
-import { loadAdChangeRequests, reviewAdChangeRequest, loadAdLifecycleInventory, reserveAdReference, auditAdReference } from '../../lib/adChangeRequests';
+import { loadAdChangeRequests, reviewAdChangeRequest, loadAdLifecycleInventory, reserveAdReference, auditAdReference, scanAdLifecyclePage } from '../../lib/adChangeRequests';
 import { getAdSubmissionReviewKind, reviewAdSubmission } from '../../lib/reviewAdSubmission';
 
 type AdLanguageResolution = ReturnType<typeof resolveSubmissionLanguage>;
@@ -153,6 +154,7 @@ export const AdminPanel: React.FC = () => {
   const [adminSection, setAdminSection] = useState<'submissions' | 'database' | 'support' | 'users' | 'security' | 'branding' | 'pricing' | 'analytics' | 'create_ad_admin' | 'bookings' | 'send_notifications' | null>(null);
   const [dbSubTab, setDbSubTab] = useState<'events' | 'submissions' | 'notifications' | 'schema'>('events');
   const [auditReference, setAuditReference] = useState('');
+  const [fullAdScan, setFullAdScan] = useState<number | null>(null);
   const [selectedJsonDoc, setSelectedJsonDoc] = useState<{ id: string; title: string; data: any } | null>(null);
   const [qrEventDoc, setQrEventDoc] = useState<{ id: string; title: string; bookingOccurrenceId?: string } | null>(null);
   const [viewingAttendeesEvent, setViewingAttendeesEvent] = useState<DanceEvent | null>(null);
@@ -373,7 +375,7 @@ export const AdminPanel: React.FC = () => {
   const [adminShowViewsCount, setAdminShowViewsCount] = useState(true);
   const [adminBookingSubtextAr, setAdminBookingSubtextAr] = useState('');
   const [adminBookingSubtextEn, setAdminBookingSubtextEn] = useState('');
-  const [adminEventsFilter, setAdminEventsFilter] = useState<'all' | 'empty' | 'paused' | 'active' | 'available'>('all');
+  const [adminEventsFilter, setAdminEventsFilter] = useState<'all' | 'paused' | 'active' | 'available'>('all');
 
   // Auto-save draft functionality
   const DRAFT_KEY = 'dwm_admin_ad_draft';
@@ -1215,106 +1217,6 @@ export const AdminPanel: React.FC = () => {
     }
   };
 
-  const handleAssignAllAdsToAdmin = async () => {
-    if (!user) return;
-    const confirmed = await triggerConfirm(lang === 'ar' ? 'هل أنت متأكد من تعيين جميع الإعلانات لك كمسؤول؟' : 'Are you sure you want to assign all ads to yourself as admin?');
-    if (!confirmed) return;
-    
-    setCleaningUp(true);
-    try {
-      const { collection, getDocs, updateDoc, writeBatch } = await import('firebase/firestore');
-      const { db } = await import('../../lib/firebase');
-      
-      const batch = writeBatch(db);
-      
-      // Update ad_submissions
-      const subsSnap = await getDocs(collection(db, 'ad_submissions'));
-      const existingSubEventIds = new Set<string>();
-      
-      subsSnap.docs.forEach(doc => {
-        const data = doc.data();
-        if (data.eventData && data.eventData.id) {
-          existingSubEventIds.add(data.eventData.id);
-        } else if (data.id && (data.id.startsWith('ev-') || data.id.startsWith('ad_'))) {
-          existingSubEventIds.add(data.id);
-        }
-        
-        batch.update(doc.ref, {
-          'eventData.createdByAdmin': true,
-          'eventData.creatorId': user.id,
-          'eventData.creatorName': user.name,
-          'eventData.contact.organizerName': user.name,
-          advertiserId: user.id,
-          advertiserName: user.name
-        });
-      });
-
-      // Update events and create missing submissions
-      const eventsSnap = await getDocs(collection(db, 'events'));
-      const { doc: firestoreDoc } = await import('firebase/firestore');
-      
-      eventsSnap.docs.forEach(docSnap => {
-        batch.update(docSnap.ref, {
-          createdByAdmin: true,
-          creatorId: user.id,
-          creatorName: user.name,
-          'contact.organizerName': user.name
-        });
-        
-        const evData = docSnap.data();
-        if (!existingSubEventIds.has(docSnap.id)) {
-           // Create a dummy ad submission so it shows in the admin's profile
-           const newSubRef = firestoreDoc(collection(db, 'ad_submissions'));
-           batch.set(newSubRef, {
-             id: newSubRef.id,
-             invoiceNumber: `INV-ADM-${Date.now().toString().slice(-4)}`,
-             advertiserId: user.id,
-             advertiserName: user.name,
-             phone: evData.contact?.phone || user.phone || '201011223344',
-             titleAr: evData.titleAr || 'إعلان أدمن',
-             titleEn: evData.titleEn || 'Admin Ad',
-             category: evData.category || 'party',
-             styles: evData.styles || ['Salsa'],
-             mediaType: evData.mediaType || 'image',
-             mediaUrl: evData.mediaUrl || '',
-             pricing: { days: 30, subtotal: 0, videoSurcharge: 0, total: 0 },
-             status: 'approved',
-             submittedAt: evData.uploadDate || new Date().toISOString(),
-             eventData: {
-               ...evData,
-               createdByAdmin: true,
-               creatorId: user.id,
-               creatorName: user.name,
-               contact: {
-                 ...evData.contact,
-                 organizerName: user.name
-               }
-             }
-           });
-        }
-      });
-
-      await batch.commit();
-
-      // Update local events array
-      events.forEach(ev => {
-        ev.createdByAdmin = true;
-        ev.creatorId = user.id;
-        ev.creatorName = user.name;
-        if (ev.contact) {
-          ev.contact.organizerName = user.name;
-        }
-      });
-      
-      alert(lang === 'ar' ? 'تم تعيين الإعلانات لك بنجاح.' : 'Ads assigned to you successfully.');
-    } catch (e) {
-      console.error(e);
-      alert(lang === 'ar' ? 'حدث خطأ.' : 'An error occurred.');
-    } finally {
-      setCleaningUp(false);
-    }
-  };
-
   useEffect(() => {
     if (!user?.isAdmin) return;
     let disposed = false;
@@ -1493,6 +1395,47 @@ export const AdminPanel: React.FC = () => {
       setSelectedJsonDoc({ id: 'ad-reference-audit', title: lang === 'ar' ? `جرد الرقم المرجعي ${reference}` : `Reference audit ${reference}`, data });
     } catch {
       alert(lang === 'ar' ? 'تعذر فحص الرقم المرجعي.' : 'Could not audit the ad reference.');
+    }
+  };
+
+  const openFullAdScan = async () => {
+    if (fullAdScan !== null) return;
+    setFullAdScan(0);
+    const items: Record<string, unknown>[] = [];
+    const counts: Record<string, number> = {};
+    const seen = new Set<string>();
+    let cursor: string | undefined;
+    let complete = false;
+    let error: string | null = null;
+    try {
+      do {
+        if (cursor !== undefined) {
+          if (seen.has(cursor)) throw new Error('REPEATED_SCAN_CURSOR');
+          seen.add(cursor);
+        }
+        const page = await scanAdLifecyclePage(cursor);
+        if (page.readOnly !== true) throw new Error('INVALID_SCAN_RESPONSE');
+        counts[page.collection] = (counts[page.collection] || 0) + page.scanned;
+        items.push(...page.items);
+        setFullAdScan(items.length);
+        cursor = page.nextCursor ?? undefined;
+      } while (cursor !== undefined);
+      complete = true;
+    } catch (cause) {
+      error = cause instanceof Error ? cause.message : 'SCAN_FAILED';
+    } finally {
+      const issueCounts: Record<string, number> = {};
+      for (const item of items) {
+        for (const issue of Array.isArray(item.issues) ? item.issues : []) {
+          const code = String(issue);
+          issueCounts[code] = (issueCounts[code] || 0) + 1;
+        }
+      }
+      const failed = items.filter(item => Boolean(item.inspectionError)).length;
+      setSelectedJsonDoc({ id: 'ad-full-scan', title: lang === 'ar' ? 'الفحص الشامل للإعلانات — قراءة فقط' : 'Full ad scan — read only',
+        data: { readOnly: true, complete: complete && failed === 0, scanned: items.length, counts, issueCounts, failed, error,
+          scannedAt: new Date().toISOString(), items } });
+      setFullAdScan(null);
     }
   };
 
@@ -1771,13 +1714,16 @@ export const AdminPanel: React.FC = () => {
               initial={{ opacity: 0, scale: 0.8 }}
               animate={{ opacity: 1, scale: 1 }}
               exit={{ opacity: 0, scale: 0.8 }}
-              className="relative max-w-3xl w-full max-h-[85vh] rounded-3xl overflow-hidden bg-neutral-900 border border-blue-500/40 p-4 shadow-2xl flex flex-col"
+              role="dialog"
+              aria-modal="true"
+              aria-label={selectedJsonDoc.title}
+              className={`relative max-w-3xl w-full max-h-[85vh] rounded-3xl overflow-hidden border border-blue-500/40 p-4 shadow-2xl flex flex-col ${selectedJsonDoc.id === 'ad-full-scan' ? 'bg-slate-50 dark:bg-neutral-900' : 'bg-neutral-900'}`}
             >
-              <div className="flex items-center justify-between pb-3 px-2 border-b border-white/10">
-                <div className="flex items-center gap-2">
-                  <Code className="h-5 w-5 text-blue-400" />
-                  <span className="font-bold text-white text-sm font-mono">
-                    {selectedJsonDoc.title} ({selectedJsonDoc.id})
+              <div className={`flex items-center justify-between gap-2 pb-3 px-2 border-b ${selectedJsonDoc.id === 'ad-full-scan' ? 'border-slate-200 dark:border-white/10' : 'border-white/10'}`}>
+                <div className="flex items-center gap-2 min-w-0">
+                  {selectedJsonDoc.id === 'ad-full-scan' ? <FileText className="h-5 w-5 shrink-0 text-blue-500" /> : <Code className="h-5 w-5 text-blue-400" />}
+                  <span className={`font-bold text-sm ${selectedJsonDoc.id === 'ad-full-scan' ? 'text-slate-900 dark:text-white' : 'text-white font-mono'}`}>
+                    {selectedJsonDoc.title}{selectedJsonDoc.id !== 'ad-full-scan' && ` (${selectedJsonDoc.id})`}
                   </span>
                 </div>
                 <button
@@ -1787,9 +1733,15 @@ export const AdminPanel: React.FC = () => {
                   <XCircle className="h-5 w-5" />
                 </button>
               </div>
-              <div className="flex-1 overflow-auto p-4 bg-neutral-950 rounded-2xl my-3 border border-white/5 font-mono text-xs text-blue-300 leading-relaxed text-left" dir="ltr">
-                <pre className="whitespace-pre-wrap break-words">{JSON.stringify(selectedJsonDoc.data, null, 2)}</pre>
-              </div>
+              {selectedJsonDoc.id === 'ad-full-scan' ? (
+                <div className="flex-1 min-h-0 overflow-auto my-3 px-1">
+                  <AdScanReport report={selectedJsonDoc.data} lang={lang} />
+                </div>
+              ) : (
+                <div className="flex-1 overflow-auto p-4 bg-neutral-950 rounded-2xl my-3 border border-white/5 font-mono text-xs text-blue-300 leading-relaxed text-left" dir="ltr">
+                  <pre className="whitespace-pre-wrap break-words">{JSON.stringify(selectedJsonDoc.data, null, 2)}</pre>
+                </div>
+              )}
               <div className="flex flex-wrap justify-end gap-2 pt-2">
                 {selectedJsonDoc.id === 'ad-lifecycle' && typeof selectedJsonDoc.data?.nextCursor === 'string' && (
                   <button type="button" onClick={() => openLifecycleInventory(selectedJsonDoc.data.nextCursor)}
@@ -1799,13 +1751,14 @@ export const AdminPanel: React.FC = () => {
                 )}
                 <button
                   onClick={() => {
-                    navigator.clipboard.writeText(JSON.stringify(selectedJsonDoc.data, null, 2));
-                    alert(lang === 'ar' ? 'تم نسخ الـ JSON للحافظة!' : 'JSON copied to clipboard!');
+                    navigator.clipboard.writeText(JSON.stringify(selectedJsonDoc.data, null, 2))
+                      .then(() => alert(lang === 'ar' ? 'تم نسخ التقرير للحافظة.' : 'Report copied to clipboard.'))
+                      .catch(() => alert(lang === 'ar' ? 'تعذر نسخ التقرير.' : 'Could not copy the report.'));
                   }}
                   className="px-4 py-2 rounded-xl bg-blue-600 text-white font-bold text-xs hover:bg-blue-500 transition-all flex items-center gap-1.5 cursor-pointer"
                 >
                   <Share2 className="h-4 w-4" />
-                  <span>{lang === 'ar' ? 'نسخ الكود (Copy JSON)' : 'Copy JSON'}</span>
+                  <span>{selectedJsonDoc.id === 'ad-full-scan' ? (lang === 'ar' ? 'نسخ التقرير الفني' : 'Copy technical report') : (lang === 'ar' ? 'نسخ الكود (Copy JSON)' : 'Copy JSON')}</span>
                 </button>
               </div>
             </motion.div>
@@ -2065,15 +2018,6 @@ export const AdminPanel: React.FC = () => {
               </div>
 
               <div className="flex items-center gap-2 self-stretch sm:self-auto shrink-0 flex-wrap justify-end">
-                <button
-                  onClick={handleAssignAllAdsToAdmin}
-                  disabled={cleaningUp}
-                  className="flex items-center gap-1.5 rounded-xl bg-neutral-800 hover:bg-neutral-700 border border-purple-500/30 px-3 py-2 text-xs font-bold text-purple-300 transition-all cursor-pointer shadow-xs"
-                  title="نقل جميع الإعلانات الحالية لملفك الشخصي (أدمن)"
-                >
-                  <User className={`h-3.5 w-3.5 ${cleaningUp ? 'animate-spin' : ''}`} />
-                  <span>{cleaningUp ? (lang === 'ar' ? 'جاري النقل...' : 'Transferring...') : (lang === 'ar' ? 'نقل الإعلانات لي' : 'Assign to Me')}</span>
-                </button>
 
                 <button
                   onClick={handleCleanUpClutter}
@@ -3565,14 +3509,10 @@ export const AdminPanel: React.FC = () => {
                 
                 return (
                   <>
-                    <div className="grid grid-cols-2 lg:grid-cols-5 gap-3 mb-2">
+                    <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-2">
                       <button onClick={() => setAdminEventsFilter('all')} className={`bg-neutral-900/80 border ${adminEventsFilter === 'all' ? 'border-blue-500 bg-blue-500/10' : 'border-neutral-800'} hover:border-blue-500/50 rounded-xl p-3 flex flex-col items-center justify-center shadow-sm cursor-pointer transition-all`}>
                          <span className="text-xl font-black text-blue-400">{events.length}</span>
                          <span className="text-[10px] text-neutral-400 font-bold uppercase mt-1 text-center">{lang === 'ar' ? 'إجمالي الإعلانات' : 'Total Ads'}</span>
-                      </button>
-                      <button onClick={() => setAdminEventsFilter('empty')} className={`bg-neutral-900/80 border ${adminEventsFilter === 'empty' ? 'border-red-500 bg-red-500/10' : 'border-neutral-800'} hover:border-red-500/50 rounded-xl p-3 flex flex-col items-center justify-center shadow-sm cursor-pointer transition-all`}>
-                         <span className="text-xl font-black text-red-400">{events.filter(e => e.isEmpty).length}</span>
-                         <span className="text-[10px] text-neutral-400 font-bold uppercase mt-1 text-center">{lang === 'ar' ? 'إعلانات مفرغة (محذوفة)' : 'Empty Ads'}</span>
                       </button>
                       <button onClick={() => setAdminEventsFilter('paused')} className={`bg-neutral-900/80 border ${adminEventsFilter === 'paused' ? 'border-amber-500 bg-amber-500/10' : 'border-neutral-800'} hover:border-amber-500/50 rounded-xl p-3 flex flex-col items-center justify-center shadow-sm cursor-pointer transition-all`}>
                          <span className="text-xl font-black text-amber-400">{events.filter(e => getPublishedAdState(e, adVisibilityNow) === 'paused').length}</span>
@@ -3619,7 +3559,6 @@ export const AdminPanel: React.FC = () => {
                         )
                       ) : (
                         (adminEventsFilter === 'all' ? events : events.filter(e => {
-                           if (adminEventsFilter === 'empty') return e.isEmpty;
                            if (adminEventsFilter === 'paused') return getPublishedAdState(e, adVisibilityNow) === 'paused';
                            if (adminEventsFilter === 'active') return getPublishedAdState(e, adVisibilityNow) === 'active';
                            return true;
@@ -3628,7 +3567,7 @@ export const AdminPanel: React.FC = () => {
                     <div className="flex items-center gap-3.5 overflow-hidden">
                       {ev.isEmpty ? (
                         <div className="h-14 w-14 rounded-xl bg-neutral-800 border border-red-500/20 flex items-center justify-center shrink-0 shadow">
-                           <span className="text-[10px] font-bold text-red-400">فارغ</span>
+                           <span className="text-[10px] font-bold text-red-400">{lang === 'ar' ? 'غير صالح' : 'Invalid'}</span>
                         </div>
                       ) : (
                         <img src={ev.thumbnailUrl || ev.mediaUrl} alt="" className="h-14 w-14 rounded-xl object-cover border border-white/10 shrink-0 shadow" />
@@ -3642,7 +3581,7 @@ export const AdminPanel: React.FC = () => {
                           <span className="px-2 py-0.5 rounded text-[10px] font-extrabold bg-neutral-800 text-neutral-300 uppercase">{ev.category}</span>
                           {((ev.isFeatured || (typeof ev.position === 'number' && ev.position <= 19))) && !ev.isEmpty && <span className="px-2 py-0.5 rounded text-[10px] font-extrabold bg-amber-500/20 text-amber-300 border border-amber-500/30">VIP</span>}
                         </div>
-                        <h4 className="font-bold text-white text-sm mt-1 truncate">{ev.isEmpty ? (lang === 'ar' ? 'مساحة إعلان فارغة (تم المسح)' : 'Empty Ad Slot (Deleted)') : (lang === 'ar' ? ev.titleAr : ev.titleEn)}</h4>
+                        <h4 className="font-bold text-white text-sm mt-1 truncate">{ev.isEmpty ? (lang === 'ar' ? 'سجل غير صالح — يحتاج فحصًا' : 'Invalid record — needs inspection') : (lang === 'ar' ? ev.titleAr : ev.titleEn)}</h4>
                         {!ev.isEmpty && (
                           <div className="text-xs text-neutral-400 flex flex-wrap items-center gap-x-4 gap-y-1 mt-1">
                             <span>💰 <strong className="text-white">{lang === 'ar' ? ev.priceAr : ev.priceEn}</strong></span>
@@ -3839,6 +3778,11 @@ export const AdminPanel: React.FC = () => {
               {lang === 'ar' ? 'فحص الرقم المرجعي' : 'Audit reference'}
             </button>
           </form>
+          <button type="button" onClick={openFullAdScan} disabled={fullAdScan !== null}
+            className="rounded-lg border border-slate-300 px-3 py-2 text-sm font-semibold dark:border-neutral-700 disabled:opacity-50">
+            {fullAdScan !== null ? (lang === 'ar' ? `جاري الفحص: ${fullAdScan}` : `Scanning: ${fullAdScan}`)
+              : (lang === 'ar' ? 'فحص شامل لكل الإعلانات (قراءة فقط)' : 'Scan all ads (read only)')}
+          </button>
           <button type="button" onClick={() => openLifecycleInventory()}
             className="rounded-lg border border-slate-300 px-3 py-2 text-sm font-semibold dark:border-neutral-700">
             {lang === 'ar' ? 'جرد الاستحقاق (قراءة فقط)' : 'Eligibility inventory (read only)'}
@@ -7599,10 +7543,6 @@ export const AdminPanel: React.FC = () => {
                    <span className="text-blue-400 font-bold">{events.length}</span>
                    <span className="text-xs text-neutral-400">{lang === 'ar' ? 'إجمالي' : 'Total'}</span>
                  </div>
-                 <div className="bg-neutral-800 rounded-lg px-3 py-1 flex items-center gap-2">
-                   <span className="text-red-400 font-bold">{events.filter(e => e.isEmpty).length}</span>
-                   <span className="text-xs text-neutral-400">{lang === 'ar' ? 'مفرغ' : 'Empty'}</span>
-                 </div>
                </div>
              </div>
              <button
@@ -7619,8 +7559,8 @@ export const AdminPanel: React.FC = () => {
                     <div className="flex items-start gap-4">
                       {ev.isEmpty ? (
                         <div className="h-20 w-20 sm:h-24 sm:w-24 rounded-2xl bg-neutral-800 border-2 border-red-500/20 flex flex-col items-center justify-center shrink-0 shadow-lg">
-                           <span className="text-xs font-bold text-red-400 mb-1">فارغ</span>
-                           <span className="text-[10px] text-neutral-500">Deleted</span>
+                           <span className="text-xs font-bold text-red-400 mb-1">{lang === 'ar' ? 'غير صالح' : 'Invalid'}</span>
+                           <span className="text-[10px] text-neutral-500">{lang === 'ar' ? 'يحتاج فحصًا' : 'Needs review'}</span>
                         </div>
                       ) : (
                         <img src={ev.thumbnailUrl || ev.mediaUrl} alt="" className="h-20 w-20 sm:h-24 sm:w-24 rounded-2xl object-cover border border-white/10 shrink-0 shadow-lg" />
@@ -7633,7 +7573,7 @@ export const AdminPanel: React.FC = () => {
                           <span className="font-mono text-[10px] sm:text-xs text-neutral-500 font-bold select-all">{ev.id}</span>
                         </div>
                         <h4 className="font-bold text-white text-base sm:text-lg leading-tight line-clamp-2">
-                           {ev.isEmpty ? (lang === 'ar' ? 'مساحة إعلان فارغة (تم المسح)' : 'Empty Ad Slot (Deleted)') : (lang === 'ar' ? ev.titleAr : ev.titleEn)}
+                           {ev.isEmpty ? (lang === 'ar' ? 'سجل غير صالح — يحتاج فحصًا' : 'Invalid record — needs inspection') : (lang === 'ar' ? ev.titleAr : ev.titleEn)}
                         </h4>
                         <div className="mt-2 flex items-center gap-2 flex-wrap">
                            <span className="px-2 py-0.5 rounded text-[10px] font-extrabold bg-neutral-800 text-neutral-300 uppercase tracking-wider">{ev.category}</span>

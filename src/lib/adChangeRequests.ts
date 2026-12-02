@@ -90,6 +90,12 @@ export async function loadAdLifecycleInventory(cursor?: string) {
   });
 }
 
+export function scanAdLifecyclePage(cursor?: string) {
+  return lifecycleRequest<{ readOnly: true; collection: string; scanned: number; items: Record<string, unknown>[]; nextCursor: string | null }>({
+    action: 'scan-all-ads', cursor,
+  });
+}
+
 export function auditAdReference(reference: number) {
   return lifecycleRequest<Record<string, unknown>>({ action: 'audit-reference', reference });
 }

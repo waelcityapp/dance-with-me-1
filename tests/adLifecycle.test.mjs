@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { adExpiryDetails, adLifecycleVersion, adRenewalDeadline, advertiserAdAction, dateMillis, dayMs, findLinkedPublishedAd, formatRenewalCountdown, getAdLifecycle, getAdSubmissionState, getPublishedAdState, hasValidSubmissionEnd, hasAdPublicationIdentity, sameAdPublicationIdentity, hourMs, isPublishedAdExpired, legacyEventExpiry, verifiedAdExpiry } from '../shared/eventExpiry.js';
-import { auditAdReference, createAdCleanupHandler, inventoryAds, resolvePurgeMedia, runAdLifecycle } from '../api/_lib/handlers/cleanup-expired-ads.js';
+import { auditAdReference, createAdCleanupHandler, inventoryAds, resolvePurgeMedia, runAdLifecycle, scanAdLifecyclePage } from '../api/_lib/handlers/cleanup-expired-ads.js';
 import { reserveEventReference } from '../api/_lib/adReferences.js';
 import { createAdChangeRequestsHandler } from '../api/_lib/handlers/ad-change-requests.js';
 import { bookingReceiptDueAt, createBookingReceiptHandler, deleteBookingReceipt } from '../api/_lib/handlers/cleanup-booking-receipts.js';
@@ -25,6 +25,7 @@ function store(initial = {}, updateTimes = {}) {
       id, path,
       get: async () => snapshot(path),
       collection: name => query(path + '/' + name),
+      listCollections: async () => [...new Set([...records.keys()].filter(key=>key.startsWith(path+'/')).map(key=>key.slice(path.length+1).split('/')[0]))],
       update: async patch => {
         effects.push(['update', path]);
         const data = { ...records.get(path), ...patch };
@@ -861,4 +862,79 @@ test('legacy renewal exception never cancels a modern, ambiguous or live renewal
     assert.equal(db.records.has('ad_submissions/old-ad'), true);
     assert.equal(db.records.has('ad_change_requests/old-renew'), true);
   }
+});
+
+test('full ad scan visits all three collections including active records, old conflicts and pending renewals, without writes', async () => {
+  const db = store({
+    ...eventRecords({ adExpiresAt: iso(now + dayMs), eventEndDate: '2026-12-02' }),
+    ...Object.fromEntries(Array.from({ length: 12 }, (_, index) => ['events/placeholder-' + String(index).padStart(2, '0'), { isEmpty: true }])),
+    'events/legacy': { eventRef: 3878, creatorId: 'different-owner', eventDate: '2026-11-22' },
+    'ad_submissions/old': { status: 'approved', advertiserId: 'owner', eventRef: 3878, eventData: { id: 'legacy' } },
+    'ad_submissions/rejected': { status: 'rejected', advertiserId: 'owner', eventRef: 3871 },
+    'ad_change_requests/pending': { targetId: 'rejected', advertiserId: 'owner', requestType: 'renew', status: 'pending', submittedAt: '2026-09-20T20:55:30.123Z', proposedData: { renewalCount: 1 } },
+    'ad_change_requests/missing': { targetId: 'missing', advertiserId: 'owner', status: 'pending' },
+    'users/admin': { isAdmin: true },
+  });
+  let cursor;
+  const items = [];
+  const seen = new Set();
+  do {
+    const page = await scanAdLifecyclePage(db, cursor, now);
+    assert.equal(page.readOnly, true);
+    items.push(...page.items);
+    cursor = page.nextCursor;
+    assert.ok(!seen.has(cursor));
+    seen.add(cursor);
+  } while (cursor);
+  assert.equal(items.length, 19);
+  assert.equal(items.filter(item => item.collection === 'events').length, 14);
+  const old = items.find(item => item.id === 'old');
+  assert.ok(old.issues.includes('PUBLICATION_RECORD_EXISTS'));
+  assert.equal(old.candidates[0].ownerMatches, false);
+  assert.ok(items.find(item => item.id === 'pending').issues.includes('PENDING_CHANGE_ON_REJECTED_AD'));
+  assert.ok(items.find(item => item.id === 'missing').issues.includes('CHANGE_TARGET_MISSING'));
+  assert.equal(items.filter(item => item.placeholder).length, 12);
+  assert.ok(items.filter(item => item.placeholder).every(item => item.issues.includes('UNEXPECTED_LEGACY_PLACEHOLDER')));
+  assert.deepEqual(db.effects, []);
+  const handler = createAdCleanupHandler({ getDb: () => db, verifyUser: async req => ({ uid: req.actor }),
+    canWrite: () => false, clock: () => now, removeMedia: async () => assert.fail('Scan must not delete media') });
+  assert.equal((await invoke(handler, { method: 'POST', body: { action: 'scan-all-ads' }, actor: 'member' })).code, 403);
+  assert.equal((await invoke(handler, { method: 'POST', body: { action: 'scan-all-ads' }, actor: 'admin' })).code, 200);
+  assert.equal((await invoke(handler, { method: 'POST', body: { action: 'scan-all-ads', cursor: 'users:' }, actor: 'admin' })).code, 400);
+  assert.deepEqual(db.effects, []);
+});
+
+
+test('detached approved requests use normal owner deletion and reject competing or protected historical links', async()=>{
+  const ad={advertiserId:'owner',status:'archived',eventRef:4100,eventData:{id:'missing-event',eventRef:4100}};
+  const fixture={'ad_submissions/request':ad,'events/live':{eventRef:4200,titleEn:'Keep'}};
+  const handlerFor=db=>createAdCleanupHandler({getDb:()=>db,verifyUser:async req=>({uid:req.actor}),canWrite:()=>true,clock:()=>now,getMediaConfig:()=>config,removeMedia:async()=>assert.fail('unexpected media')});
+  const body={action:'discard-unpublished-ad',submissionId:'request'};
+  const db=store(fixture), handler=handlerFor(db);
+  assert.equal((await invoke(handler,{method:'POST',actor:'other',body})).code,409);
+  assert.deepEqual(db.effects,[]);
+  assert.equal((await invoke(handler,{method:'POST',actor:'owner',body})).code,200);
+  assert.equal(db.records.has('ad_submissions/request'),false);
+  assert.equal(db.records.get('events/live').titleEn,'Keep');
+  for(const extra of [
+    {'events/missing-event':{eventRef:4100}},
+    {'ad_submissions/competing':{eventRef:4100}},
+    {'marketer_ledger/keep':{eventId:'missing-event'}},
+    {'users/other':{bookedEventIds:['missing-event']}},
+    {'notifications/conflict':{relatedEventId:'request',targetEventId:'live'}},
+  ]){
+    const protectedDb=store({...fixture,...extra});
+    assert.equal((await invoke(handlerFor(protectedDb),{method:'POST',actor:'owner',body})).code,409);
+    assert.deepEqual(protectedDb.effects,[]);
+  }
+});
+test('a verified expired admin publication can be discarded by its owner through the ordinary path',async()=>{
+  const db=store(eventRecords({adSubmissionId:'request',createdSource:'admin',adExpiresAt:iso(now-dayMs),eventDate:'2026-11-24'}, {eventRef:1005}));
+  const handler=createAdCleanupHandler({getDb:()=>db,verifyUser:async req=>({uid:req.actor}),canWrite:()=>true,clock:()=>now,getMediaConfig:()=>config,removeMedia:async()=>{}});
+  const body={action:'discard-unpublished-ad',submissionId:'request'};
+  assert.equal((await invoke(handler,{method:'POST',actor:'other',body})).code,409);
+  assert.deepEqual(db.effects,[]);
+  assert.equal((await invoke(handler,{method:'POST',actor:'owner',body})).code,200);
+  assert.equal(db.records.has('events/example'),false);
+  assert.equal(db.records.has('ad_submissions/request'),false);
 });
