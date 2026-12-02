@@ -7,7 +7,7 @@ import { EventCard } from '../events/EventCard';
 import { ActualAttendanceModal } from '../modals/ActualAttendanceModal';
 import { StaffManagementModal } from '../modals/StaffManagementModal';
 import { DanceEvent, AdSubmission, EventBooking, DanceStyle, ALL_DANCE_STYLES, AccountTier } from '../../types';
-import { subscribeToAdSubmissions, saveAdSubmissionToFirestore, saveNotificationToFirestore, deleteAdSubmissionFromFirestore, deleteSupportMessageFromFirestore, saveEventToFirestore } from '../../lib/firebase';
+import { subscribeToAdSubmissions, saveAdSubmissionToFirestore, saveNotificationToFirestore, deleteAdSubmissionFromFirestore, deleteSupportMessageFromFirestore } from '../../lib/firebase';
 import { GENDER_NEUTRAL_AVATARS, DEFAULT_NEUTRAL_AVATAR } from '../../utils/avatars';
 import { compressImage, uploadToCloudinary, uploadLifecycleMedia, deleteFromCloudinary, retainReplacedMedia } from '../../utils/cloudinary';
 
@@ -15,48 +15,20 @@ import { submitAdChangeRequest } from '../../lib/adChangeRequests';
 import { getAdSubmissionReviewKind } from '../../lib/reviewAdSubmission';
 
 import {
-  adRenewalDeadline, adSubmissionId, dayMs, formatRenewalCountdown, getAdLifecycle, hourMs,
-  isAdPurgeLocked, isPublishedAdExpired, linkedAdSubmission, verifiedAdExpiry,
+  adRenewalDeadline, dayMs, findLinkedPublishedAd, formatRenewalCountdown, getAdLifecycle, getAdSubmissionState, hourMs,
+  isAdPurgeLocked, verifiedAdExpiry,
 } from '../../../shared/eventExpiry.js';
 
-function matchesAdEvent(sub: AdSubmission, event: DanceEvent) {
-  return event.id === sub.eventData?.id
-    || event.id === sub.id
-    || (sub.eventRef != null && event.eventRef === sub.eventRef);
-}
+import { adStateLabel } from '../../utils/adStateLabel';
 
-// Helper function to match bookings to a specific ad submission / event
 export const getSubBookings = (sub: AdSubmission, allBookings: EventBooking[], allEvents: DanceEvent[]) => {
-  if (!sub || !allBookings) return [];
-  
-  const targetIds = new Set<string>();
-  if (sub.id) targetIds.add(sub.id);
-  if (sub.eventData?.id) targetIds.add(sub.eventData.id);
-  if (sub.eventRef) targetIds.add(String(sub.eventRef));
-
-  const associatedEvent = allEvents.find(e => 
-    (e.id && (e.id === sub.eventData?.id || e.id === sub.id)) || 
-    (e.eventRef && sub.eventRef && e.eventRef === sub.eventRef) ||
-    (e.titleAr && sub.titleAr && e.titleAr.trim() === sub.titleAr.trim())
-  );
-
-  if (associatedEvent?.id) targetIds.add(associatedEvent.id);
-  if (associatedEvent?.eventRef) targetIds.add(String(associatedEvent.eventRef));
-
-  return allBookings.filter(b => {
-    if (!b) return false;
-    if (b.status === 'rejected' || b.status === 'cancelled') return false;
-
-    // Direct match by eventId or refNumber
-    if (b.eventId && targetIds.has(b.eventId)) return true;
-    if (b.refNumber && targetIds.has(String(b.refNumber))) return true;
-
-    // Match by event title
-    if (b.eventTitleAr && sub.titleAr && b.eventTitleAr.trim().toLowerCase() === sub.titleAr.trim().toLowerCase()) return true;
-    if (b.eventTitleEn && sub.titleEn && b.eventTitleEn.trim().toLowerCase() === sub.titleEn.trim().toLowerCase()) return true;
-
-    return false;
-  });
+  const event = findLinkedPublishedAd(allEvents, sub);
+  if (!event) return [];
+  const reference = String(event.eventRef ?? '');
+  const uniqueReference = reference && allEvents.filter(item => !item.isEmpty && String(item.eventRef) === reference).length === 1;
+  return allBookings.filter(booking => booking.status !== 'rejected' && booking.status !== 'cancelled'
+    && (booking.eventId === event.id
+      || (uniqueReference && (!booking.eventId || booking.eventId === reference) && String(booking.refNumber) === reference)));
 };
 
 interface ProfileViewProps {
@@ -83,6 +55,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
     updateUserAvatar,
     updateUserProfile,
     events,
+    eventsVerified,
     supportMessages,
     openSupportModal,
     bookings,
@@ -98,7 +71,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
   const isAdminView = !!adminViewUser;
 
   const [adSubmissions, setAdSubmissions] = useState<AdSubmission[]>([]);
-  const findLinkedEvent = (sub: AdSubmission) => events.find(event => linkedAdSubmission(event, event.id, sub, sub.id));
+  const findLinkedEvent = (sub: AdSubmission) => findLinkedPublishedAd(events, sub, adSubmissions);
   // Strictly filter adSubmissions to ONLY show ads belonging to the logged in user
   const myUserAdSubmissions = useMemo(() => {
     if (!user) return [];
@@ -115,7 +88,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
     hour: 'numeric', minute: '2-digit', second: '2-digit', timeZoneName: 'short',
   }), [lang]);
   const renewalExpiries = useMemo(() => myUserAdSubmissions.map(sub => {
-    const event = events.find(item => linkedAdSubmission(item, item.id, sub, sub.id));
+    const event = findLinkedPublishedAd(events, sub, myUserAdSubmissions);
     return verifiedAdExpiry(event, event?.id, sub, sub.id);
   }).filter(Number.isFinite), [events, myUserAdSubmissions]);
   useEffect(() => {
@@ -517,8 +490,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
       const pendingMediaReview = (sub.status === 'pending' || sub.status === 'rejected')
         && getAdSubmissionReviewKind(sub) === 'media-edit';
       const stageMediaReview = pendingMediaReview || (Boolean(mediaChanged) && sub.status === 'approved');
-      const stagedEvent = stageMediaReview ? events.find(event => adSubmissionId(event) === sub.id
-        || (event.creatorId === sub.advertiserId && Boolean(sub.advertiserId) && matchesAdEvent(sub, event))) : undefined;
+      const stagedEvent = stageMediaReview ? findLinkedEvent(sub) : undefined;
       const eventData = sub.eventData || stagedEvent;
       const location = eventData?.location || stagedEvent?.location;
       const finalOrganizerName = editOrganizerName.trim() || sub.eventData?.contact?.organizerName || sub.advertiserName || '';
@@ -593,11 +565,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
           mediaUrl: mediaChanged ? editMediaUrl : matchingEv.mediaUrl,
           mediaType: editMediaType
         };
-        updateEvent(updatedEv);
-        await saveEventToFirestore(updatedEv);
-      } else if (!stageMediaReview && updated.status === "approved" && updated.eventData && updated.eventData.id) {
-        await saveEventToFirestore(updated.eventData as DanceEvent);
-        updateEvent(updated.eventData as DanceEvent);
+        await updateEvent(updatedEv);
       }
       
       await saveNotificationToFirestore({
@@ -978,18 +946,17 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
               const linkedEvent = findLinkedEvent(sub);
               const expiresAt = verifiedAdExpiry(linkedEvent, linkedEvent?.id, sub, sub.id);
               const renewal = getAdLifecycle(expiresAt, renewalNow);
-              const isExpired = renewal.phase === 'renewal' || renewal.phase === 'purge'
-                || (renewal.phase === 'unknown' && (isPublishedAdExpired(linkedEvent, renewalNow) || sub.status === 'archived'));
+              const state = getAdSubmissionState(sub, linkedEvent, renewalNow);
+              const isExpired = state === 'expired';
               const renewalPending = Boolean(linkedEvent?.renewalRequestId);
               const canRenew = !isAdminView && renewal.phase === 'renewal' && !renewalPending && !isAdPurgeLocked(linkedEvent);
               const canDiscard = !isAdminView && !linkedEvent && !sub.eventData?.id && sub.eventRef == null
                 && !['approved', 'archived'].includes(sub.status);
-              const statusText = isExpired ? (lang === 'ar' ? 'منتهي الصلاحية' : 'Expired')
-                : sub.status === 'approved' || renewal.phase === 'active' ? (lang === 'ar' ? 'نشط' : 'Active')
-                : sub.status === 'pending' ? (lang === 'ar' ? 'قيد المراجعة' : 'Pending review')
-                : (lang === 'ar' ? 'مرفوض' : 'Rejected');
+              const statusText = eventsVerified || ['pending', 'rejected'].includes(state) ? adStateLabel(state, lang)
+                : (lang === 'ar' ? 'حالة النشر قيد التحقق' : 'Publication status unconfirmed');
               const isEditing = editingSubId === sub.id;
-              const associatedEvent = events.find(e => e.id === sub.eventData?.id || e.id === sub.id);
+              const associatedEvent = linkedEvent;
+              const eventReference = associatedEvent?.eventRef ?? sub.eventRef;
 
               return (
                 <motion.div
@@ -999,9 +966,9 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                   className={`rounded-2xl border p-5 sm:p-6 transition-all ${
                     isExpired
                       ? 'border-amber-500/60 bg-slate-50 dark:bg-neutral-900 dark:bg-gradient-to-r dark:from-neutral-900 dark:via-neutral-900/90 dark:to-amber-950/30 shadow-xl'
-                      : sub.status === 'approved'
+                      : state === 'active'
                       ? 'border-emerald-500/40 bg-white/95 dark:bg-neutral-900/80'
-                      : sub.status === 'pending'
+                      : state === 'pending' || state === 'paused' || state === 'unknown'
                       ? 'border-amber-500/40 bg-white/95 dark:bg-neutral-900/80'
                       : 'border-red-500/30 bg-white/90 dark:bg-neutral-900/60'
                   }`}
@@ -1027,14 +994,14 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                         </span>
                         <span className={`px-2 py-0.5 rounded-full font-bold uppercase ${
                           isExpired ? 'bg-amber-500 text-neutral-950' :
-                          sub.status === 'approved' ? 'bg-emerald-500 text-neutral-950' :
-                          sub.status === 'pending' ? 'bg-amber-400 text-neutral-950' : 'bg-red-500 text-slate-900 dark:text-white'
+                          state === 'active' ? 'bg-emerald-500 text-neutral-950' :
+                          state === 'pending' || state === 'paused' || state === 'unknown' ? 'bg-amber-400 text-neutral-950' : 'bg-red-500 text-slate-900 dark:text-white'
                         }`}>
                           {statusText}
                         </span>
-                        {(sub.eventRef || associatedEvent?.eventRef) && (
+                        {eventReference && (
                           <span className="text-indigo-400 font-mono font-bold">
-                            {lang === 'ar' ? `المرجعي: ${sub.eventRef || associatedEvent?.eventRef}` : `Ref: ${sub.eventRef || associatedEvent?.eventRef}`}
+                            {lang === 'ar' ? `المرجعي: ${eventReference}` : `Ref: ${eventReference}`}
                           </span>
                         )}
                       </div>
@@ -1048,7 +1015,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                   </div>
 
                   <AnimatePresence>
-                    {isExpired && (
+                    {eventsVerified && isExpired && (
                       <section aria-label={lang === 'ar' ? 'مهلة طلب التجديد' : 'Renewal window'}
                         className="mt-4 space-y-2 rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-950 dark:border-amber-700/60 dark:bg-amber-950/30 dark:text-amber-100">
                         {renewalPending ? <p role="status" className="font-bold">
@@ -1086,18 +1053,18 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                       <span className="px-3 py-1 rounded-xl bg-slate-100 dark:bg-neutral-800 text-amber-400 font-mono text-xs font-bold border border-slate-200 dark:border-white/10">
                         {sub.invoiceNumber}
                       </span>
-                      {(sub.eventRef || associatedEvent?.eventRef) && (
+                      {eventReference && (
                         <span className="px-3 py-1 rounded-xl bg-indigo-950/80 text-indigo-400 font-mono text-xs font-black border border-indigo-500/20">
-                          {lang === 'ar' ? `الرقم المرجعي: ${sub.eventRef || associatedEvent?.eventRef}` : `Ref No: ${sub.eventRef || associatedEvent?.eventRef}`}
+                          {lang === 'ar' ? `الرقم المرجعي: ${eventReference}` : `Ref No: ${eventReference}`}
                         </span>
                       )}
                       
-                      {sub.status === 'approved' && (sub.eventData?.id || sub.id) && (
+                      {sub.status === 'approved' && associatedEvent && (
                         <button
                           onClick={(e) => {
                             e.preventDefault();
                             e.stopPropagation();
-                            setAttendanceEventId(associatedEvent?.id || sub.eventData?.id || sub.id);
+                            if (associatedEvent) setAttendanceEventId(associatedEvent.id);
                             setAttendanceSub(sub);
                           }}
                           type="button" className="relative z-50 px-3 py-1 rounded-xl bg-emerald-500/20 text-emerald-400 text-xs font-bold border border-emerald-500/30 hover:bg-emerald-500/30 transition-colors flex items-center gap-1.5 cursor-pointer shadow-sm"
@@ -1108,8 +1075,8 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                       )}
                       <span className={`text-xs px-3 py-1 rounded-full font-extrabold uppercase ${
                         isExpired ? 'bg-amber-500 text-neutral-950' :
-                        sub.status === 'approved' ? 'bg-emerald-500 text-neutral-950' :
-                        sub.status === 'pending' ? 'bg-amber-400 text-neutral-950' : 'bg-red-500 text-slate-900 dark:text-white'
+                        state === 'active' ? 'bg-emerald-500 text-neutral-950' :
+                        state === 'pending' || state === 'paused' || state === 'unknown' ? 'bg-amber-400 text-neutral-950' : 'bg-red-500 text-slate-900 dark:text-white'
                       }`}>
                         {statusText}
                       </span>
@@ -1454,7 +1421,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                               onClick={(e) => {
                                 e.preventDefault();
                                 e.stopPropagation();
-                                setAttendanceEventId(associatedEvent?.id || sub.eventData?.id || sub.id);
+                                if (associatedEvent) setAttendanceEventId(associatedEvent.id);
                                 setAttendanceSub(sub);
                               }}
                               className="px-3 py-1 rounded-xl bg-emerald-500/20 text-emerald-400 text-xs font-bold border border-emerald-500/30 hover:bg-emerald-500/30 transition-colors flex items-center gap-1.5 cursor-pointer shadow-sm"

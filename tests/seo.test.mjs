@@ -45,7 +45,7 @@ test('Published pages, missing/private events, bot parity, bilingual sitemap and
   const original=globalThis.fetch;
   const originalNow=Date.now;
   Date.now=()=>Date.parse('2026-09-15T12:00:00Z');
-  const past={...approved,id:'past',eventDate:'2026-09-14',titleAr:'فعالية قديمة'};
+  const past={...approved,id:'past',eventDate:'2026-09-14',adExpiresAt:'2026-10-01',titleAr:'فعالية قديمة'};
   const campaign = {
     id: 'a'.repeat(32), language: 'en', platform: 'facebook', medium: 'paid', name: 'event-campaign',
   };
@@ -59,14 +59,14 @@ test('Published pages, missing/private events, bot parity, bilingual sitemap and
   } }) }) });
   assert.equal(isEndedEvent(approved,Date.parse('2026-09-15T20:59:59Z')),false);
   assert.equal(isEndedEvent(approved,Date.parse('2026-09-15T21:00:00Z')),true);
-  assert.equal(isEndedEvent({...approved,isExpiredBy15DaysRule:true},Date.now()),true);
+  assert.equal(isEndedEvent({...approved,isExpiredBy15DaysRule:true},Date.now()),false);
   globalThis.fetch=async url=>{
     eventReads++;
     if(String(url).endsWith(':runQuery')) return new Response(JSON.stringify([approved,past,{...approved,id:'unapproved',seoIndexable:false},{...approved,id:'arabic-only',titleEn:'',descriptionEn:''}].map(e=>({document:document(e)}))),{status:200});
     const id=String(url).split('/').pop();
     if(id==='past')return new Response(JSON.stringify(document(past)),{status:200});
     if(id==='missing')return new Response('{}',{status:404});
-    return new Response(JSON.stringify(document({...approved,id,seoIndexable:id!=='unapproved'})),{status:200});
+    return new Response(JSON.stringify(document({...approved,id,seoIndexable:id!=='unapproved',isPublished:id!=='unapproved'})),{status:200});
   };
   try {
     const regular=response();await handler({query:{event:'published'},headers:{}},regular);
@@ -138,9 +138,9 @@ test('Published pages, missing/private events, bot parity, bilingual sitemap and
     assert.equal(catalogReads, 6);
     for(const id of ['missing','unapproved']) {const r=response();await handler({query:{event:id},headers:{}},r);assert.equal(r.statusCode,404);assert.match(r.html,/noindex/);assert.doesNotMatch(r.html,/حفلة سالسا|"@type":"Event"|type="module"/);}
     const ended=response();await handler({query:{event:'past'},headers:{}},ended);
-    assert.equal(ended.statusCode,200);
-    assert.match(ended.html,/الفعالية انتهت/);
-    assert.match(ended.html,/فعالية قديمة/);
+    assert.equal(ended.statusCode,410);
+    assert.match(ended.html,/انتهت صلاحية الإعلان/);
+    assert.doesNotMatch(ended.html,/فعالية قديمة/);
     assert.match(ended.html,/noindex/);
     assert.doesNotMatch(ended.html,/type="module"/);
     const home=response();await handler({query:{page:'home'},headers:{}},home);

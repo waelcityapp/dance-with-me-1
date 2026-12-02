@@ -1,9 +1,9 @@
-import { adLifecycleVersion, adRenewalDeadline, dateMillis, isPublishedAdExpired, legacyEventExpiry, recordedAdExpiry } from '../../shared/eventExpiry.js';
+import { reserveAdReference } from '../lib/adChangeRequests';
+import { adLifecycleVersion, adRenewalDeadline, getPublishedAdState, verifiedAdExpiry } from '../../shared/eventExpiry.js';
 import { recordAdReportAction } from '../lib/adReporting';
 import React, { createContext, useContext, useState, useEffect, useMemo, useCallback } from 'react';
 import { onAuthStateChanged } from 'firebase/auth';
 import { DanceCategory, DanceEvent, Language, NotificationItem, TabType, ThemeMode, UserProfile, SupportMessage, DanceStyle, EventBooking, AdSubmission, AccountTier } from '../types';
-import { isEventExpired } from '../utils/dateUtils';
 import { DEFAULT_NEUTRAL_AVATAR } from '../utils/avatars';
 import confetti from 'canvas-confetti';
 import {
@@ -17,7 +17,6 @@ import {
   saveNotificationToFirestore,
   saveSupportMessageToFirestore,
   checkAndSeedEvents,
-  isValidMediaUrl,
   countImagelessAds,
   logoutWithFirebase,
   updateAppAssets,
@@ -66,6 +65,8 @@ interface AppContextType {
   setFeedViewMode: (mode: 'modern' | 'classic') => void;
   events: DanceEvent[];
   activeEvents: DanceEvent[];
+  adVisibilityNow: number;
+  eventsVerified: boolean;
   user: UserProfile | null;
   loginUser: (name: string, email: string, avatar?: string, customId?: string, password?: string, accountTier?: AccountTier) => void | Promise<void>;
   logoutUser: () => void;
@@ -75,9 +76,9 @@ interface AppContextType {
   toggleLikeEvent: (eventId: string, eventElement?: HTMLElement) => void;
   clearAllLikedEvents: () => void;
   bookTicket: (eventId: string) => void;
-  addNewEvent: (newEv: Omit<DanceEvent, 'id' | 'likesCount' | 'uploadDate'>) => void;
+  addNewEvent: (newEv: Omit<DanceEvent, 'id' | 'likesCount' | 'uploadDate'>) => Promise<DanceEvent>;
   announcePublishedAd: (event: Pick<DanceEvent, 'id' | 'titleAr' | 'titleEn' | 'descriptionAr' | 'descriptionEn' | 'mediaUrl'>) => void;
-  updateEvent: (updatedEv: DanceEvent) => void;
+  updateEvent: (updatedEv: DanceEvent, editSchedule?: boolean) => Promise<boolean>;
   togglePauseEvent: (eventId: string) => void;
   updateEventPosition: (eventId: string, position: number) => void;
   editingEvent: DanceEvent | null;
@@ -411,7 +412,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     window.scrollTo(0, 0);
   };
   const viewedEventsSessionRef = React.useRef<Set<string>>(new Set());
-  const processedRefsSet = React.useRef<Set<string>>(new Set());
 
   const recordEventView = (eventId: string) => {
     if (!eventId) return;
@@ -594,10 +594,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }, 8000);
 
     // 2. Subscribe to live events collection
-    const unsubEvents = subscribeToEvents((liveEvents) => {
+    const unsubEvents = subscribeToEvents((liveEvents, verified) => {
       clearTimeout(loadingTimeout);
       const items = liveEvents || [];
       setEvents(items);
+      setEventsVerified(verified);
       try {
         if (items.length > 0) {
           localStorage.setItem('dwm_cached_events_v2', JSON.stringify(items));
@@ -606,25 +607,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setIsLoadingEvents(false);
       setLoadingEventsError(null);
       
-      // Auto assign reference numbers starting from 1001 for any events that do not have one
-      if (liveEvents && liveEvents.length > 0) {
-        const missing = liveEvents.filter(e => !e.eventRef && !e.isEmpty && !processedRefsSet.current.has(e.id));
-        if (missing.length > 0) {
-          const assignedRefs = liveEvents.map(e => e.eventRef).filter((r): r is number => typeof r === 'number');
-          let maxRef = assignedRefs.length > 0 ? Math.max(...assignedRefs) : 1000;
-          if (maxRef < 1000) maxRef = 1000;
-          
-          // Sort missing by uploadDate (oldest first)
-          const sortedMissing = [...missing].sort((a, b) => new Date(a.uploadDate || 0).getTime() - new Date(b.uploadDate || 0).getTime());
-          
-          sortedMissing.forEach(async (ev) => {
-            processedRefsSet.current.add(ev.id);
-            maxRef += 1;
-            const updatedEv = { ...ev, eventRef: maxRef };
-            await saveEventToFirestore(updatedEv);
-          });
-        }
-      }
     });
 
     // 2b. Subscribe to live app assets collection
@@ -807,11 +789,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const [adVisibilityNow, setAdVisibilityNow] = useState(Date.now);
+  const [eventsVerified, setEventsVerified] = useState(false);
   useEffect(() => {
     const update = () => setAdVisibilityNow(Date.now());
     const current = Date.now();
     const next = events.reduce((earliest, event) => {
-      const expiry = dateMillis(recordedAdExpiry(event));
+      const expiry = verifiedAdExpiry(event);
       return expiry > current ? Math.min(earliest, expiry) : earliest;
     }, current + 60_000);
     const timer = window.setTimeout(update, Math.max(1, next - current));
@@ -822,20 +805,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     };
   }, [events, adVisibilityNow]);
 
-  // Keep only published, unexpired ads with unique content and displayable media.
   const activeEvents = useMemo(() => {
-    const seen = new Set<string>();
-    const isAdminUser = user?.isAdmin;
-    const filtered = events.filter(ev => {
-      if (ev.isPaused && !isAdminUser) return false;
-      const expired = isPublishedAdExpired(ev, adVisibilityNow);
-      const hasImg = isValidMediaUrl(ev.mediaUrl) || isValidMediaUrl(ev.thumbnailUrl);
-      const key = `${ev.titleAr?.trim()}_${ev.descriptionAr?.trim()}_${ev.eventDate}`;
-      if (expired || !hasImg || seen.has(key)) return false;
-      seen.add(key);
-      return true;
-    });
-
+    const filtered = events.filter(event => getPublishedAdState(event, adVisibilityNow) === 'active');
     const result = [...filtered].sort((a, b) => {
       const posA = a.position !== undefined && a.position !== null && a.position > 0 ? a.position : 999999;
       const posB = b.position !== undefined && b.position !== null && b.position > 0 ? b.position : 999999;
@@ -854,7 +825,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     });
 
     return result;
-  }, [events, user, adVisibilityNow]);
+  }, [events, adVisibilityNow]);
 
   const cleanUpDuplicateAds = countImagelessAds;
 
@@ -1305,22 +1276,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return false;
   };
 
-  const addNewEvent = (newEv: Partial<DanceEvent>): DanceEvent => {
-    // Calculate new eventRef
-    let maxRef = 1000;
-    const assignedRefs = events.map(e => e.eventRef).filter((r): r is number => typeof r === 'number');
-    if (assignedRefs.length > 0) {
-      maxRef = Math.max(...assignedRefs);
-    }
-    const newEventRef = newEv.eventRef || (maxRef + 1);
-    const eventId = newEv.id || `ev-${Date.now()}`;
-
-    // Ensure safe eventDate in the future
-    let safeEventDate = newEv.eventDate;
-    if (!safeEventDate || isNaN(new Date(safeEventDate).getTime()) || isEventExpired(safeEventDate)) {
-      safeEventDate = new Date(Date.now() + 30 * 86400000).toISOString();
-    }
-    const expiry = legacyEventExpiry(safeEventDate);
+  const addNewEvent = async (newEv: Partial<DanceEvent>): Promise<DanceEvent> => {
+    if (!user?.id) throw new Error('UNAUTHENTICATED');
+    const eventId = newEv.id || `ev-${crypto.randomUUID()}`;
+    const submissionId = `sub-adm-${eventId}`;
+    const eventDate = newEv.eventDate || '';
+    const expiry = verifiedAdExpiry(newEv);
+    if (!Number.isFinite(expiry) || expiry <= Date.now()) throw new Error('INVALID_AD_EXPIRY');
+    const eventRef = await reserveAdReference(eventId);
 
     const createdEvent: DanceEvent = {
       titleAr: 'فعالية جديدة',
@@ -1354,18 +1317,26 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       },
       ...newEv,
       id: eventId,
-      eventRef: newEventRef,
+      adSubmissionId: submissionId,
+      creatorId: user.id,
+      eventRef,
       likesCount: newEv.likesCount || 1,
       viewsCount: newEv.viewsCount || 1,
-      eventDate: safeEventDate,
-      adExpiresAt: new Date(expiry).toISOString(),
+      eventDate,
       lifecycleVersion: adLifecycleVersion,
       lifecycleDueAt: new Date(adRenewalDeadline(expiry)).toISOString(),
       uploadDate: new Date().toISOString()
     } as DanceEvent;
 
+    const submission: AdSubmission = {
+      id: submissionId, eventRef, invoiceNumber: `DWM-ADM-${eventRef}`, advertiserId: user.id, advertiserName: user.name,
+      phone: createdEvent.contact.phone || '', titleAr: createdEvent.titleAr, titleEn: createdEvent.titleEn,
+      category: createdEvent.category, styles: createdEvent.styles, mediaType: createdEvent.mediaType, mediaUrl: createdEvent.mediaUrl,
+      pricing: { days: createdEvent.adDurationDays || 0, subtotal: 0, videoSurcharge: 0, total: 0 },
+      status: 'approved', submittedAt: createdEvent.uploadDate, reviewedAt: createdEvent.uploadDate, eventData: createdEvent,
+    };
+    if (!await saveEventToFirestore(createdEvent, { publish: true, submission })) throw new Error('AD_PUBLISH_FAILED');
     setEvents(prev => [createdEvent, ...prev.filter(e => e.id !== createdEvent.id)]);
-    saveEventToFirestore(createdEvent, { publish: true });
     announcePublishedAd(createdEvent);
     return createdEvent;
   };
@@ -1424,9 +1395,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     });
   };
 
-  const updateEvent = (updatedEv: DanceEvent) => {
-    setEvents(prev => prev.map(ev => ev.id === updatedEv.id ? updatedEv : ev));
-    saveEventToFirestore(updatedEv);
+  const updateEvent = async (updatedEv: DanceEvent, editSchedule = false) => {
+    const saved = await saveEventToFirestore(updatedEv, { editSchedule });
+    if (saved) setEvents(prev => prev.map(ev => ev.id === updatedEv.id ? updatedEv : ev));
+    return saved;
   };
 
   const markAllNotificationsAsRead = () => {
@@ -1523,6 +1495,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setFeedViewMode,
       events,
       activeEvents,
+      adVisibilityNow,
+      eventsVerified,
       user,
       loginUser,
       logoutUser,

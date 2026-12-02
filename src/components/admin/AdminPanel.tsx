@@ -1,6 +1,7 @@
-import { adLifecycleVersion, adRenewalDeadline, adSubmissionId } from '../../../shared/eventExpiry.js';
+import { adStateLabel } from '../../utils/adStateLabel';
+import { adLifecycleVersion, adRenewalDeadline, findLinkedPublishedAd, getAdSubmissionState, getPublishedAdState, verifiedAdExpiry } from '../../../shared/eventExpiry.js';
 import { prepareLifecycleUpload } from '../../utils/cloudinary';
-import { EventStartTimeField } from '../events/EventStartTimeField';
+import { EventEndFields, EventStartTimeField } from '../events/EventStartTimeField';
 import { resolveSubmissionLanguage } from '../../../shared/adLanguage.js';
 import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
@@ -86,7 +87,7 @@ import {
 
 import { compressImage, uploadToCloudinary, deleteFromCloudinary } from '../../utils/cloudinary';
 import { sendBroadcastPushNotification, getPushSubscribersCount, playNotificationChime } from '../../lib/pushNotifications';
-import { loadAdChangeRequests, reviewAdChangeRequest, loadAdLifecycleInventory } from '../../lib/adChangeRequests';
+import { loadAdChangeRequests, reviewAdChangeRequest, loadAdLifecycleInventory, reserveAdReference, auditAdReference } from '../../lib/adChangeRequests';
 import { getAdSubmissionReviewKind, reviewAdSubmission } from '../../lib/reviewAdSubmission';
 
 type AdLanguageResolution = ReturnType<typeof resolveSubmissionLanguage>;
@@ -109,7 +110,7 @@ export const AdminPanel: React.FC = () => {
     setActiveTab, 
     user, 
     announcePublishedAd,
-    events, 
+    events, adVisibilityNow, togglePauseEvent,
     adminSelectedUserId,
     setAdminSelectedUserId,
     notifications, 
@@ -149,6 +150,7 @@ export const AdminPanel: React.FC = () => {
   const [selectedBookingReceipt, setSelectedBookingReceipt] = useState<string | null>(null);
   const [adminSection, setAdminSection] = useState<'submissions' | 'database' | 'support' | 'users' | 'security' | 'branding' | 'pricing' | 'analytics' | 'create_ad_admin' | 'bookings' | 'send_notifications' | null>(null);
   const [dbSubTab, setDbSubTab] = useState<'events' | 'submissions' | 'notifications' | 'schema'>('events');
+  const [auditReference, setAuditReference] = useState('');
   const [selectedJsonDoc, setSelectedJsonDoc] = useState<{ id: string; title: string; data: any } | null>(null);
   const [qrEventDoc, setQrEventDoc] = useState<{ id: string; title: string } | null>(null);
   const [viewingAttendeesEvent, setViewingAttendeesEvent] = useState<DanceEvent | null>(null);
@@ -209,7 +211,10 @@ export const AdminPanel: React.FC = () => {
         : (decision === 'approve' ? 'Change approved without changing the ad or event numbers.' : 'Change request rejected.'));
     } catch (error) {
       console.error('Failed to review ad change request:', error);
-      alert(lang === 'ar' ? 'تعذر تنفيذ القرار. حاول مرة أخرى.' : 'Unable to complete this decision. Please try again.');
+      const ended = error instanceof Error && error.message === 'EVENT_ALREADY_ENDED';
+      alert(lang === 'ar'
+        ? (ended ? 'انتهت الفعالية. لا يمكن أن يمدد التجديد عرضها بعد موعدها. يمكنك رفض الطلب.' : 'تعذر تنفيذ القرار. حاول مرة أخرى.')
+        : (ended ? 'This event ended. Renewal cannot extend it beyond its recorded end. You can reject the request.' : 'Unable to complete this decision. Please try again.'));
     } finally {
       setActionLoading(null);
     }
@@ -325,7 +330,9 @@ export const AdminPanel: React.FC = () => {
   const [adminPriceAr, setAdminPriceAr] = useState('');
   const [adminPriceEn, setAdminPriceEn] = useState('');
   const [adminEventStartTime, setAdminEventStartTime] = useState('');
-  const [adminEventDate, setAdminEventDate] = useState(() => new Date(Date.now() + 7 * 86400000).toISOString().split('T')[0]);
+  const [adminEventEndDate, setAdminEventEndDate] = useState('');
+  const [adminEventEndTime, setAdminEventEndTime] = useState('');
+  const [adminEventDate, setAdminEventDate] = useState('');
   const [adminPhone, setAdminPhone] = useState('+201011223344');
   const [adminWhatsapp, setAdminWhatsapp] = useState('201011223344');
   const [adminOrganizerName, setAdminOrganizerName] = useState('الإدارة / Admin');
@@ -394,6 +401,8 @@ export const AdminPanel: React.FC = () => {
         if (draft.adminPhone) setAdminPhone(draft.adminPhone);
         if (draft.adminWhatsapp) setAdminWhatsapp(draft.adminWhatsapp);
         if (draft.adminOrganizerName) setAdminOrganizerName(draft.adminOrganizerName);
+        if (draft.adminEventEndDate) setAdminEventEndDate(draft.adminEventEndDate);
+        if (draft.adminEventEndTime) setAdminEventEndTime(draft.adminEventEndTime);
         if (draft.adminEventDate) setAdminEventDate(draft.adminEventDate);
         if (draft.adminEventStartTime) setAdminEventStartTime(draft.adminEventStartTime);
         if (draft.adminPosition) setAdminPosition(draft.adminPosition);
@@ -412,14 +421,14 @@ export const AdminPanel: React.FC = () => {
       adminTitleAr, adminTitleEn, adminDescAr, adminDescEn, adminPriceAr, adminPriceEn,
       adminCategory, adminSelectedStyles, adminMediaType, adminMediaUrl,
       adminLocationNameAr, adminLocationNameEn, adminAddressAr, adminAddressEn, adminGovernorateAr, adminGovernorateEn, adminAreaAr, adminAreaEn, adminGoogleMapsUrl,
-      adminPhone, adminWhatsapp, adminOrganizerName, adminEventDate, adminEventStartTime, adminPosition, adminIsFeatured, adminIsWeeklyPromo, adminShowBookingButton, adminShowViewsCount, adminBookingSubtextAr, adminBookingSubtextEn
+      adminPhone, adminWhatsapp, adminOrganizerName, adminEventDate, adminEventStartTime, adminEventEndDate, adminEventEndTime, adminPosition, adminIsFeatured, adminIsWeeklyPromo, adminShowBookingButton, adminShowViewsCount, adminBookingSubtextAr, adminBookingSubtextEn
     };
     localStorage.setItem(DRAFT_KEY, JSON.stringify(draft));
   }, [
     adminTitleAr, adminTitleEn, adminDescAr, adminDescEn, adminPriceAr, adminPriceEn,
     adminCategory, adminSelectedStyles, adminMediaType, adminMediaUrl,
     adminLocationNameAr, adminLocationNameEn, adminAddressAr, adminAddressEn, adminGovernorateAr, adminGovernorateEn, adminAreaAr, adminAreaEn, adminGoogleMapsUrl,
-    adminPhone, adminWhatsapp, adminOrganizerName, adminEventDate, adminEventStartTime, adminPosition, adminIsFeatured, adminIsWeeklyPromo, adminShowBookingButton, adminShowViewsCount, adminBookingSubtextAr, adminBookingSubtextEn
+    adminPhone, adminWhatsapp, adminOrganizerName, adminEventDate, adminEventStartTime, adminEventEndDate, adminEventEndTime, adminPosition, adminIsFeatured, adminIsWeeklyPromo, adminShowBookingButton, adminShowViewsCount, adminBookingSubtextAr, adminBookingSubtextEn
   ]);
 
   
@@ -726,25 +735,17 @@ export const AdminPanel: React.FC = () => {
       
       const coords = parseAdminCoordinates(adminGoogleMapsUrl || '');
       
-      let maxRef = 1000;
-      const assignedRefs = (events || []).map(e => e?.eventRef).filter((r): r is number => typeof r === 'number');
-      if (assignedRefs.length > 0) {
-        maxRef = Math.max(...assignedRefs);
-      }
-      const newEventRef = maxRef + 1;
-      
-      const newEventId = `ev-adm-${Date.now()}`;
-      const submissionId = `sub-adm-${Date.now()}`;
+      const newEventId = `ev-adm-${crypto.randomUUID()}`;
+      const submissionId = `sub-adm-${crypto.randomUUID()}`;
       const expiresAt = new Date(Date.now() + 30 * 86400000).toISOString();
-
-      // Safe date parsing
-      let safeDateStr = new Date().toISOString();
-      try {
-        const d = new Date(adminEventDate);
-        if (!isNaN(d.getTime())) {
-          safeDateStr = d.toISOString();
-        }
-      } catch (e) { console.error(e); }
+      const date = Date.parse(adminEventDate);
+      const safeDateStr = Number.isFinite(date) ? new Date(date).toISOString() : '';
+      const expiry = verifiedAdExpiry({ adExpiresAt: expiresAt, eventDate: safeDateStr,
+        eventStartTime: adminEventStartTime,
+        eventEndDate: adminEventEndDate,
+        eventEndTime: adminEventEndTime });
+      if (!safeDateStr || !Number.isFinite(expiry) || expiry <= Date.now()) throw new Error('INVALID_AD_EXPIRY');
+      const newEventRef = await reserveAdReference(newEventId);
 
       const createdEvent: DanceEvent = {
         id: newEventId,
@@ -752,12 +753,12 @@ export const AdminPanel: React.FC = () => {
         adExpiresAt: expiresAt,
         adDurationDays: 30,
         lifecycleVersion: adLifecycleVersion,
-        lifecycleDueAt: new Date(adRenewalDeadline(Date.parse(expiresAt))).toISOString(),
+        lifecycleDueAt: new Date(adRenewalDeadline(expiry)).toISOString(),
         titleAr: (adminTitleAr || '').trim(),
         titleEn: (adminTitleEn || '').trim(),
         descriptionAr: (adminDescAr || '').trim(),
         descriptionEn: (adminDescEn || '').trim(),
-        category: adminCategory || 'party',
+        category: adminCategory === 'all' ? 'party' : adminCategory,
         styles: adminSelectedStyles || [],
         mediaType: adminMediaType || 'image',
         mediaUrl: finalMediaUrl,
@@ -766,6 +767,8 @@ export const AdminPanel: React.FC = () => {
         eventRef: newEventRef,
         eventDate: safeDateStr,
         eventStartTime: adminEventStartTime,
+        eventEndDate: adminEventEndDate,
+        eventEndTime: adminEventEndTime,
         priceAr: (adminPriceAr || '').trim(),
         priceEn: (adminPriceEn || '').trim(),
         location: {
@@ -796,15 +799,22 @@ export const AdminPanel: React.FC = () => {
         bookingSubtextEn: adminBookingSubtextEn.trim(),
         // Admin-created events are published immediately and may be indexed.
         seoIndexable: true,
-        createdSource: 'admin'
+        createdSource: 'admin',
+        creatorId: user?.id,
+        creatorName: user?.name,
       };
       
-      // Save to Firestore and verify success
-      const saveSuccess = await saveEventToFirestore(createdEvent, { publish: true });
-      if (!saveSuccess) {
-        throw new Error('Failed to save to Firestore');
-      }
-
+      if (!user?.id) throw new Error('UNAUTHENTICATED');
+      const submission: AdSubmission = {
+        id: submissionId, eventRef: newEventRef, invoiceNumber: `DWM-ADM-${Math.floor(100000 + Math.random() * 900000)}`,
+        advertiserId: user.id, advertiserName: user.name || 'Admin', phone: createdEvent.contact.phone || '',
+        titleAr: createdEvent.titleAr, titleEn: createdEvent.titleEn, category: createdEvent.category, styles: createdEvent.styles,
+        mediaType: createdEvent.mediaType, mediaUrl: finalMediaUrl, status: 'approved',
+        pricing: { days: 30, subtotal: 0, videoSurcharge: 0, total: 0 }, submittedAt: createdEvent.uploadDate,
+        expiresAt, userRead: false, reviewedAt: createdEvent.uploadDate, eventData: createdEvent,
+        descriptionAr: createdEvent.descriptionAr, descriptionEn: createdEvent.descriptionEn,
+      };
+      if (!await saveEventToFirestore(createdEvent, { publish: true, submission })) throw new Error('AD_PUBLISH_FAILED');
 
       // Save notification to Firestore so all clients get pushed
       const newNotifId = `notif-adm-${Date.now()}`;
@@ -820,35 +830,6 @@ export const AdminPanel: React.FC = () => {
         relatedEventId: createdEvent.id
       };
       await saveNotificationToFirestore(newNotif);
-
-      // Also create an AdSubmission so the admin can see it in their Profile -> My Ads
-      if (user?.id) {
-        try {
-          await saveAdSubmissionToFirestore({
-            id: submissionId,
-            eventRef: newEventRef,
-            invoiceNumber: `DWM-ADM-${Math.floor(100000 + Math.random() * 900000)}`,
-            advertiserId: user.id,
-            advertiserName: user.name || 'Admin',
-            phone: adminPhone.trim() || '+201011223344',
-            titleAr: adminTitleAr.trim(),
-            titleEn: adminTitleEn.trim(),
-            category: adminCategory,
-            styles: adminSelectedStyles,
-            mediaType: adminMediaType,
-            mediaUrl: finalMediaUrl,
-            pricing: { days: 30, subtotal: 0, tax: 0, total: 0 },
-            status: 'approved',
-            createdAt: new Date().toISOString(),
-            expiresAt,
-            userRead: false,
-            reviewedAt: new Date().toISOString(),
-            eventData: createdEvent
-          } as any);
-        } catch (e) {
-          console.error('Failed to create admin ad submission link:', e);
-        }
-      }
 
       // Send personal notification to all Admins with the event code and initial attendee count (0)
       try {
@@ -1384,12 +1365,8 @@ export const AdminPanel: React.FC = () => {
     }
     setActionLoading(sub.id);
     try {
-      const linkedEvent = events.find(event => adSubmissionId(event) === sub.id
-        || (event.creatorId === sub.advertiserId && Boolean(sub.advertiserId)
-          && sub.eventRef != null && event.eventRef === sub.eventRef));
+      const linkedEvent = findLinkedPublishedAd(events, sub, submissions);
       const result = await reviewAdSubmission(sub.id, 'approve', { kind: getAdSubmissionReviewKind(sub), submittedAt: sub.submittedAt }, {
-        eventRef: events.reduce((maximum, { eventRef }) =>
-          typeof eventRef === 'number' && Number.isSafeInteger(eventRef) ? Math.max(maximum, eventRef) : maximum, 1000) + 1,
         linkedEventId: linkedEvent?.id,
         position: typeof position === 'number' ? position : undefined,
         defaultPosition: Number(adminPosition) || 999999,
@@ -1487,6 +1464,17 @@ export const AdminPanel: React.FC = () => {
       alert(lang === 'ar' ? 'تعذر حفظ الرفض. تحقّق من حالة الطلب وأعد المحاولة.' : 'Could not save the rejection. Check the request status and retry.');
     } finally {
       setActionLoading(null);
+    }
+  };
+
+  const openReferenceAudit = async () => {
+    const reference = Number(auditReference);
+    if (!/^\d+$/.test(auditReference) || !Number.isSafeInteger(reference) || reference < 1) return;
+    try {
+      const data = await auditAdReference(reference);
+      setSelectedJsonDoc({ id: 'ad-reference-audit', title: lang === 'ar' ? `جرد الرقم المرجعي ${reference}` : `Reference audit ${reference}`, data });
+    } catch {
+      alert(lang === 'ar' ? 'تعذر فحص الرقم المرجعي.' : 'Could not audit the ad reference.');
     }
   };
 
@@ -3569,11 +3557,11 @@ export const AdminPanel: React.FC = () => {
                          <span className="text-[10px] text-neutral-400 font-bold uppercase mt-1 text-center">{lang === 'ar' ? 'إعلانات مفرغة (محذوفة)' : 'Empty Ads'}</span>
                       </button>
                       <button onClick={() => setAdminEventsFilter('paused')} className={`bg-neutral-900/80 border ${adminEventsFilter === 'paused' ? 'border-amber-500 bg-amber-500/10' : 'border-neutral-800'} hover:border-amber-500/50 rounded-xl p-3 flex flex-col items-center justify-center shadow-sm cursor-pointer transition-all`}>
-                         <span className="text-xl font-black text-amber-400">{events.filter(e => e.isPaused).length}</span>
+                         <span className="text-xl font-black text-amber-400">{events.filter(e => getPublishedAdState(e, adVisibilityNow) === 'paused').length}</span>
                          <span className="text-[10px] text-neutral-400 font-bold uppercase mt-1 text-center">{lang === 'ar' ? 'موقوفة (مخفية)' : 'Paused (Hidden)'}</span>
                       </button>
                       <button onClick={() => setAdminEventsFilter('active')} className={`bg-neutral-900/80 border ${adminEventsFilter === 'active' ? 'border-emerald-500 bg-emerald-500/10' : 'border-neutral-800'} hover:border-emerald-500/50 rounded-xl p-3 flex flex-col items-center justify-center shadow-sm cursor-pointer transition-all`}>
-                         <span className="text-xl font-black text-emerald-400">{events.filter(e => !e.isEmpty && !e.isPaused).length}</span>
+                         <span className="text-xl font-black text-emerald-400">{events.filter(e => getPublishedAdState(e, adVisibilityNow) === 'active').length}</span>
                          <span className="text-[10px] text-neutral-400 font-bold uppercase mt-1 text-center">{lang === 'ar' ? 'نشطة (متاحة للعرض)' : 'Active (Visible)'}</span>
                       </button>
                       <button onClick={() => setAdminEventsFilter('available')} className={`bg-neutral-900/80 border ${adminEventsFilter === 'available' ? 'border-purple-500 bg-purple-500/10' : 'border-neutral-800'} hover:border-purple-500/50 rounded-xl p-3 flex flex-col items-center justify-center shadow-sm cursor-pointer transition-all`}>
@@ -3614,8 +3602,8 @@ export const AdminPanel: React.FC = () => {
                       ) : (
                         (adminEventsFilter === 'all' ? events : events.filter(e => {
                            if (adminEventsFilter === 'empty') return e.isEmpty;
-                           if (adminEventsFilter === 'paused') return e.isPaused;
-                           if (adminEventsFilter === 'active') return !e.isEmpty && !e.isPaused;
+                           if (adminEventsFilter === 'paused') return getPublishedAdState(e, adVisibilityNow) === 'paused';
+                           if (adminEventsFilter === 'active') return getPublishedAdState(e, adVisibilityNow) === 'active';
                            return true;
                         })).map((ev) => (
                   <div key={ev.id} className={`flex flex-col sm:flex-row sm:items-center justify-between gap-4 p-4 rounded-2xl bg-neutral-900/90 border ${ev.isEmpty ? 'border-red-500/40 opacity-70' : 'border-white/10 hover:border-blue-500/40'} transition-all shadow-md`}>
@@ -3642,6 +3630,10 @@ export const AdminPanel: React.FC = () => {
                             <span>💰 <strong className="text-white">{lang === 'ar' ? ev.priceAr : ev.priceEn}</strong></span>
                             <span>❤️ <strong className="text-white">{String(ev.likesCount || 0)}</strong> {lang === 'ar' ? 'إعجاب' : 'likes'}</span>
                             <span>📍 {lang === 'ar' ? ev.location?.nameAr : ev.location?.nameEn}</span>
+                            <span>{adStateLabel(getPublishedAdState(ev, adVisibilityNow), lang)}</span>
+                            <button type="button" onClick={() => togglePauseEvent(ev.id)} className="rounded border border-neutral-600 px-2 py-1">
+                              {ev.isPaused ? (lang === 'ar' ? 'إلغاء الإيقاف' : 'Resume') : (lang === 'ar' ? 'إيقاف الإعلان' : 'Pause ad')}
+                            </button>
                             {ev.eventRef && <span>🔢 {lang === 'ar' ? 'المرجع:' : 'Ref:'} <strong className="text-amber-400 font-mono">#{ev.eventRef}</strong></span>}
                           </div>
                         )}
@@ -3717,8 +3709,9 @@ export const AdminPanel: React.FC = () => {
                           sub.status === 'archived' ? 'bg-amber-600/20 text-amber-300 border border-amber-600/30' :
                           'bg-amber-500/20 text-amber-300 border border-amber-500/30'
                         }`}>
-                          {sub.status === 'archived' ? (lang === 'ar' ? 'منتهي' : 'Expired') : sub.status}
+                          {sub.status === 'archived' ? (lang === 'ar' ? 'طلب مقبول سابقًا' : 'Previously approved') : sub.status}
                         </span>
+                        <span className="text-xs text-neutral-300">{adStateLabel(getAdSubmissionState(sub, findLinkedPublishedAd(events, sub, submissions), adVisibilityNow), lang)}</span>
                         <span className="text-[10px] px-2 py-0.5 rounded font-bold bg-sky-500/10 text-sky-300 border border-sky-500/30">
                           {adLanguageLabel(resolveSubmissionLanguage(sub), lang)}
                         </span>
@@ -3820,6 +3813,14 @@ export const AdminPanel: React.FC = () => {
 
       {adminSection === 'submissions' && (
         <div className="space-y-3">
+          <form onSubmit={event => { event.preventDefault(); void openReferenceAudit(); }} className="flex flex-wrap gap-2">
+            <input aria-label={lang === 'ar' ? 'الرقم المرجعي' : 'Ad reference'} inputMode="numeric" pattern="[0-9]+"
+              required value={auditReference} onChange={event => setAuditReference(event.target.value)}
+              className="w-32 rounded-lg border border-slate-300 bg-white px-3 text-sm dark:border-neutral-700 dark:bg-neutral-900" />
+            <button type="submit" className="rounded-lg border border-slate-300 px-3 py-2 text-sm dark:border-neutral-700">
+              {lang === 'ar' ? 'فحص الرقم المرجعي' : 'Audit reference'}
+            </button>
+          </form>
           <button type="button" onClick={() => openLifecycleInventory()}
             className="rounded-lg border border-slate-300 px-3 py-2 text-sm font-semibold dark:border-neutral-700">
             {lang === 'ar' ? 'جرد الاستحقاق (قراءة فقط)' : 'Eligibility inventory (read only)'}
@@ -3828,6 +3829,7 @@ export const AdminPanel: React.FC = () => {
           lang={lang}
           submissions={submissions}
           changeRequests={adChangeRequests}
+          events={events} now={adVisibilityNow}
           submissionState={submissionState}
           changeState={changeState}
           showChanges={showChanges}
@@ -6027,6 +6029,8 @@ export const AdminPanel: React.FC = () => {
                       />
                     </div>
                     <EventStartTimeField lang={lang} value={adminEventStartTime} onChange={setAdminEventStartTime} />
+                    <EventEndFields lang={lang} date={adminEventEndDate} time={adminEventEndTime}
+                      onDateChange={setAdminEventEndDate} onTimeChange={setAdminEventEndTime} />
 
                     {/* Price Arabic */}
                     <div className="space-y-2">
@@ -6677,6 +6681,8 @@ export const AdminPanel: React.FC = () => {
                             uploadDate: new Date().toISOString(),
                             eventDate: adminEventDate ? new Date(adminEventDate).toISOString() : new Date().toISOString(),
                             eventStartTime: adminEventStartTime,
+        eventEndDate: adminEventEndDate,
+        eventEndTime: adminEventEndTime,
                             priceAr: adminPriceAr.trim(),
                             priceEn: adminPriceEn.trim(),
                             showBookingButton: adminShowBookingButton,

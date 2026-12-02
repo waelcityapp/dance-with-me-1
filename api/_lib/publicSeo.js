@@ -1,5 +1,5 @@
 import { cairoEventStart } from '../../shared/eventStartTime.js';
-import { isEventExpired, isPublishedAdExpired } from '../../shared/eventExpiry.js';
+import { getPublishedAdState, isPublishedAd, recordedEventDate, scheduledEventEnd, verifiedAdExpiry } from '../../shared/eventExpiry.js';
 import { initializeApp, getApps } from 'firebase/app';
 import { getFirestore, collection, getDocs, doc, getDoc, query, where } from 'firebase/firestore';
 
@@ -38,20 +38,21 @@ export const CATEGORIES = [
 
 // This is the same explicit approval requirement used by the original sitemap.
 export function isPublicEvent(event) {
-  if (!event || event.seoIndexable !== true) return false;
-  if (['isPublished','published','approved'].some(k => event[k] === false)) return false;
-  if (['isArchived','archived','isPaused','paused','isEmpty'].some(k => event[k] === true)) return false;
-  return ['status','approvalStatus','moderationStatus','publishStatus'].every(k =>
-    !text(event[k]) || ['published','approved','active','live'].includes(text(event[k]).toLowerCase()));
+  return Boolean(event?.seoIndexable === true && isPublishedAd(event)
+    && !event.isPaused && !event.paused && !event.isArchived && !event.archived && event.status !== 'archived');
 }
 
-export const isEndedEvent = (event, now) =>
-  isPublishedAdExpired(event, now) || isEventExpired(event.eventDate, now);
+export const isEndedEvent = (event, now) => getPublishedAdState(event, now) === 'expired';
+
+export function adCacheSeconds(events, now = Date.now()) {
+  const firstExpiry = events.reduce((first, event) => Math.min(first, verifiedAdExpiry(event) || Infinity), Infinity);
+  return Math.max(0, Math.min(300, Math.floor((firstExpiry - now) / 1000)));
+}
 
 export async function listCurrentPublicEvents() {
   const events = await listPublicEvents();
   const now = Date.now();
-  return events.filter(event => !isEndedEvent(event, now));
+  return events.filter(event => getPublishedAdState(event, now) === 'active');
 }
 
 export const hasEnglish = event => Boolean(text(event.titleEn) && text(event.descriptionEn));
@@ -112,7 +113,7 @@ export async function readPublicEvent(id) {
     if (!snapshot.exists()) return null;
     event = snapshot.data();
   }
-  return isPublicEvent(event) ? {...event,id} : null;
+  return ['active', 'expired'].includes(getPublishedAdState(event)) ? {...event,id} : null;
 }
 
 // The form stores a date-only selection as midnight UTC, not an actual start time.
@@ -138,9 +139,10 @@ export function eventDetails(event, lang) {
   const address = pick(location.addressAr,location.addressEn) || text(location.address,event.address);
   const city = pick(location.governorateAr,location.governorateEn) || text(location.city,event.city);
   const organizer = text(event.contact?.organizerName,event.organizerName);
-  const recordedDate = schemaDate(event.eventDate || event.date || event.startDate);
+  const recordedDate = schemaDate(recordedEventDate(event) || event.startDate || event.date);
   const date = cairoEventStart(recordedDate.slice(0,10), event.eventStartTime) || recordedDate;
-  const endDate = schemaDate(event.endDate || event.eventEndDate);
+  const explicitEnd = event.eventEndTime ? scheduledEventEnd(event) : NaN;
+  const endDate = Number.isFinite(explicitEnd) ? new Date(explicitEnd).toISOString() : schemaDate(event.eventEndDate || event.endDate);
   const url = `${SITE_URL}/e/${encodeURIComponent(event.id)}${en?'?lang=en':''}`;
   const structured = {'@context':'https://schema.org','@type':'WebPage',name,description,url,inLanguage:lang};
   // Services/jobs are listings; only dated events with a known place receive Event markup.

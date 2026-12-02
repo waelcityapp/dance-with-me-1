@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { canOpenTrackedLink, sendUnavailableLink, trackedLinkAttribution } from '../adTrackingLinks.js';
-import { SITE_URL, LOGO, CATEGORIES, escapeHtml as esc, jsonLd, text, hasEnglish, readPublicEvent, listCurrentPublicEvents, isEndedEvent, eventDetails } from '../publicSeo.js';
+import { SITE_URL, LOGO, CATEGORIES, escapeHtml as esc, jsonLd, text, hasEnglish, readPublicEvent, listCurrentPublicEvents, isPublicEvent, isEndedEvent, adCacheSeconds, eventDetails } from '../publicSeo.js';
 
 import { readBranding } from './branding.js';
 
@@ -100,9 +100,9 @@ function categoryDirectory(category, lang, title, description, events) {
     <section class="category-grid">${cards||`<p>${en?'No published listings are available in this language yet.':'لا توجد إعلانات منشورة في هذا القسم حاليًا.'}</p>`}</section>
   </main>`;
 }
-function send(res,status,html,cacheable=true) {
+function send(res,status,html,cacheSeconds=0) {
   res.setHeader('Content-Type','text/html; charset=utf-8');
-  res.setHeader('Cache-Control',status===200&&cacheable?'public, max-age=0, s-maxage=300':'no-store');
+  res.setHeader('Cache-Control',status===200&&cacheSeconds>0?`public, max-age=0, s-maxage=${cacheSeconds}`:'no-store');
   return res.status(status).send(html);
 }
 export default async function handler(req,res,getDb) {
@@ -116,21 +116,21 @@ export default async function handler(req,res,getDb) {
       if (attribution && !(await canOpenTrackedLink(eventId, attribution, getDb))) return sendUnavailableLink(res);
       const valid = typeof eventId==='string' && eventId.length<=150 && !/[\/\u0000-\u001f]/.test(eventId);
       const event = valid ? await readPublicEvent(eventId) : null;
-      if (!event) {
+      const ended = event && isEndedEvent(event);
+      if (!event || ended) {
         res.setHeader('X-Robots-Tag','noindex');
-        const title = en?'Event unavailable | CityEve':'الإعلان غير متاح | CityEve';
-        return send(res,404,renderDocument({lang,title,index:false,alternates:false,app:false,body:`<main class="seo-page"><h1>${title}</h1><p>${en?'This event is unavailable. Explore the published events on CityEve.':'هذا الإعلان غير متاح. يمكنك تصفح الفعاليات المنشورة على CityEve.'}</p><a href="/${languageQuery(lang)}">${en?'Browse events':'تصفح الفعاليات'}</a></main>`}));
+        const title = ended ? (en ? 'Ad expired | CityEve' : 'انتهت صلاحية الإعلان | CityEve')
+          : (en ? 'Event unavailable | CityEve' : 'الإعلان غير متاح | CityEve');
+        return send(res,ended ? 410 : 404,renderDocument({lang,title,index:false,alternates:false,app:false,body:`<main class="seo-page"><h1>${title}</h1><p>${en?'This event is unavailable. Explore the published events on CityEve.':'هذا الإعلان غير متاح. يمكنك تصفح الفعاليات المنشورة على CityEve.'}</p><a href="/${languageQuery(lang)}">${en?'Browse events':'تصفح الفعاليات'}</a></main>`}));
       }
-      const ended = isEndedEvent(event);
       const d = eventDetails(event,lang);
       const dateLabel = event.eventStartTime && d.date.includes('T')
         ? new Intl.DateTimeFormat(en ? 'en-EG' : 'ar-EG', {
           timeZone: 'Africa/Cairo', dateStyle: 'medium', timeStyle: 'short',
         }).format(new Date(d.date))
         : d.date.slice(0, 10);
-      const endedNotice = ended ? `<p role="status"><strong>${en?'This event has ended.':'الفعالية انتهت.'}</strong></p>` : '';
-      const body = `<main class="seo-page"><a href="/${languageQuery(lang)}">CityEve</a><article><h1>${esc(d.name)}</h1>${endedNotice}<img class="seo-detail-image" src="${esc(d.image)}" alt="${esc(d.name)}" />${d.date?`<p><time datetime="${esc(d.date)}">${esc(dateLabel)}</time></p>`:''}<p>${esc([d.place,d.address,d.city].filter(Boolean).join(' — '))}</p><p class="seo-description">${esc(d.description)}</p>${d.organizer?`<p>${en?'Organizer':'المنظم'}: ${esc(d.organizer)}</p>`:''}</article>${directoryNav(lang)}</main>`;
-      return send(res,200,renderDocument({lang,title:d.name+' | CityEve',description:d.description.slice(0,220),url:d.url,image:d.image,structured:[d.structured],body,index:!ended&&(!en||hasEnglish(event)),alternates:hasEnglish(event),app:!ended,fallbackVisible:ended||isCrawler}),!attribution);
+      const body = `<main class="seo-page"><a href="/${languageQuery(lang)}">CityEve</a><article><h1>${esc(d.name)}</h1><img class="seo-detail-image" src="${esc(d.image)}" alt="${esc(d.name)}" />${d.date?`<p><time datetime="${esc(d.date)}">${esc(dateLabel)}</time></p>`:''}<p>${esc([d.place,d.address,d.city].filter(Boolean).join(' — '))}</p><p class="seo-description">${esc(d.description)}</p>${d.organizer?`<p>${en?'Organizer':'المنظم'}: ${esc(d.organizer)}</p>`:''}</article>${directoryNav(lang)}</main>`;
+      return send(res,200,renderDocument({lang,title:d.name+' | CityEve',description:d.description.slice(0,220),url:d.url,image:d.image,structured:[d.structured],body,index:isPublicEvent(event)&&(!en||hasEnglish(event)),alternates:hasEnglish(event),app:true,fallbackVisible:isCrawler}),attribution ? 0 : adCacheSeconds([event]));
     }
     const category = CATEGORIES.find(c=>c[0]===req.query.page);
     if (req.query.page !== 'home' && !category) return send(res,404,renderDocument({lang,title:'CityEve',index:false,alternates:false,app:false,body:'<main class="seo-page"><h1>404</h1><a href="/">CityEve</a></main>'}));
@@ -144,7 +144,7 @@ export default async function handler(req,res,getDb) {
       {'@context':'https://schema.org','@type':'ItemList',itemListElement:events.map((e,i)=>({'@type':'ListItem',position:i+1,url:eventDetails(e,lang).url,name:eventDetails(e,lang).name}))}];
     const { icon: brandingIcon } = await readBranding(getDb);
     if (!category) structured.push({'@context':'https://schema.org','@type':'Organization',name:'CityEve',url:SITE_URL,logo:brandingIcon});
-    return send(res,200,renderDocument({lang,title,description,url,image:brandingIcon,body,structured,app:!category,fallbackVisible:category ? true : isCrawler,extraStyles:category?directoryStyles:''}));
+    return send(res,200,renderDocument({lang,title,description,url,image:brandingIcon,body,structured,app:!category,fallbackVisible:category ? true : isCrawler,extraStyles:category?directoryStyles:''}), adCacheSeconds(events));
   } catch (error) {
     console.error('SEO page unavailable:',error.message);
     res.setHeader('Retry-After','60');

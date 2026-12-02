@@ -2,9 +2,9 @@ import { randomUUID } from 'node:crypto';
 import { admin, getAdminDb, verifyRequestUser } from '../firebaseAdmin.js';
 import { validEventId } from '../adTrackingLinks.js';
 import {
-  adLifecycleVersion, adSubmissionId, dateMillis, dayMs, getAdLifecycle, linkedAdSubmission, recordedAdExpiry, verifiedAdExpiry,
+  adExpiryDetails, adLifecycleVersion, adSubmissionId, dateMillis, dayMs, getAdLifecycle, isPublishedAd, linkedAdSubmission, verifiedAdExpiry,
 } from '../../../shared/eventExpiry.js';
-import { pendingAdRenewal } from '../adRenewal.js';
+import { eventForAdSubmission, pendingAdRenewal } from '../adRenewal.js';
 import { assetReferencePaths, cloudinarySettings, destroyLifecycleAsset, isOwnedAsset, loadAssetReferences, parseCloudinaryAsset } from '../lifecycleMedia.js';
 
 const batchLimit = 20;
@@ -17,23 +17,32 @@ const documentId = admin.firestore.FieldPath.documentId();
 async function findSubmission(db, snapshot) {
   const event = snapshot.data();
   const submissions = db.collection('ad_submissions');
-  const candidates = await submissions.where('eventData.id', '==', snapshot.id).limit(2).get();
-  if (candidates.size > 1) throw new Error('AMBIGUOUS_AD_SUBMISSION');
+  const candidates = await submissions.where('eventData.id', '==', snapshot.id).get();
+  const verified = candidates.docs.filter(doc => linkedAdSubmission(event, snapshot.id, doc.data(), doc.id));
+  if (verified.length > 1) throw new Error('AMBIGUOUS_AD_SUBMISSION');
   const linkedId = adSubmissionId(event);
   if (linkedId && !validEventId(linkedId)) throw new Error('INVALID_AD_SUBMISSION_ID');
 
-  let submission = linkedId ? await submissions.doc(linkedId).get() : candidates.docs[0];
+  let submission = linkedId ? await submissions.doc(linkedId).get() : verified[0];
   if (!submission?.exists && !linkedId && /^\d+$/.test(String(event.eventRef ?? '')) && event.creatorId) {
-    const matches = await submissions.where('eventRef', '==', event.eventRef).limit(2).get();
-    if (matches.size > 1) throw new Error('AMBIGUOUS_AD_SUBMISSION');
-    submission = matches.docs[0];
+    const matches = await submissions.where('eventRef', 'in', [String(event.eventRef), Number(event.eventRef)]).get();
+    const linked = matches.docs.filter(doc => linkedAdSubmission(event, snapshot.id, doc.data(), doc.id));
+    if (linked.length > 1) throw new Error('AMBIGUOUS_AD_SUBMISSION');
+    submission = linked[0];
+    if (submission) {
+      const publications = await db.collection('events').where('eventRef', 'in', [String(event.eventRef), Number(event.eventRef)]).get();
+      if (publications.docs.filter(doc => !doc.get('isEmpty') && linkedAdSubmission(doc.data(), doc.id, submission.data(), submission.id)).length !== 1) {
+        throw new Error('AMBIGUOUS_AD_PUBLICATION');
+      }
+    }
   }
   if (!submission?.exists) {
     if (linkedId || candidates.size) throw new Error('LINKED_AD_SUBMISSION_MISSING');
+    if (event.createdSource !== 'admin') throw new Error('AD_PUBLICATION_OR_LINK_UNVERIFIED');
     return null;
   }
   if (!linkedAdSubmission(event, snapshot.id, submission.data(), submission.id)
-    || (candidates.size && candidates.docs[0].id !== submission.id)) {
+    || (verified.length && verified[0].id !== submission.id)) {
     throw new Error('AD_SUBMISSION_OWNERSHIP_UNVERIFIED');
   }
   return submission;
@@ -129,10 +138,11 @@ async function processEvent(db, snapshot, options) {
   const { now, getReferences, config, removeMedia } = options;
   const existing = snapshot.data();
   if (existing.isEmpty) return 'placeholder';
+  if (!isPublishedAd(existing)) return 'unpublished';
   if (now < dateMillis(existing.lifecycleLeaseUntil)) return 'busy';
 
   // A current, published ad whose due date has not moved needs no dependent-document reads.
-  const explicit = dateMillis(recordedAdExpiry(existing));
+  const explicit = verifiedAdExpiry(existing);
   if (existing.lifecycleVersion === adLifecycleVersion && !existing.renewalRequestId && explicit > now) return 'active';
 
   const submission = await findSubmission(db, snapshot);
@@ -141,7 +151,7 @@ async function processEvent(db, snapshot, options) {
     const [fresh, currentSubmission] = await tx.getAll(snapshot.ref, ...(submission ? [submission.ref] : []));
     if (!fresh.exists) return 'gone';
     const event = fresh.data();
-    if (adSubmissionId(event) !== adSubmissionId(existing)
+    if (!isPublishedAd(event) || adSubmissionId(event) !== adSubmissionId(existing)
       || event.creatorId !== existing.creatorId || event.eventRef !== existing.eventRef
       || (submission && !linkedAdSubmission(event, fresh.id, currentSubmission?.data(), submission.id))) return 'changed';
 
@@ -149,14 +159,14 @@ async function processEvent(db, snapshot, options) {
     const state = getAdLifecycle(expiry, now);
     if (state.phase === 'unknown') {
       tx.update(fresh.ref, {
-        lifecycleDueAt: iso(now + 7 * dayMs), lifecycleIssue: 'EXPIRY_OR_LINK_UNVERIFIED',
+        lifecycleDueAt: iso(now + 7 * dayMs), lifecycleIssue: adExpiryDetails(event).issue ?? 'AD_SUBMISSION_OWNERSHIP_UNVERIFIED',
       });
       return 'unverified';
     }
 
     const pending = await pendingAdRenewal(tx, db, fresh, currentSubmission, expiry);
     const policy = {
-      adExpiresAt: iso(expiry), lifecycleVersion: adLifecycleVersion, lifecycleIssue: null,
+      lifecycleVersion: adLifecycleVersion, lifecycleIssue: null,
       ...(currentSubmission ? { adSubmissionId: currentSubmission.id } : {}),
     };
     if (pending) {
@@ -186,7 +196,7 @@ async function processEvent(db, snapshot, options) {
     for (const doc of related.records) await doc.ref.delete();
     await db.runTransaction(async tx => {
       const fresh = await tx.get(snapshot.ref);
-      if (fresh.get('lifecycleToken') !== token || getAdLifecycle(dateMillis(recordedAdExpiry(fresh.data())), now).phase !== 'purge') {
+      if (fresh.get('lifecycleToken') !== token || getAdLifecycle(verifiedAdExpiry(fresh.data()), now).phase !== 'purge') {
         throw new Error('AD_PURGE_LEASE_LOST');
       }
       if (result.submission) tx.delete(result.submission.ref);
@@ -246,13 +256,27 @@ export async function runAdLifecycle(db, { now, config, removeMedia, getIndexes 
 }
 
 export async function inventoryAds(db, cursor, now, config = cloudinarySettings()) {
+  if (cursor?.startsWith('submissions:')) {
+    const start = cursor.slice('submissions:'.length);
+    const page = await pageFrom(db.collection('ad_submissions'), start, batchLimit);
+    const items = [];
+    for (const doc of page.docs) {
+      const ad = doc.data();
+      if (!['approved', 'archived'].includes(ad.status) && !ad.renewalRequest && !ad.eventData?.id) continue;
+      const event = await db.runTransaction(tx => eventForAdSubmission(tx, db, doc), { readOnly: true });
+      if (!event) items.push({ submissionId: doc.id, reference: ad.eventRef, titleAr: ad.titleAr, titleEn: ad.titleEn,
+        publicationId: ad.eventData?.id, phase: 'unpublished', issue: 'MISSING_OR_AMBIGUOUS_PUBLICATION',
+        resolution: 'CONFIRM_PUBLICATION_LINK_OR_REVIEW_ORPHAN_AND_DEPENDENCIES' });
+    }
+    return { items, nextCursor: page.size === batchLimit ? `submissions:${page.docs.at(-1).id}` : null, readOnly: true };
+  }
   const events = await pageFrom(db.collection('events'), cursor, batchLimit);
   const items = [];
   let index;
   const getReferences = () => index ??= loadAssetReferences(db, config.cloudName);
   for (const doc of events.docs) {
     const data = doc.data();
-    if (data.isEmpty || dateMillis(recordedAdExpiry(data)) > now) continue;
+    if (data.isEmpty || verifiedAdExpiry(data) > now) continue;
     const entry = { id: doc.id, reference: data.eventRef, titleAr: data.titleAr, titleEn: data.titleEn,
       adType: data.adType, lifecycleIssue: data.lifecycleIssue };
     try {
@@ -263,9 +287,16 @@ export async function inventoryAds(db, cursor, now, config = cloudinarySettings(
       Object.assign(entry, {
         phase: state.phase, expiry: Number.isFinite(expiry) ? iso(expiry) : undefined,
         deadline: state.deadline ? iso(state.deadline) : undefined,
+        publicationEnd: Number.isFinite(adExpiryDetails(data).publicationEnd) ? iso(adExpiryDetails(data).publicationEnd) : undefined,
+        eventEnd: Number.isFinite(adExpiryDetails(data).eventEnd) ? iso(adExpiryDetails(data).eventEnd) : undefined,
         submissionId: sub?.id, invoiceNumber: sub?.get('invoiceNumber'),
       });
-      if (state.phase === 'unknown') entry.issue = 'EXPIRY_OR_LINK_UNVERIFIED';
+      if (state.phase === 'unknown') entry.issue = adExpiryDetails(data).issue ?? 'AD_SUBMISSION_OWNERSHIP_UNVERIFIED';
+      if (!isPublishedAd(data)) {
+        entry.phase = 'unpublished';
+        items.push(entry);
+        continue;
+      }
       if (state.phase === 'purge' || data.renewalRequestId) {
         const pending = await db.runTransaction(tx => pendingAdRenewal(tx, db, doc, sub, expiry), { readOnly: true });
         if (pending) entry.phase = 'reviewPending';
@@ -277,9 +308,39 @@ export async function inventoryAds(db, cursor, now, config = cloudinarySettings(
     } catch (error) {
       entry.issue = error.code ?? error.message;
     }
+    if (entry.issue) entry.resolution = ['EXPIRY_MISSING', 'INVALID_PUBLICATION_EXPIRY', 'INVALID_EVENT_END', 'EVENT_END_MISSING', 'EVENT_END_PRECEDES_START'].includes(entry.issue)
+      ? 'VERIFY_ORIGINAL_PUBLICATION_AND_EVENT_DATES' : 'VERIFY_PUBLICATION_LINK_AND_DEPENDENCIES';
     items.push(entry);
   }
-  return { items, nextCursor: events.size === batchLimit ? events.docs.at(-1).id : null, readOnly: true };
+  return { items, nextCursor: events.size === batchLimit ? events.docs.at(-1).id : 'submissions:', readOnly: true };
+}
+
+export async function auditAdReference(db, reference) {
+  const values = [reference, String(reference)];
+  const events = db.collection('events');
+  const submissions = db.collection('ad_submissions');
+  const [published, requests, nested] = await Promise.all([
+    events.where('eventRef', 'in', values).get(), submissions.where('eventRef', 'in', values).get(),
+    submissions.where('eventData.eventRef', 'in', values).get(),
+  ]);
+  const matchingRequests = [...new Map([...requests.docs, ...nested.docs].map(doc => [doc.id, doc])).values()];
+  const entry = doc => ({ id: doc.id, titleAr: doc.get('titleAr'), titleEn: doc.get('titleEn'), reference: doc.get('eventRef') });
+  const eventIds = new Set(published.docs.map(doc => doc.id));
+  const requestDetails = await Promise.all(matchingRequests.map(async doc => {
+    const event = await db.runTransaction(tx => eventForAdSubmission(tx, db, doc), { readOnly: true });
+    if (event) eventIds.add(event.id);
+    return { ...entry(doc), requestStatus: doc.get('status'), recordedEventId: doc.get('eventData.id'), verifiedEventId: event?.id };
+  }));
+  const dependencies = await Promise.all([...eventIds].map(async eventId => {
+    const [bookings, report, eventRules] = await Promise.all([
+      db.collection('bookings').where('eventId', '==', eventId).count().get(), db.collection('ad_reports').doc(eventId).get(),
+      db.collection('marketer_rules').where('targetId', '==', eventId).count().get(),
+    ]);
+    return { eventId, bookings: bookings.data().count, adReport: report.exists, marketingRules: eventRules.data().count };
+  }));
+  const referenceRules = await db.collection('marketer_rules').where('targetReference', 'in', values).count().get();
+  return { readOnly: true, reference, events: published.docs.map(entry), submissions: requestDetails, dependencies,
+    marketingRulesByReference: referenceRules.data().count };
 }
 
 export function createAdCleanupHandler({
@@ -308,7 +369,10 @@ export function createAdCleanupHandler({
       if (!(actor.email_verified === true && String(actor.email).toLowerCase() === owner) && actorProfile.get('isAdmin') !== true) {
         return res.status(403).json({ success: false, error: 'ADMIN_REQUIRED' });
       }
-      const { action, cursor } = req.body || {};
+      const { action, cursor, reference } = req.body || {};
+      if (action === 'audit-reference' && Number.isSafeInteger(reference) && reference > 0) {
+        return res.status(200).json(await auditAdReference(db, reference));
+      }
       if (action !== 'inventory' || (cursor && !validEventId(cursor))) return res.status(400).json({ error: 'INVALID_ACTION' });
       return res.status(200).json(await inventoryAds(db, cursor, clock(), getMediaConfig()));
     } catch (error) {

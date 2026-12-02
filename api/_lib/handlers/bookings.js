@@ -1,4 +1,4 @@
-import { isEventExpired, isPublishedAdExpired } from '../../../shared/eventExpiry.js';
+import { getPublishedAdState } from '../../../shared/eventExpiry.js';
 import { getAdminDb, verifyRequestUser, admin } from '../firebaseAdmin.js';
 import { calculateConversion } from '../marketingMath.js';
 import { findActiveMarketerByCode, resolveBookingRule } from '../marketingRules.js';
@@ -101,7 +101,7 @@ export default async function handler(req, res) {
       const eventSnapshot = await eventRef.get();
       if (!eventSnapshot.exists) return reply(res, 404, { error: 'EVENT_NOT_FOUND' });
       const event = eventSnapshot.data() || {};
-      if (event.isPaused || isPublishedAdExpired(event) || isEventExpired(event.eventDate)) return reply(res, 409, { error: 'EVENT_UNAVAILABLE' });
+      if (getPublishedAdState(event) !== 'active') return reply(res, 409, { error: 'EVENT_UNAVAILABLE' });
       const quantity = Math.max(1, Math.min(20, Math.trunc(Number(incoming.numberOfIndividuals || 1))));
       const unitPrice = eventUnitPrice(event);
       const nameOnlyBooking = !String(event.priceAr || event.priceEn || event.price || event.ticketPrice || '').trim();
@@ -152,7 +152,7 @@ export default async function handler(req, res) {
         const current = await tx.get(bookingRef);
         if (current.exists) return;
         const latestEvent = (await tx.get(eventRef)).data();
-        if (!latestEvent || latestEvent.isPaused || isPublishedAdExpired(latestEvent) || isEventExpired(latestEvent.eventDate)) throw new Error('EVENT_UNAVAILABLE');
+        if (getPublishedAdState(latestEvent) !== 'active') throw new Error('EVENT_UNAVAILABLE');
         tx.create(bookingRef, booking);
         if (ledgerRef && marketer) {
           tx.create(ledgerRef, {

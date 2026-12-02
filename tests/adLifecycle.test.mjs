@@ -1,7 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { adRenewalDeadline, dateMillis, dayMs, formatRenewalCountdown, getAdLifecycle, hourMs, isPublishedAdExpired, legacyEventExpiry, verifiedAdExpiry } from '../shared/eventExpiry.js';
-import { createAdCleanupHandler, inventoryAds, resolvePurgeMedia, runAdLifecycle } from '../api/_lib/handlers/cleanup-expired-ads.js';
+import { adExpiryDetails, adLifecycleVersion, adRenewalDeadline, dateMillis, dayMs, findLinkedPublishedAd, formatRenewalCountdown, getAdLifecycle, getAdSubmissionState, getPublishedAdState, hourMs, isPublishedAdExpired, legacyEventExpiry, verifiedAdExpiry } from '../shared/eventExpiry.js';
+import { auditAdReference, createAdCleanupHandler, inventoryAds, resolvePurgeMedia, runAdLifecycle } from '../api/_lib/handlers/cleanup-expired-ads.js';
+import { reserveEventReference } from '../api/_lib/adReferences.js';
 import { createAdChangeRequestsHandler } from '../api/_lib/handlers/ad-change-requests.js';
 import { bookingReceiptDueAt, createBookingReceiptHandler, deleteBookingReceipt } from '../api/_lib/handlers/cleanup-booking-receipts.js';
 import { isOwnedAsset, loadAssetReferences, makeOwnedPublicId, parseCloudinaryAsset } from '../api/_lib/lifecycleMedia.js';
@@ -39,7 +40,8 @@ function store(initial = {}, updateTimes = {}) {
       const docs = [...records.keys()].filter(path => path.startsWith(name + '/') && path.split('/').length === 2)
         .map(snapshot)
         .filter(doc => filters.every(([field, op, expected]) =>
-          op === '<=' ? doc.get(field) != null && doc.get(field) <= expected : doc.get(field) === expected))
+          op === '<=' ? doc.get(field) != null && doc.get(field) <= expected
+            : op === 'in' ? expected.includes(doc.get(field)) : doc.get(field) === expected))
         .sort((a, b) => key(a) < key(b) ? -1 : Number(key(a) > key(b)))
         .filter(doc => cursor === undefined || key(doc) > cursor)
         .slice(0, max);
@@ -53,6 +55,7 @@ function store(initial = {}, updateTimes = {}) {
       limit: n => query(name, filters, order, cursor, n),
       select: () => query(name, filters, order, cursor, max),
       get: async () => get(),
+      count: () => ({ get: async () => ({ data: () => ({ count: get().size }) }) }),
       stream: async function* () { yield* get().docs; },
     };
   }
@@ -89,7 +92,7 @@ function store(initial = {}, updateTimes = {}) {
 
 function eventRecords(event = {}, submission = {}) {
   return {
-    'events/example': { archiveSubmissionId: 'request', eventRef: 1005, creatorId: 'owner', eventDate: iso(now - 40 * dayMs), ...event },
+    'events/example': { archiveSubmissionId: 'request', eventRef: 1005, creatorId: 'owner', ...event },
     'ad_submissions/request': { advertiserId: 'owner', status: 'approved', eventRef: 1005, eventData: { id: 'example' }, ...submission },
   };
 }
@@ -128,15 +131,16 @@ test('a legacy event uses its Cairo date only with a verified request and no con
   const db = store({
     ...eventRecords({ eventDate: oldDate }),
     'events/orphan': { eventDate: oldDate, titleEn: 'No matching request' },
-    'events/invalid-expiry': { adExpiresAt: 'bad' },
+    'events/invalid-expiry': { createdSource: 'admin', adExpiresAt: 'bad' },
   });
   const result = await run(db);
   assert.equal(result.renewal, 1);
-  assert.equal(result.unverified, 2);
+  assert.equal(result.unverified, 1);
+  assert.equal(result.failed, 1);
   const event = db.records.get('events/example');
-  assert.equal(dateMillis(event.adExpiresAt), legacyEventExpiry(oldDate));
+  assert.equal(event.adExpiresAt, undefined);
   assert.equal(dateMillis(event.lifecycleDueAt), adRenewalDeadline(legacyEventExpiry(oldDate)));
-  assert.equal(db.records.get('events/orphan').lifecycleIssue, 'EXPIRY_OR_LINK_UNVERIFIED');
+  assert.equal(db.records.get('events/orphan').lifecycleIssue, 'AD_PUBLICATION_OR_LINK_UNVERIFIED');
   assert.equal(db.records.get('events/invalid-expiry').adExpiresAt, 'bad');
   assert.equal(db.effects.some(([effect]) => effect === 'delete'), false);
 });
@@ -151,8 +155,8 @@ test('active ads survive legacy archive flags and are indexed at the 15-day cuto
 test('an indexed new direct publication is processed by the due query after discovery has completed', async () => {
   const cutoff = now + 15 * dayMs;
   const db = store({
-    'ad_lifecycle_state/discovery': { version: 2, done: true },
-    'events/example': { adExpiresAt: iso(now), createdSource: 'admin', lifecycleVersion: 2, lifecycleDueAt: iso(cutoff) },
+    'ad_lifecycle_state/discovery': { version: adLifecycleVersion, done: true },
+    'events/example': { adExpiresAt: iso(now), createdSource: 'admin', lifecycleVersion: adLifecycleVersion, lifecycleDueAt: iso(cutoff) },
   });
   assert.equal((await run(db, { now: cutoff - 1 })).checked, 0);
   assert.equal(db.records.has('events/example'), true);
@@ -211,7 +215,7 @@ test('shared and unverified dependent files prevent destructive cleanup', async 
   const mediaUrl = cloud('poster.jpg');
   const db = store({
     ...eventRecords({ archiveExpiresAt: iso(now - 40 * dayMs), isArchived: true, archivedAt: iso(now - 31 * dayMs), mediaUrl }),
-    'events/live': { archiveExpiresAt: iso(now + dayMs), mediaUrl: cloud('poster.webp') },
+    'events/live': { createdSource: 'admin', archiveExpiresAt: iso(now + dayMs), mediaUrl: cloud('poster.webp') },
   });
   let deletes = 0;
   assert.equal((await run(db, { removeMedia: async () => { deletes++; } })).failed, 1);
@@ -378,7 +382,7 @@ test('the server blocks early, late, foreign, and duplicate renewal requests ind
 
 test('approval after the cutoff starts the approved term and preserves event and reporting identity', async () => {
   const db = store({
-    ...eventRecords({ adExpiresAt: iso(now), adDurationDays: 6, viewsCount: 174, likesCount: 5, isPaused: true }),
+    ...eventRecords({ adExpiresAt: iso(now), eventDate: iso(now + 40 * dayMs), adDurationDays: 6, viewsCount: 174, likesCount: 5, isPaused: true }),
     'users/admin': { isAdmin: true }, 'ad_reports/example': { views: 174 },
     'bookings/existing': { eventId: 'example', status: 'approved' },
   });
@@ -390,7 +394,7 @@ test('approval after the cutoff starts the approved term and preserves event and
   assert.equal((await api.review(id, 'approve')).code, 200);
   const event = db.records.get('events/example');
   assert.deepEqual([event.eventRef, event.viewsCount, event.likesCount, event.isPaused, event.renewalRequestId], [1005, 174, 5, true, null]);
-  assert.equal(event.eventDate, iso(now - 40 * dayMs));
+  assert.equal(event.eventDate, iso(now + 40 * dayMs));
   assert.equal(event.adExpiresAt, iso(clock + 6 * dayMs));
   assert.equal(event.lifecycleDueAt, iso(clock + 21 * dayMs));
   assert.equal(db.records.get('ad_reports/example').views, 174);
@@ -410,4 +414,69 @@ test('rejection keeps the original deadline and does not leave either a pending 
   assert.equal(db.records.get('events/example').renewalRequestId, null);
   assert.equal((await api.request()).code, 409);
   assert.equal((await run(db, { now: clock })).purged, 1);
+});
+
+
+test('one lifecycle uses the earlier of publication and scheduled ending and distinguishes request approval', () => {
+  const event = {
+    id: 'skyrim', mediaUrl: cloud('test.jpg'), eventDate: '2026-12-01', eventStartTime: '21:00',
+    eventEndDate: '2026-12-02', eventEndTime: '02:00', adExpiresAt: '2026-12-05T00:00:00Z',
+  };
+  const cutoff = Date.parse('2026-12-02T00:00:00Z');
+  assert.equal(adExpiryDetails(event).expiresAt, cutoff);
+  assert.equal(adExpiryDetails(event).publicationEnd, Date.parse(event.adExpiresAt));
+  assert.equal(getPublishedAdState(event, cutoff - 1), 'active');
+  assert.equal(getPublishedAdState(event, cutoff), 'expired');
+  assert.equal(getPublishedAdState({ ...event, isPaused: true }, cutoff - 1), 'paused');
+  assert.equal(getAdSubmissionState({ status: 'approved' }, undefined), 'unpublished');
+  assert.equal(getAdSubmissionState({ status: 'pending' }, undefined), 'pending');
+  assert.equal(getAdSubmissionState({ status: 'approved' }, { ...event, mediaUrl: '' }, cutoff - 1), 'unpublished');
+  assert.equal(adExpiryDetails({ ...event, adExpiresAt: '2026-12-01T20:00:00Z' }).expiresAt, Date.parse('2026-12-01T20:00:00Z'));
+  assert.equal(adExpiryDetails({ ...event, eventEndDate: '2026-12-01', eventEndTime: '19:00' }).issue, 'EVENT_END_PRECEDES_START');
+  assert.equal(adExpiryDetails({ category: 'party', adExpiresAt: event.adExpiresAt }).issue, 'EVENT_END_MISSING');
+  assert.equal(adExpiryDetails({ category: 'services', adExpiresAt: event.adExpiresAt }).expiresAt, Date.parse(event.adExpiresAt));
+});
+
+test('a pending renewal is eligible by the corrected original deadline and cannot reactivate an ended event', async () => {
+  const ended = '2026-11-25T12:00:00Z';
+  const db = store({
+    ...eventRecords({ adExpiresAt: iso(now + 20 * dayMs), eventDate: ended, eventEndDate: ended }),
+    'users/admin': { isAdmin: true },
+  });
+  const api = renewalApi(db, () => now);
+  const response = await api.request();
+  assert.equal(response.code, 200);
+  assert.equal(db.records.get('events/example').adExpiresAt, iso(now + 20 * dayMs));
+  assert.equal(db.records.get('ad_change_requests/' + response.result.id).renewalDeadline, '2026-12-10T12:00:00.000Z');
+  assert.equal((await api.review(response.result.id, 'approve')).result.error, 'EVENT_ALREADY_ENDED');
+  assert.equal((await api.review(response.result.id, 'reject')).code, 200);
+  assert.equal(db.records.get('events/example').lifecycleDueAt, '2026-12-10T12:00:00.000Z');
+});
+
+test('the same reference does not cross-link separate publications; orphaned requests are audited read-only', async () => {
+  const first = { id: 'first', eventRef: 3865, creatorId: 'owner', eventEndDate: iso(now - 20 * dayMs) };
+  const second = { ...first, id: 'second', eventRef: '3865', creatorId: 'owner-b' };
+  const request = { id: 'request', status: 'approved', advertiserId: 'owner-b', eventRef: 3865 };
+  assert.equal(findLinkedPublishedAd([first, second], request).id, 'second');
+  assert.equal(findLinkedPublishedAd([{ ...first, creatorId: 'owner-b' }, second], request), undefined);
+  assert.equal(findLinkedPublishedAd([first, second], { ...request, eventData: { id: first.id } }), undefined);
+  const db = store({ 'events/first': first, 'events/second': second,
+    'ad_submissions/request': request, 'ad_submissions/orphan': { ...request, eventData: { id: 'missing' } },
+    'bookings/first': { eventId: 'first' }, 'ad_reports/second': { views: 21 },
+  });
+  const audit = await auditAdReference(db, 3865);
+  assert.equal(audit.events.length, 2);
+  assert.equal(audit.submissions.find(item => item.id === 'request').verifiedEventId, 'second');
+  assert.equal(audit.dependencies.find(item => item.eventId === 'first').bookings, 1);
+  const inventory = await inventoryAds(db, 'submissions:', now, config);
+  assert.deepEqual(inventory.items.map(item => item.submissionId), ['orphan']);
+  assert.deepEqual(db.effects, []);
+});
+
+test('unique reference allocation is idempotent, seeds numeric strings, and never changes a published reference', async () => {
+  const db = store({ 'events/existing': { eventRef: '3881' } });
+  const values = await Promise.all([reserveEventReference(db, 'one'), reserveEventReference(db, 'two'), reserveEventReference(db, 'one')]);
+  assert.deepEqual(values, [3882, 3883, 3882]);
+  assert.equal(await reserveEventReference(db, 'existing'), 3881);
+  assert.equal(db.records.get('events/existing').eventRef, '3881');
 });

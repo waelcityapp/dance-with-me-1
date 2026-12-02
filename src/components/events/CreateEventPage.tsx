@@ -1,5 +1,6 @@
+import { scheduledEventEnd } from '../../../shared/eventExpiry.js';
 import { prepareLifecycleUpload, retainReplacedMedia } from '../../utils/cloudinary';
-import { EventStartTimeField } from './EventStartTimeField';
+import { EventEndFields, EventStartTimeField } from './EventStartTimeField';
 import React, { useEffect, useState, useRef } from 'react';
 import { useApp } from '../../context/AppContext';
 import { 
@@ -109,7 +110,7 @@ const hasCreateAdDraftContent = (draft: CreateAdDraft | null): boolean => {
   if (!draft || typeof draft !== 'object') return false;
   const contentKeys = [
     'titleAr', 'titleEn', 'descAr', 'descEn', 'category', 'subcategory',
-    'mediaUrl', 'priceAr', 'priceEn', 'eventDate', 'eventStartTime', 'phone', 'whatsapp',
+    'mediaUrl', 'priceAr', 'priceEn', 'eventDate', 'eventStartTime', 'eventEndDate', 'eventEndTime', 'phone', 'whatsapp',
     'organizerName', 'locationNameAr', 'locationNameEn', 'addressAr',
     'addressEn', 'governorateAr', 'governorateEn', 'areaAr', 'areaEn',
     'googleMapsUrl', 'searchKeywordsText',
@@ -193,6 +194,8 @@ export const CreateEventPage: React.FC<CreateEventPageProps> = ({ onComplete, on
   const [mediaUrl, setMediaUrl] = useState(savedDraft?.mediaUrl ?? (editingEvent ? editingEvent.mediaUrl : ''));
   const [priceAr, setPriceAr] = useState(savedDraft?.priceAr ?? (editingEvent?.priceAr || ''));
   const [priceEn, setPriceEn] = useState(savedDraft?.priceEn ?? (editingEvent?.priceEn || ''));
+  const [eventEndDate, setEventEndDate] = useState(savedDraft?.eventEndDate ?? editingEvent?.eventEndDate ?? '');
+  const [eventEndTime, setEventEndTime] = useState(savedDraft?.eventEndTime ?? editingEvent?.eventEndTime ?? '');
   const [eventStartTime, setEventStartTime] = useState(savedDraft?.eventStartTime ?? editingEvent?.eventStartTime ?? '');
   const [eventDate, setEventDate] = useState(() => {
     if (savedDraft?.eventDate) return savedDraft.eventDate;
@@ -525,10 +528,10 @@ export const CreateEventPage: React.FC<CreateEventPageProps> = ({ onComplete, on
 
   useEffect(() => {
     if (editingEvent) return;
-    const draft = { adType, contentLangMode, step, titleAr, titleEn, descAr, descEn, category, subcategory, mediaType, mediaUrl, priceAr, priceEn, eventDate, eventStartTime, phone, whatsapp, organizerName, locationNameAr, locationNameEn, addressAr, addressEn, governorateAr, governorateEn, areaAr, areaEn, googleMapsUrl, selectedStyles, searchKeywordsText, position, adNumber, showViewsCount, createTab, previewLang, subscriptionDays, agreedToTerms, paymentMethod };
+    const draft = { adType, contentLangMode, step, titleAr, titleEn, descAr, descEn, category, subcategory, mediaType, mediaUrl, priceAr, priceEn, eventDate, eventStartTime, eventEndDate, eventEndTime, phone, whatsapp, organizerName, locationNameAr, locationNameEn, addressAr, addressEn, governorateAr, governorateEn, areaAr, areaEn, googleMapsUrl, selectedStyles, searchKeywordsText, position, adNumber, showViewsCount, createTab, previewLang, subscriptionDays, agreedToTerms, paymentMethod };
     const hasContent = hasCreateAdDraftContent(draft);
     try { if (hasContent) localStorage.setItem(CREATE_AD_DRAFT_KEY, JSON.stringify(draft)); else localStorage.removeItem(CREATE_AD_DRAFT_KEY); } catch (e) {}
-  }, [editingEvent, adType, contentLangMode, step, titleAr, titleEn, descAr, descEn, category, subcategory, mediaType, mediaUrl, priceAr, priceEn, eventDate, eventStartTime, phone, whatsapp, organizerName, locationNameAr, locationNameEn, addressAr, addressEn, governorateAr, governorateEn, areaAr, areaEn, googleMapsUrl, selectedStyles, searchKeywordsText, position, adNumber, showViewsCount, createTab, previewLang, subscriptionDays, agreedToTerms, paymentMethod]);
+  }, [editingEvent, adType, contentLangMode, step, titleAr, titleEn, descAr, descEn, category, subcategory, mediaType, mediaUrl, priceAr, priceEn, eventDate, eventStartTime, eventEndDate, eventEndTime, phone, whatsapp, organizerName, locationNameAr, locationNameEn, addressAr, addressEn, governorateAr, governorateEn, areaAr, areaEn, googleMapsUrl, selectedStyles, searchKeywordsText, position, adNumber, showViewsCount, createTab, previewLang, subscriptionDays, agreedToTerms, paymentMethod]);
 
   // Calculate Subscription Pricing
   const getPriceBreakdown = () => {
@@ -647,7 +650,7 @@ export const CreateEventPage: React.FC<CreateEventPageProps> = ({ onComplete, on
         retiredMediaUrls: retainReplacedMedia(editingEvent, finalMediaUrl),
         thumbnailUrl: finalThumbnailUrl,
         eventDate: new Date(eventDate).toISOString(),
-        eventStartTime,
+        eventStartTime, eventEndDate, eventEndTime,
         priceAr,
         priceEn,
         location: {
@@ -675,7 +678,11 @@ export const CreateEventPage: React.FC<CreateEventPageProps> = ({ onComplete, on
         showViewsCount
       };
 
-      updateEvent(updatedEv);
+      if (!await updateEvent(updatedEv, true)) {
+        setIsUploadingMedia(false);
+        alert(lang === 'ar' ? 'تعذّر حفظ التعديل. راجع موعد الفعالية وحالة التجديد.' : 'Could not save the edit. Check the schedule and renewal status.');
+        return;
+      }
 
       // Also update the original submission in `ad_submissions` if it exists!
       try {
@@ -704,7 +711,8 @@ export const CreateEventPage: React.FC<CreateEventPageProps> = ({ onComplete, on
       // Regular users should NOT call addNewEvent. Their ads must go through the Admin approval flow.
       // Only Admins (or unlocked Admins) can publish an event directly.
       if (user?.isAdmin || isAdminUnlocked) {
-        const createdEvent = addNewEvent({
+        try {
+          await addNewEvent({
           seoIndexable: true,
           createdSource: 'admin',
           titleAr: adTitleAr || (isSingleLanguageFreeAd ? '' : 'سهرة سالسا وباتشاتا ملكية جديدة'),
@@ -720,7 +728,7 @@ export const CreateEventPage: React.FC<CreateEventPageProps> = ({ onComplete, on
           mediaUrl: finalMediaUrl,
           thumbnailUrl: finalThumbnailUrl,
           eventDate: new Date(eventDate).toISOString(),
-          eventStartTime,
+          eventStartTime, eventEndDate, eventEndTime,
           priceAr,
           priceEn,
           location: {
@@ -745,12 +753,20 @@ export const CreateEventPage: React.FC<CreateEventPageProps> = ({ onComplete, on
           isWeeklyPromo: false,
           position: position !== undefined ? (Number(position) || 0) : 0,
           adNumber: adNumber || `ADM-${Date.now()}`,
-          adType,
+          adType: adType || undefined,
           showViewsCount,
           createdByAdmin: user?.isAdmin || false,
           creatorId: user?.id,
           creatorName: user?.name
-        });
+          });
+        } catch (error) {
+          setIsUploadingMedia(false);
+          const invalidDate = error instanceof Error && error.message === 'INVALID_AD_EXPIRY';
+          alert(lang === 'ar'
+            ? (invalidDate ? 'راجع موعد الفعالية. يلزم موعد انتهاء صحيح في المستقبل.' : 'تعذّر نشر الإعلان. حاول مرة أخرى.')
+            : (invalidDate ? 'Check the event schedule. The end must be valid and in the future.' : 'Could not publish the ad. Try again.'));
+          return;
+        }
       }
     }
 
@@ -769,19 +785,11 @@ export const CreateEventPage: React.FC<CreateEventPageProps> = ({ onComplete, on
 
   // Format expiration string
   const formatExpirationNotice = () => {
-    try {
-      const dateObj = new Date(eventDate);
-      const dayNameAr = dateObj.toLocaleDateString('ar-EG', { weekday: 'long' });
-      const dateStr = dateObj.toLocaleDateString('ar-EG', { day: 'numeric', month: 'long', year: 'numeric' });
-      const dayNameEn = dateObj.toLocaleDateString('en-US', { weekday: 'long' });
-      const dateStrEn = dateObj.toLocaleDateString('en-US', { day: 'numeric', month: 'long', year: 'numeric' });
-
-      return lang === 'ar'
-        ? `${dayNameAr} ${dateStr} الساعة 11:00 مساءً بتوقيت مصر`
-        : `${dayNameEn}, ${dateStrEn} at 11:00 PM Egypt Time`;
-    } catch {
-      return eventDate;
-    }
+    const expiry = scheduledEventEnd({ eventDate, eventStartTime, eventEndDate, eventEndTime });
+    if (!Number.isFinite(expiry)) return '';
+    return new Intl.DateTimeFormat(lang === 'ar' ? 'ar-EG' : 'en-EG', {
+      dateStyle: 'medium', timeStyle: 'short', timeZone: 'Africa/Cairo',
+    }).format(expiry);
   };
 
   if (step === 'payment') {
@@ -816,7 +824,7 @@ export const CreateEventPage: React.FC<CreateEventPageProps> = ({ onComplete, on
           mediaUrl: generatedMediaUrl,
           thumbnailUrl: generatedThumbnailUrl,
           eventDate: new Date(eventDate).toISOString(),
-          eventStartTime,
+          eventStartTime, eventEndDate, eventEndTime,
           priceAr,
           priceEn,
           location: {
@@ -1340,7 +1348,7 @@ export const CreateEventPage: React.FC<CreateEventPageProps> = ({ onComplete, on
                         : mediaUrl.trim() || 'https://images.unsplash.com/photo-1545224144-b38cd309ef69?q=80&w=1200',
                       uploadDate: new Date().toISOString(),
                       eventDate: eventDate ? new Date(eventDate).toISOString() : new Date().toISOString(),
-                      eventStartTime,
+                      eventStartTime, eventEndDate, eventEndTime,
                       priceAr: priceAr.trim(),
                       priceEn: priceEn.trim(),
                       location: {
@@ -2037,6 +2045,8 @@ export const CreateEventPage: React.FC<CreateEventPageProps> = ({ onComplete, on
                 />
               </div>
               <EventStartTimeField lang={lang} value={eventStartTime} onChange={setEventStartTime} />
+              <EventEndFields lang={lang} date={eventEndDate} time={eventEndTime}
+                onDateChange={setEventEndDate} onTimeChange={setEventEndTime} />
               {!isFreeAd && (
               <div>
                 <label className="block text-xs font-semibold text-neutral-800 dark:text-neutral-300 mb-1.5 flex items-center gap-1.5">

@@ -1,8 +1,8 @@
-import { adLifecycleVersion, adRenewalDeadline, dayMs, isAdPurgeLocked, linkedAdSubmission } from '../../shared/eventExpiry.js';
+import { adLifecycleVersion, adRenewalDeadline, verifiedAdExpiry, dayMs, isAdPurgeLocked, linkedAdSubmission } from '../../shared/eventExpiry.js';
 import { retainReplacedMedia } from '../utils/cloudinary';
 import { doc, runTransaction } from 'firebase/firestore';
 import { db, sanitizeForFirestore } from './firebase';
-import { isEventExpired } from '../utils/dateUtils';
+import { reserveAdReference } from './adChangeRequests';
 import type { AdSubmission, DanceEvent } from '../types';
 
 type PublishedAd = Omit<DanceEvent, 'adType'> & { adType?: AdSubmission['adType'] };
@@ -34,6 +34,8 @@ function mediaEdit(request: AdSubmission, current: PublishedAd) {
     priceEn: proposed?.priceEn ?? current.priceEn,
     eventDate: proposed?.eventDate ?? current.eventDate,
     eventStartTime: proposed?.eventStartTime ?? current.eventStartTime,
+    eventEndDate: proposed?.eventEndDate ?? current.eventEndDate,
+    eventEndTime: proposed?.eventEndTime ?? current.eventEndTime,
     location: proposed?.location ? {
       ...current.location,
       nameAr: proposed.location.nameAr ?? current.location?.nameAr,
@@ -67,7 +69,10 @@ function buildPublishedAd(request: AdSubmission, eventId: string, eventRef: numb
     adExpiresAt: expiresAt,
     adDurationDays: (Date.parse(expiresAt) - Date.parse(now)) / dayMs,
     lifecycleVersion: adLifecycleVersion,
-    lifecycleDueAt: new Date(adRenewalDeadline(Date.parse(expiresAt))).toISOString(),
+    lifecycleDueAt: new Date(adRenewalDeadline(verifiedAdExpiry({
+      adExpiresAt: expiresAt, eventDate, eventStartTime: fields?.eventStartTime,
+      eventEndDate: fields?.eventEndDate, eventEndTime: fields?.eventEndTime,
+    }))).toISOString(),
     titleAr: fields?.titleAr || request.titleAr || 'إعلان جديد',
     titleEn: fields?.titleEn || request.titleEn || 'New Published Ad',
     descriptionAr: fields?.descriptionAr || request.descriptionAr || 'تفاصيل الإعلان والفعالية',
@@ -82,7 +87,9 @@ function buildPublishedAd(request: AdSubmission, eventId: string, eventRef: numb
     uploadDate: now,
     createdSource: 'approved_submission',
     eventDate,
-    eventStartTime: fields?.eventDate === eventDate ? fields.eventStartTime || '' : '',
+    eventStartTime: fields?.eventStartTime || '',
+    eventEndDate: fields?.eventEndDate,
+    eventEndTime: fields?.eventEndTime,
     priceAr: fields?.priceAr?.trim() || '',
     priceEn: fields?.priceEn?.trim() || '',
     location: fields?.location || {
@@ -110,16 +117,19 @@ export async function reviewAdSubmission(
   submissionId: string,
   decision: Decision,
   expected: { kind: ReviewKind; submittedAt: string },
-  options?: { eventRef: number; linkedEventId?: string; position?: number; defaultPosition: number },
+  options?: { linkedEventId?: string; position?: number; defaultPosition: number },
 ) {
   if (expected.kind === 'renewal') throw new Error('USE_SERVER_RENEWAL_REVIEW');
   const requestRef = doc(db, 'ad_submissions', submissionId);
   const newEventId = `ev-ad-${requestRef.id}`;
-  const timestamp = Date.now();
-  const reviewedAt = new Date(timestamp).toISOString();
+  const reserved = decision === 'approve' && expected.kind === 'new' && !options?.linkedEventId
+    ? await reserveAdReference(newEventId) : undefined;
+
 
   return runTransaction(db, async transaction => {
     const snapshot = await transaction.get(requestRef);
+    const timestamp = Date.now();
+    const reviewedAt = new Date(timestamp).toISOString();
     if (!snapshot.exists()) throw new Error('AD_SUBMISSION_NOT_FOUND');
     const request = { ...snapshot.data(), id: snapshot.id } as AdSubmission;
     if (request.status !== 'pending' || getAdSubmissionReviewKind(request) !== expected.kind || request.submittedAt !== expected.submittedAt) {
@@ -131,7 +141,7 @@ export async function reviewAdSubmission(
     }
     if (!options) throw new Error('APPROVAL_OPTIONS_REQUIRED');
 
-    const existingId = request.eventData?.id || options.linkedEventId;
+    const existingId = options.linkedEventId || (expected.kind === 'media-edit' ? request.eventData?.id : undefined);
     const eventId = existingId || newEventId;
     const eventRef = doc(db, 'events', eventId);
     const eventSnapshot = await transaction.get(eventRef);
@@ -143,7 +153,12 @@ export async function reviewAdSubmission(
     if (existing) {
       const changes = mediaEdit(request, existing);
       const event = { ...existing, ...changes, id: eventId };
-      transaction.update(eventRef, changes);
+      const expiry = verifiedAdExpiry(event);
+      if (!Number.isFinite(expiry)) throw new Error('INVALID_AD_EXPIRY');
+      transaction.update(eventRef, { ...changes,
+        ...(!existing.renewalRequestId && existing.lifecycleVersion === adLifecycleVersion
+          ? { lifecycleDueAt: new Date(adRenewalDeadline(expiry)).toISOString() } : {}),
+      });
       transaction.update(requestRef, sanitizeForFirestore({
         status: 'approved', userRead: false, reviewedAt, eventRef: event.eventRef, eventData: event,
       }));
@@ -151,12 +166,16 @@ export async function reviewAdSubmission(
     }
 
     const days = request.pricing?.days || 30;
-    const expiresAt = new Date(timestamp + days * 86400000).toISOString();
-    const previousDate = request.eventData?.eventDate;
-    const eventDate = previousDate && Number.isFinite(Date.parse(previousDate)) && !isEventExpired(previousDate, timestamp)
-      ? previousDate : expiresAt;
+    const expiresAt = new Date(timestamp + days * dayMs).toISOString();
+    const schedule = request.eventData;
+    const eventDate = schedule?.eventDate || '';
+    const category = schedule?.category || request.category;
+    const expiry = verifiedAdExpiry({ ...schedule, adExpiresAt: expiresAt });
+    if (!reserved || (!eventDate && !['services', 'jobs'].includes(category || '')) || !Number.isFinite(expiry) || expiry <= timestamp) {
+      throw new Error('INVALID_AD_EXPIRY');
+    }
     const position = options.position ?? (request.eventData?.position || options.defaultPosition);
-    const event = buildPublishedAd(request, eventId, options.eventRef, position, eventDate, expiresAt, reviewedAt);
+    const event = buildPublishedAd(request, eventId, reserved, position, eventDate, expiresAt, reviewedAt);
     transaction.set(eventRef, sanitizeForFirestore(event));
 
     transaction.update(requestRef, sanitizeForFirestore({

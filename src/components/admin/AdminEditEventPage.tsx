@@ -1,4 +1,4 @@
-import { EventStartTimeField } from '../events/EventStartTimeField';
+import { EventEndFields, EventStartTimeField } from '../events/EventStartTimeField';
 import React, { useState, useRef, useEffect } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { 
@@ -7,9 +7,9 @@ import {
   Languages, Loader2, Eye, EyeOff
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
-import { DanceCategory, DanceStyle, ALL_DANCE_STYLES, getStyleLabel } from '../../types';
+import { DanceCategory, DanceEvent, DanceStyle, ALL_DANCE_STYLES, getStyleLabel } from '../../types';
 import { compressImage, uploadLifecycleMedia, retainReplacedMedia } from '../../utils/cloudinary';
-import { saveEventToFirestore, db } from '../../lib/firebase';
+import { db } from '../../lib/firebase';
 import { doc, getDoc, updateDoc } from 'firebase/firestore';
 import { AdSubmission } from '../../types';
 
@@ -55,6 +55,8 @@ export const AdminEditEventPage: React.FC<AdminEditEventPageProps> = ({ onComple
   const [category, setCategory] = useState<DanceCategory>(editingEvent?.category || 'party');
   const [mediaType, setMediaType] = useState<'video' | 'image'>(editingEvent?.mediaType || 'image');
   const [mediaUrl, setMediaUrl] = useState(editingEvent?.mediaUrl || '');
+  const [eventEndDate, setEventEndDate] = useState(editingEvent?.eventEndDate ?? '');
+  const [eventEndTime, setEventEndTime] = useState(editingEvent?.eventEndTime ?? '');
   const [eventStartTime, setEventStartTime] = useState(editingEvent?.eventStartTime ?? '');
   const [eventDate, setEventDate] = useState(() => {
     if (editingEvent?.eventDate) {
@@ -86,7 +88,7 @@ export const AdminEditEventPage: React.FC<AdminEditEventPageProps> = ({ onComple
   const [selectedStyles, setSelectedStyles] = useState<DanceStyle[]>(editingEvent?.styles || []);
   const [position, setPosition] = useState<number | ''>(initialPosition);
   const [adNumber, setAdNumber] = useState<string>(editingEvent?.adNumber || '');
-  const [adType, setAdType] = useState<'vip' | 'standard'>(editingEvent?.adType || 'standard');
+  const [adType, setAdType] = useState<NonNullable<DanceEvent['adType']>>(editingEvent?.adType || 'standard');
   const [isFeatured, setIsFeatured] = useState<boolean>(editingEvent?.isFeatured || false);
   const [showBookingButton, setShowBookingButton] = useState<boolean>(editingEvent?.showBookingButton !== false);
   const [showViewsCount, setShowViewsCount] = useState<boolean>(editingEvent?.showViewsCount !== false);
@@ -112,6 +114,8 @@ export const AdminEditEventPage: React.FC<AdminEditEventPageProps> = ({ onComple
     setMediaUrl(editingEvent.mediaUrl || '');
     try {
       setEventStartTime(editingEvent.eventStartTime ?? '');
+      setEventEndDate(editingEvent.eventEndDate ?? '');
+      setEventEndTime(editingEvent.eventEndTime ?? '');
       if (editingEvent.eventDate) {
         setEventDate(new Date(editingEvent.eventDate).toISOString().split('T')[0]);
       } else {
@@ -230,7 +234,7 @@ export const AdminEditEventPage: React.FC<AdminEditEventPageProps> = ({ onComple
         titleEn,
         descriptionAr: descAr,
         descriptionEn: descEn,
-        category,
+        category: category === 'all' ? editingEvent.category : category,
         mediaType,
         mediaUrl,
         retiredMediaUrls: retainReplacedMedia(editingEvent, mediaUrl),
@@ -239,7 +243,7 @@ export const AdminEditEventPage: React.FC<AdminEditEventPageProps> = ({ onComple
         priceAr,
         priceEn,
         eventDate: eventDate ? new Date(eventDate).toISOString() : editingEvent.eventDate,
-        eventStartTime,
+        eventStartTime, eventEndDate, eventEndTime,
         location: {
           nameAr: locationNameAr,
           nameEn: locationNameEn,
@@ -276,14 +280,12 @@ export const AdminEditEventPage: React.FC<AdminEditEventPageProps> = ({ onComple
             ...eventAtNewPos,
             position: originalPosition
           };
-          updateEvent(swappedEvent);
-          await saveEventToFirestore(swappedEvent);
+          await updateEvent(swappedEvent);
         }
       }
 
       // Just update existing
-      updateEvent(baseUpdatedData);
-      await saveEventToFirestore(baseUpdatedData);
+      if (!await updateEvent(baseUpdatedData, true)) throw new Error('AD_UPDATE_FAILED');
 
       // Sync with ad_submissions in Firestore if matching doc exists
       if (editingEvent.id) {
@@ -553,6 +555,8 @@ export const AdminEditEventPage: React.FC<AdminEditEventPageProps> = ({ onComple
               />
             </div>
             <EventStartTimeField lang={lang} value={eventStartTime} onChange={setEventStartTime} />
+            <EventEndFields lang={lang} date={eventEndDate} time={eventEndTime}
+              onDateChange={setEventEndDate} onTimeChange={setEventEndTime} />
           </div>
           
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
@@ -813,7 +817,8 @@ export const AdminEditEventPage: React.FC<AdminEditEventPageProps> = ({ onComple
                 className="w-full bg-neutral-50 dark:bg-neutral-950 border border-neutral-300 dark:border-neutral-800 rounded-xl px-4 py-3 text-neutral-900 dark:text-white focus:outline-none focus:border-amber-500 transition-all cursor-pointer font-bold"
               >
                 <option value="vip">VIP 👑</option>
-                <option value="standard">{lang === 'ar' ? 'عادي' : 'Standard'}</option>
+                <option value="free">{lang === 'ar' ? 'مجاني' : 'Free'}</option>
+                  <option value="standard">{lang === 'ar' ? 'عادي' : 'Standard'}</option>
               </select>
             </div>
             

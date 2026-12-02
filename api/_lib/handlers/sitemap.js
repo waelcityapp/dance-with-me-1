@@ -1,4 +1,4 @@
-import {SITE_URL,CATEGORIES,escapeHtml as esc,text,hasEnglish,listCurrentPublicEvents} from '../publicSeo.js';
+import {SITE_URL,CATEGORIES,escapeHtml as esc,text,hasEnglish,listCurrentPublicEvents,adCacheSeconds} from '../publicSeo.js';
 
 export default async function handler(req,res) {
   try {
@@ -15,7 +15,7 @@ export default async function handler(req,res) {
       return (english?[url,url+'?lang=en']:[url]).map(loc=>`  <url><loc>${esc(loc)}</loc>${lastmod}${alternatives}</url>`);
     });
     res.setHeader('Content-Type','application/xml; charset=utf-8');
-    res.setHeader('Cache-Control','public, max-age=0, s-maxage=300');
+    res.setHeader('Cache-Control',`public, max-age=0, s-maxage=${adCacheSeconds(events)}`);
     return res.status(200).send(`<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">\n${rows.join('\n')}\n</urlset>`);
   } catch (error) {
     console.error('Sitemap unavailable:',error.message);

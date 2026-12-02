@@ -1,5 +1,5 @@
 import { cairoEventStart } from '../../../shared/eventStartTime.js';
-import { isEventExpired, isPublishedAdExpired } from '../../../shared/eventExpiry.js';
+import { getPublishedAdState, isPublishedAdExpired, recordedEventDate } from '../../../shared/eventExpiry.js';
 import React, { useRef, useState, useEffect } from 'react';
 import { useApp } from '../../context/AppContext';
 import { DanceEvent, getStyleLabel } from '../../types';
@@ -41,20 +41,22 @@ export const EventCard: React.FC<EventCardProps> = ({ event, index, onOpenMap, o
     openAdReport
   } = useApp();
 
-  const start = cairoEventStart(event.eventDate?.slice(0, 10), event.eventStartTime);
+  const eventDate = recordedEventDate(event);
+  const start = cairoEventStart(eventDate.slice(0, 10), event.eventStartTime);
   const startLabel = start && new Intl.DateTimeFormat(lang === 'ar' ? 'ar-EG' : 'en-US', {
     timeZone: 'Africa/Cairo', hour: 'numeric', minute: '2-digit',
   }).format(new Date(start));
   const displayAdType = overrideAdType || event.adType;
+  const active = getPublishedAdState(event) === 'active';
 
   // Auto record view when event is mounted / displayed
   useEffect(() => {
-    if (event && event.id) {
+    if (event.id && active) {
       recordEventView(event.id);
     }
-  }, [event?.id]);
+  }, [event.id, active]);
 
-  const reportCardRef = useAdReportVisit(event.id, !user?.isAdmin && !event.isPaused);
+  const reportCardRef = useAdReportVisit(event.id, !user?.isAdmin && active);
   const videoRef = useRef<HTMLVideoElement>(null);
   const playbackCountedRef = useRef(false);
 
@@ -480,10 +482,10 @@ export const EventCard: React.FC<EventCardProps> = ({ event, index, onOpenMap, o
         {/* Date, Organizer & Location Details */}
         <div className="space-y-1 mb-2.5 rounded-xl bg-white dark:bg-neutral-950 p-2 sm:p-2.5 border border-neutral-200 dark:border-neutral-800 text-[11px] sm:text-xs shadow-2xs transition-colors">
           {/* Event Date */}
-          <div className="flex items-center gap-2.5 text-neutral-950 dark:text-neutral-200">
+          {eventDate && <div className="flex items-center gap-2.5 text-neutral-950 dark:text-neutral-200">
             <Calendar className="h-4 w-4 text-amber-600 dark:text-amber-400 shrink-0" />
-            <span className="font-bold">{formatDate(event.eventDate, lang)}{startLabel && ` · ${startLabel}`}</span>
-          </div>
+            <span className="font-bold">{formatDate(eventDate, lang)}{startLabel && ` · ${startLabel}`}</span>
+          </div>}
 
           {/* Organizer Name */}
           {event.contact?.organizerName && (
@@ -737,7 +739,7 @@ export const EventCard: React.FC<EventCardProps> = ({ event, index, onOpenMap, o
           </div>
 
           {/* Row 2: Book Now & Price/Promo Subtext (Full Width) */}
-          {!isExpired && !isEventExpired(event.eventDate) && event.showBookingButton !== false && (() => {
+          {active && event.showBookingButton !== false && (() => {
             const rawSubtext = lang === 'ar'
               ? (event.bookingSubtextAr || event.priceAr || event.bookingSubtextEn || event.priceEn)
               : (event.bookingSubtextEn || event.priceEn || event.bookingSubtextAr || event.priceAr);

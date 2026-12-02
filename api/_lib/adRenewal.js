@@ -8,7 +8,7 @@ export function validPendingRenewal(request, eventId, submission, expiry) {
   if (!request || !submission || !isRenewalRequest(request.requestType) || request.status !== 'pending') return false;
   return request.targetId === submission.id && request.advertiserId === submission.get('advertiserId')
     && (!request.eventId || request.eventId === eventId)
-    && (!request.renewalDeadline || dateMillis(request.renewalDeadline) === adRenewalDeadline(expiry))
+    && (request.lifecycleVersion !== adLifecycleVersion || dateMillis(request.renewalDeadline) === adRenewalDeadline(expiry))
     && canRequestAdRenewal(expiry, dateMillis(request.submittedAt));
 }
 
@@ -52,9 +52,22 @@ export async function eventForAdSubmission(tx, db, submission) {
   if (typeof id !== 'string' || id.includes('/') || id.includes('\\')) return null;
   const direct = await tx.get(events.doc(id));
   if (direct.exists) return linkedAdSubmission(direct.data(), direct.id, request, submission.id) ? direct : null;
+  if (!request.eventData?.id) {
+    const [current, legacy] = await Promise.all([
+      tx.get(events.where('adSubmissionId', '==', submission.id).limit(2)),
+      tx.get(events.where('archiveSubmissionId', '==', submission.id).limit(2)),
+    ]);
+    const exact = [...new Map([...current.docs, ...legacy.docs].map(doc => [doc.id, doc])).values()]
+      .filter(doc => linkedAdSubmission(doc.data(), doc.id, request, submission.id));
+    if (exact.length) return exact.length === 1 ? exact[0] : null;
+  }
   if (request.eventData?.id || !/^\d+$/.test(String(request.eventRef ?? ''))) return null;
-  const matches = await tx.get(events.where('eventRef', '==', request.eventRef).limit(2));
-  if (matches.size !== 1) return null;
-  const match = matches.docs[0];
-  return linkedAdSubmission(match.data(), match.id, request, submission.id) ? match : null;
+  const refs = [String(request.eventRef), Number(request.eventRef)];
+  const [matches, otherRequests] = await Promise.all([
+    tx.get(events.where('eventRef', 'in', refs)), tx.get(db.collection('ad_submissions').where('eventRef', 'in', refs)),
+  ]);
+  const linked = matches.docs.filter(doc => linkedAdSubmission(doc.data(), doc.id, request, submission.id));
+  const [event] = linked;
+  if (linked.length !== 1 || otherRequests.docs.some(doc => doc.id !== submission.id && linkedAdSubmission(event.data(), event.id, doc.data(), doc.id))) return null;
+  return event;
 }

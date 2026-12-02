@@ -124,6 +124,9 @@ export interface DanceEvent {
   isArchived?: boolean;
   eventDate: string;  // ISO string e.g. "2026-07-15T21:00:00Z"
   eventStartTime?: string; // Optional HH:mm in Africa/Cairo
+  eventEndDate?: string;
+  eventEndTime?: string;
+  endDate?: string; // Previously recorded end timestamp
   priceAr: string;
   priceEn: string;
   location: LocationInfo;
@@ -138,7 +141,7 @@ export interface DanceEvent {
   isPaused?: boolean;
   position?: number;
   adNumber?: string;
-  adType?: 'vip' | 'standard';
+  adType?: 'vip' | 'standard' | 'free';
   eventRef?: number;
   staffSettings?: SecurityStaffSettings;
   showBookingButton?: boolean;

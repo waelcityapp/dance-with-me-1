@@ -505,7 +505,7 @@ export const EventPaymentCheckout: React.FC<EventPaymentCheckoutProps> = ({
               </span>
               <span className="text-sm font-bold text-neutral-900 dark:text-white block">
                 {pricing.days} {lang === 'ar' ? 'أيام' : 'Days'} 
-                <span className="text-xs font-normal text-neutral-500 dark:text-neutral-400 block mt-0.5">{expirationNotice}</span>
+                <span className="text-xs font-normal text-neutral-500 dark:text-neutral-400 block mt-0.5">{expirationNotice ? (lang === 'ar' ? `ينتهي العرض في موعد أقصاه ${expirationNotice}` : `Display ends no later than ${expirationNotice}`) : ''}</span>
               </span>
             </div>
 

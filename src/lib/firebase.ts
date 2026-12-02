@@ -1,3 +1,5 @@
+import { isValidMediaUrl, isAdPurgeLocked, verifiedAdExpiry, adLifecycleVersion, adRenewalDeadline } from '../../shared/eventExpiry.js';
+export { isValidMediaUrl };
 import { initializeApp, getApps } from 'firebase/app';
 import { 
   getFirestore, 
@@ -156,17 +158,6 @@ const COLLECTIONS = {
   BOOKINGS: 'bookings',
 };
 
-/**
- * Check if media URL is valid and present
- */
-export function isValidMediaUrl(url?: string): boolean {
-  if (!url) return false;
-  const t = url.trim().toLowerCase();
-  if (t === '' || t === 'undefined' || t === 'null' || t === 'none' || t === 'empty' || t.length < 3) return false;
-  if (t.startsWith('blob:')) return false;
-  return true;
-}
-
 /** Count records requiring an eligibility review without modifying them. */
 export async function countImagelessAds(): Promise<number> {
   const [events, submissions] = await Promise.all([
@@ -183,18 +174,18 @@ export async function countImagelessAds(): Promise<number> {
  * Subscribe to realtime updates for Events
  */
 export function subscribeToEvents(
-  onUpdate: (events: DanceEvent[]) => void,
+  onUpdate: (events: DanceEvent[], verified: boolean) => void,
   onError?: (err: any) => void
 ): () => void {
   try {
     const eventsRef = collection(db, COLLECTIONS.EVENTS);
     const unsubscribe = onSnapshot(
       eventsRef,
+      { includeMetadataChanges: true },
       (snapshot) => {
         const eventsList: DanceEvent[] = [];
-        const seenTitles = new Set<string>();
         snapshot.forEach((docSnap) => {
-          const ev = docSnap.data() as DanceEvent;
+          const ev = { ...docSnap.data(), id: docSnap.id } as DanceEvent;
           // We no longer skip events without images at the DB level, 
           // because we need empty ads (deleted slots) to maintain position numbers in the admin panel.
           // The frontend (AppContext activeEvents) will filter out incomplete events for normal users.
@@ -214,7 +205,7 @@ export function subscribeToEvents(
           }
           return new Date(b.uploadDate).getTime() - new Date(a.uploadDate).getTime();
         });
-        onUpdate(eventsList);
+        onUpdate(eventsList, !snapshot.metadata.fromCache && !snapshot.metadata.hasPendingWrites);
       },
       (error) => {
         console.warn('Firestore events subscribe error:', error);
@@ -232,22 +223,40 @@ export function subscribeToEvents(
 /**
  * Save or update a single event in Firestore
  */
-export async function saveEventToFirestore(event: DanceEvent, { publish = false } = {}): Promise<boolean> {
+export async function saveEventToFirestore(event: DanceEvent, { publish = false, submission, editSchedule = false }:
+  { publish?: boolean; submission?: AdSubmission; editSchedule?: boolean } = {}): Promise<boolean> {
   try {
     if (!event) return false;
     const eventId = event.id?.trim();
     if (!eventId) return false;
     const docRef = doc(db, COLLECTIONS.EVENTS, eventId);
     if (publish) {
-      await setDoc(docRef, sanitizeForFirestore({ ...event, id: eventId }), { merge: true });
+      await runTransaction(db, async tx => {
+        if ((await tx.get(docRef)).exists()) throw new Error('AD_ALREADY_PUBLISHED');
+        tx.set(docRef, sanitizeForFirestore({ ...event, id: eventId }));
+        if (submission) tx.set(doc(db, COLLECTIONS.AD_SUBMISSIONS, submission.id), sanitizeForFirestore(submission));
+      });
     } else {
       // Ordinary edits, pause and position controls must not restore a stale renewal or purge state.
       const {
         adSubmissionId, adExpiresAt, adDurationDays, adPurgeStarted, renewalRequestId, lifecycleVersion, lifecycleDueAt,
         lifecycleLeaseUntil, lifecycleToken, lifecycleIssue,
-        archiveSubmissionId, archiveExpiresAt, archivePurgeStarted, archivedAt, isArchived, ...editable
+        archiveSubmissionId, archiveExpiresAt, archivePurgeStarted, archivedAt, isArchived, eventRef,
+        eventDate, eventStartTime, eventEndDate, eventEndTime, endDate, ...editable
       } = event;
-      await updateDoc(docRef, sanitizeForFirestore({ ...editable, id: eventId }));
+      await runTransaction(db, async tx => {
+        const snapshot = await tx.get(docRef);
+        if (!snapshot.exists() || isAdPurgeLocked(snapshot.data())) throw new Error('AD_UNAVAILABLE');
+        const current = snapshot.data();
+        const schedule = editSchedule ? sanitizeForFirestore({ eventDate, eventStartTime, eventEndDate, eventEndTime, endDate }) : {};
+        const changed = Object.entries(schedule).some(([key, value]) => current[key] !== value);
+        const expiry = verifiedAdExpiry({ ...current, ...schedule });
+        if (changed && current.renewalRequestId) throw new Error('AD_RENEWAL_PENDING');
+        if (changed && !Number.isFinite(expiry)) throw new Error('INVALID_AD_EXPIRY');
+        tx.update(docRef, sanitizeForFirestore({ ...editable, ...schedule, id: eventId,
+          ...(changed && current.lifecycleVersion === adLifecycleVersion ? { lifecycleDueAt: new Date(adRenewalDeadline(expiry)).toISOString() } : {}),
+        }));
+      });
     }
     return true;
   } catch (error) {

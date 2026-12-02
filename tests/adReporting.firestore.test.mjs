@@ -8,6 +8,7 @@ import { doc, getDoc, setDoc } from 'firebase/firestore';
 import { admin } from '../api/_lib/firebaseAdmin.js';
 import { createAdCleanupHandler } from '../api/_lib/handlers/cleanup-expired-ads.js';
 import { createAdChangeRequestsHandler } from '../api/_lib/handlers/ad-change-requests.js';
+import bookings from '../api/_lib/handlers/bookings.js';
 import { dayMs } from '../shared/eventExpiry.js';
 import previewHandler, { createAdReportHandler } from '../api/_lib/handlers/ad-report.js';
 import { createMarketingRedirectHandler } from '../api/_lib/handlers/marketing-redirect.js';
@@ -67,7 +68,7 @@ before(async () => {
   await auth.setCustomUserClaims(administrator.uid, { admin: true });
   await auth.createUser({ email: visitorEmail, password });
   [adminToken, visitorToken] = await Promise.all([signIn(adminEmail, password), signIn(visitorEmail, password)]);
-  const active = { eventDate: '2026-12-02', seoIndexable: true };
+  const active = { eventDate: '2099-12-02', mediaUrl: 'https://example.test/poster.jpg', seoIndexable: true, createdSource: 'admin' };
   const seed = db.batch();
   seed.set(db.doc(`events/${eventId}`), active);
   seed.set(db.doc(`events/${secondEvent}`), active);
@@ -113,7 +114,7 @@ test('main Firestore rules accept publication with the direct admin publishing f
   await db.doc(`users/${uid}`).set({ isAdmin: true });
   const publisher = ruleTest.authenticatedContext(uid).firestore();
   const visitor = ruleTest.authenticatedContext('no-publish-access').firestore();
-  const event = { uploadDate: '2026-11-29T14:00:00Z', eventDate: '2026-12-02', seoIndexable: true };
+  const event = { uploadDate: '2026-11-29T14:00:00Z', eventDate: '2099-12-02', mediaUrl: 'https://example.test/poster.jpg', seoIndexable: true };
   const published = { ...event, createdSource: 'admin' };
   await assertFails(setDoc(doc(publisher, 'events', 'no-audit-source'), event));
   await assertFails(setDoc(doc(visitor, 'events', 'not-an-admin'), published));
@@ -459,6 +460,8 @@ test('a regular account cannot grant itself admin access to overwrite the renewa
 });
 
 test('authorized lifecycle cron deletes a verified event and all its reports, without trusting submitted expiry or media', async () => {
+  // Leave the rest of the suite's fixtures alone: this fixture exercises the new worker's due query.
+  await db.doc('ad_lifecycle_state/discovery').set({ version: 3, done: true });
   const archivedId = 'archived-report-fixture';
   const activeId = 'active-archive-fixture';
   const event = db.doc(`events/${archivedId}`);
@@ -472,10 +475,10 @@ test('authorized lifecycle cron deletes a verified event and all its reports, wi
   const cloudinary = { cloudName: 'isolated-cloud', secret: 'isolated-media-key' };
   await event.set({
     isArchived: true, archiveExpiresAt: '2026-10-01', archiveSubmissionId: submission.id,
-    mediaUrl: 'https://res.cloudinary.com/isolated-cloud/image/upload/v123/poster.jpg',
+    mediaUrl: 'https://res.cloudinary.com/isolated-cloud/image/upload/v123/poster.jpg', lifecycleDueAt: '2026-10-16T00:00:00.000Z',
   });
-  await active.set({ adExpiresAt: '2099-01-01' });
-  await db.doc('events/expiry-fixture').set({ adSubmissionId: expiring.id, adExpiresAt: '2026-11-25' });
+  await active.set({ adExpiresAt: '2099-01-01', createdSource: 'admin' });
+  await db.doc('events/expiry-fixture').set({ adSubmissionId: expiring.id, adExpiresAt: '2026-11-25', lifecycleDueAt: '2026-11-25T00:00:00.000Z' });
   await expiring.set({ status: 'approved', eventData: { id: 'expiry-fixture' } });
   await submission.set({ status: 'archived', eventData: { id: archivedId }, mediaUrl: 'forged-media' });
   await forged.set({ status: 'archived', eventData: { id: 'unrelated-event' }, archivedAt: '2026-10-01' });
@@ -564,4 +567,48 @@ test('concurrent renewals serialize in Firestore and cannot bypass the original 
   assert.equal(result.get('eventRef'), 6112);
   assert.equal(Date.parse(result.get('adExpiresAt')), clock + 7 * dayMs);
   assert.equal(result.get('renewalRequestId'), null);
+});
+
+
+test('new ad references serialize in the Firestore emulator and survive retries', async () => {
+  const prefix = 'reference-' + randomUUID().slice(0, 8);
+  const previous = db.doc(`events/${prefix}-old`);
+  await previous.set({ eventRef: '7281' });
+  const owner = 'reference-test-admin';
+  await db.doc(`users/${owner}`).set({ isAdmin: true });
+  const handler = createAdChangeRequestsHandler({ getDb: () => db, verifyUser: async req => ({ uid: req.actor }) });
+  const send = async (key, actor = owner) => {
+    let status;
+    const body = await handler({ actor, method: 'POST', body: { action: 'reserve-reference', eventId: `${prefix}-${key}` } }, {
+      status(value) { status = value; return this; }, json(value) { return value; },
+    });
+    return { status, body };
+  };
+  const results = await Promise.all([send('one'), send('two'), send('one'), send('old'), send('denied', 'regular')]);
+  assert.equal(results[4].status, 403);
+  assert.equal(results[0].status, 200);
+  assert.deepEqual(new Set([results[0].body.eventRef, results[1].body.eventRef]), new Set([7282, 7283]));
+  assert.equal(results[0].body.eventRef, results[2].body.eventRef);
+  assert.equal(results[3].body.eventRef, 7281);
+  assert.equal((await previous.get()).get('eventRef'), '7281');
+});
+
+test('booking uses the earlier cutoff and leaves an active event bookable', async () => {
+  const base = { category: 'party', eventDate: '2099-01-01', adExpiresAt: '2099-12-01',
+    mediaUrl: 'https://example.test/poster.jpg', titleEn: 'Booking test' };
+  await Promise.all([
+    db.doc('events/booking-active').set(base),
+    db.doc('events/booking-event-ended').set({ ...base, eventDate: '2025-01-01' }),
+    db.doc('events/booking-publish-ended').set({ ...base, adExpiresAt: '2025-01-01' }),
+    db.doc('events/booking-paused').set({ ...base, isPaused: true }),
+  ]);
+  for (const suffix of ['active', 'event-ended', 'publish-ended', 'paused']) {
+    const id = `booking-${suffix}`;
+    let status;
+    await bookings({ method: 'POST', headers: { authorization: `Bearer ${visitorToken}` }, body: {
+      booking: { id, eventId: id, numberOfIndividuals: 1, userName: 'Visitor', bookingMode: 'name_only' },
+    } }, { status(value) { status = value; return this; }, json(value) { return value; } });
+    assert.equal((await db.doc(`bookings/${id}`).get()).exists, suffix === 'active');
+    assert.equal(suffix === 'active' ? status >= 200 && status < 300 : status === 409, true);
+  }
 });

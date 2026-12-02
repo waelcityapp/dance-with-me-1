@@ -1,9 +1,11 @@
+import { findLinkedPublishedAd, getAdSubmissionState } from '../../../shared/eventExpiry.js';
+import { adStateLabel } from '../../utils/adStateLabel';
 import { useMemo, useState, type ReactNode } from 'react';
 import { Check, ChevronDown, FileText, Image as ImageIcon, RefreshCw, X } from 'lucide-react';
 import { resolveSubmissionLanguage } from '../../../shared/adLanguage.js';
 import { getSubcategoriesForCategory } from '../../data/categoriesConfig';
 import { getAdSubmissionReviewKind } from '../../lib/reviewAdSubmission';
-import type { AdChangeRequest, AdSubmission, Language } from '../../types';
+import type { AdChangeRequest, AdSubmission, DanceEvent, Language } from '../../types';
 
 export type RequestLoadState = 'loading' | 'ready' | 'error';
 type Decision = 'approve' | 'reject';
@@ -17,6 +19,8 @@ type ReviewItem =
 interface Props {
   lang: Language;
   submissions: AdSubmission[];
+  events: DanceEvent[];
+  now: number;
   changeRequests: AdChangeRequest[];
   submissionState: RequestLoadState;
   changeState: RequestLoadState;
@@ -184,6 +188,9 @@ function RequestCard({ item, props }: { item: ReviewItem; props: Props }) {
             </span>
           )}
           <span className={`rounded-full px-2.5 py-1 text-xs font-semibold ${statusClasses[status]}`}>{labels[status]}</span>
+          {submission && <span className="rounded-full bg-slate-100 px-2.5 py-1 text-xs dark:bg-neutral-800">
+            {adStateLabel(getAdSubmissionState(submission, findLinkedPublishedAd(props.events, submission, props.submissions), props.now), lang)}
+          </span>}
         </div>
       </header>
       <dl className="grid grid-cols-2 gap-3 border-t border-slate-100 pt-4 sm:grid-cols-3 lg:grid-cols-4 dark:border-neutral-800">

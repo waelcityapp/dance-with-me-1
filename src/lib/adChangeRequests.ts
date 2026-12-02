@@ -3,6 +3,21 @@ import type { AdChangeRequest } from '../types';
 
 type AdChangeType = 'edit' | 'renew';
 
+export async function reserveAdReference(eventId: string): Promise<number> {
+  const user = auth.currentUser;
+  if (!user) throw new Error('UNAUTHENTICATED');
+  const token = await user.getIdToken();
+  const response = await fetch('/api/ad-change-requests', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+    body: JSON.stringify({ action: 'reserve-reference', eventId }),
+  });
+  if (!response.ok) throw new Error('AD_REFERENCE_UNAVAILABLE');
+  const { eventRef } = await response.json();
+  if (!Number.isSafeInteger(eventRef) || eventRef < 1) throw new Error('AD_REFERENCE_UNAVAILABLE');
+  return eventRef;
+}
+
 export async function loadAdChangeRequests(signal: AbortSignal): Promise<AdChangeRequest[]> {
   await auth.authStateReady();
   const user = auth.currentUser;
@@ -65,4 +80,8 @@ export async function loadAdLifecycleInventory(cursor?: string) {
   return lifecycleRequest<{ items: Record<string, unknown>[]; nextCursor: string | null; readOnly: true }>({
     action: 'inventory', cursor,
   });
+}
+
+export function auditAdReference(reference: number) {
+  return lifecycleRequest<Record<string, unknown>>({ action: 'audit-reference', reference });
 }

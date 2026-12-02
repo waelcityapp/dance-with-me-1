@@ -1,7 +1,8 @@
+import { adSubmissionId, linkedAdSubmission } from '../../../shared/eventExpiry.js';
 import React, { useState, useEffect, useMemo } from 'react';
 import { useApp } from '../../context/AppContext';
 import { db } from '../../lib/firebase';
-import { doc, getDoc, updateDoc, onSnapshot } from 'firebase/firestore';
+import { collection, doc, getDoc, getDocs, onSnapshot, query, updateDoc, where, type QueryDocumentSnapshot } from 'firebase/firestore';
 import { EventBooking, DanceEvent, SecurityStaffSettings, AdSubmission } from '../../types';
 import { motion } from 'motion/react';
 import { 
@@ -27,6 +28,21 @@ import {
 } from 'lucide-react';
 import { QrScanner } from './QrScanner';
 import jsQR from 'jsqr';
+
+function matchingSubmission(event: DanceEvent, documents: QueryDocumentSnapshot[]) {
+  const matches = documents.filter(item => linkedAdSubmission(event, event.id, item.data(), item.id));
+  return matches.length === 1 ? matches[0].data() as AdSubmission : undefined;
+}
+
+async function readLinkedSubmission(event: DanceEvent) {
+  const linkedId = adSubmissionId(event);
+  if (linkedId) {
+    const item = await getDoc(doc(db, 'ad_submissions', linkedId));
+    return item.exists() && linkedAdSubmission(event, event.id, item.data(), item.id) ? item.data() as AdSubmission : undefined;
+  }
+  const found = await getDocs(query(collection(db, 'ad_submissions'), where('eventData.id', '==', event.id)));
+  return matchingSubmission(event, found.docs);
+}
 
 export const VerificationView: React.FC = () => {
   const { lang, setActiveTab, user, isAdminUnlocked, openGuestAlert } = useApp();
@@ -69,20 +85,16 @@ export const VerificationView: React.FC = () => {
       }
     });
 
-    let unsubSub: () => void = () => {};
-    // 2. Listen to 'ad_submissions' doc by eventRef
-    import('firebase/firestore').then(({ collection, query, where, onSnapshot: onSnap }) => {
-      const subsCol = collection(db, 'ad_submissions');
-      const subsQuery = query(subsCol, where('eventRef', '==', associatedEvent.eventRef));
-      unsubSub = onSnap(subsQuery, (snap) => {
-        if (!snap.empty) {
-          const data = snap.docs[0].data() as AdSubmission;
-          if (data.staffSettings) {
-            setLiveStaffSettings(data.staffSettings);
-          }
-        }
-      });
-    });
+    const linkedId = adSubmissionId(associatedEvent);
+    const unsubSub = linkedId
+      ? onSnapshot(doc(db, 'ad_submissions', linkedId), snapshot => {
+        if (snapshot.exists() && linkedAdSubmission(associatedEvent, associatedEvent.id, snapshot.data(), snapshot.id)
+          && snapshot.data().staffSettings) setLiveStaffSettings(snapshot.data().staffSettings);
+      }, () => {})
+      : onSnapshot(query(collection(db, 'ad_submissions'), where('eventData.id', '==', associatedEvent.id)), snapshot => {
+        const settings = matchingSubmission(associatedEvent, snapshot.docs)?.staffSettings;
+        if (settings) setLiveStaffSettings(settings);
+      }, () => {});
 
     return () => {
       unsubEvent();
@@ -224,19 +236,16 @@ export const VerificationView: React.FC = () => {
         const eventDocRef = doc(db, 'events', bookingData.eventId);
         const eventSnap = await getDoc(eventDocRef);
         if (eventSnap.exists()) {
-          foundEv = { id: eventSnap.id, ...eventSnap.data() } as DanceEvent;
+          foundEv = { ...eventSnap.data(), id: eventSnap.id } as DanceEvent;
         } else {
-          // Check ad_submissions collection
-          const subDocRef = doc(db, 'ad_submissions', bookingData.eventId);
-          const subSnap = await getDoc(subDocRef);
-          if (subSnap.exists()) {
-            const subData = subSnap.data() as AdSubmission;
-            foundEv = {
-              ...(subData.eventData || {}),
-              id: subSnap.id,
-              eventRef: subData.eventRef || subData.eventData?.eventRef,
-              staffSettings: subData.staffSettings || subData.eventData?.staffSettings
-            } as DanceEvent;
+          // Some older tickets stored the linked submission ID.
+          const subSnap = await getDoc(doc(db, 'ad_submissions', bookingData.eventId));
+          const eventId = subSnap.data()?.eventData?.id;
+          if (typeof eventId === 'string' && eventId && !eventId.includes('/')) {
+            const published = await getDoc(doc(db, 'events', eventId));
+            if (published.exists() && linkedAdSubmission(published.data(), published.id, subSnap.data(), subSnap.id)) {
+              foundEv = { ...published.data(), id: published.id } as DanceEvent;
+            }
           }
         }
 
@@ -244,16 +253,8 @@ export const VerificationView: React.FC = () => {
           // If staffSettings missing or staffList empty on foundEv, check ad_submissions doc too
           if (!foundEv.staffSettings || !foundEv.staffSettings.staffList?.length) {
             try {
-              const { collection, query, where, getDocs } = await import('firebase/firestore');
-              const subsCol = collection(db, 'ad_submissions');
-              const subsQuery = query(subsCol, where('eventRef', '==', foundEv.eventRef));
-              const subsSnap = await getDocs(subsQuery);
-              if (!subsSnap.empty) {
-                const sData = subsSnap.docs[0].data() as AdSubmission;
-                if (sData.staffSettings) {
-                  foundEv.staffSettings = sData.staffSettings;
-                }
-              }
+              const linked = await readLinkedSubmission(foundEv);
+              if (linked?.staffSettings) foundEv.staffSettings = linked.staffSettings;
             } catch (e) {}
           }
           setAssociatedEvent(foundEv);
@@ -336,14 +337,11 @@ export const VerificationView: React.FC = () => {
         let eventTitleAr = associatedEvent.titleAr;
         let eventTitleEn = associatedEvent.titleEn;
         
-        const subsCol = collection(db, 'ad_submissions');
-        const subsQuery = query(subsCol, where('eventRef', '==', associatedEvent.eventRef));
-        const subsSnapshot = await getDocs(subsQuery);
-        if (!subsSnapshot.empty) {
-          const subDoc = subsSnapshot.docs[0].data();
-          advertiserId = subDoc.advertiserId;
-          eventTitleAr = subDoc.titleAr || eventTitleAr;
-          eventTitleEn = subDoc.titleEn || eventTitleEn;
+        const linked = await readLinkedSubmission(associatedEvent);
+        if (linked) {
+          advertiserId = linked.advertiserId;
+          eventTitleAr = linked.titleAr || eventTitleAr;
+          eventTitleEn = linked.titleEn || eventTitleEn;
         }
 
         // B. Calculate updated actual attendees count
