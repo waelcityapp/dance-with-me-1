@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { adExpiryDetails, adLifecycleVersion, adRenewalDeadline, advertiserAdAction, dateMillis, dayMs, findLinkedPublishedAd, formatRenewalCountdown, getAdLifecycle, getAdSubmissionState, getPublishedAdState, hasValidSubmissionEnd, hasAdPublicationIdentity, sameAdPublicationIdentity, hourMs, isPublishedAdExpired, legacyEventExpiry, verifiedAdExpiry } from '../shared/eventExpiry.js';
-import { auditAdReference, createAdCleanupHandler, inventoryAds, resolvePurgeMedia, runAdLifecycle } from '../api/_lib/handlers/cleanup-expired-ads.js';
+import { auditAdReference, createAdCleanupHandler, inventoryAds, resolvePurgeMedia, runAdLifecycle, scanAdLifecyclePage } from '../api/_lib/handlers/cleanup-expired-ads.js';
 import { reserveEventReference } from '../api/_lib/adReferences.js';
 import { createAdChangeRequestsHandler } from '../api/_lib/handlers/ad-change-requests.js';
 import { bookingReceiptDueAt, createBookingReceiptHandler, deleteBookingReceipt } from '../api/_lib/handlers/cleanup-booking-receipts.js';
@@ -861,4 +861,43 @@ test('legacy renewal exception never cancels a modern, ambiguous or live renewal
     assert.equal(db.records.has('ad_submissions/old-ad'), true);
     assert.equal(db.records.has('ad_change_requests/old-renew'), true);
   }
+});
+
+test('full ad scan visits all three collections including active records, old conflicts and pending renewals, without writes', async () => {
+  const db = store({
+    ...eventRecords({ adExpiresAt: iso(now + dayMs), eventEndDate: '2026-12-02' }),
+    ...Object.fromEntries(Array.from({ length: 12 }, (_, index) => ['events/placeholder-' + String(index).padStart(2, '0'), { isEmpty: true }])),
+    'events/legacy': { eventRef: 3878, creatorId: 'different-owner', eventDate: '2026-11-22' },
+    'ad_submissions/old': { status: 'approved', advertiserId: 'owner', eventRef: 3878, eventData: { id: 'legacy' } },
+    'ad_submissions/rejected': { status: 'rejected', advertiserId: 'owner', eventRef: 3871 },
+    'ad_change_requests/pending': { targetId: 'rejected', advertiserId: 'owner', requestType: 'renew', status: 'pending', submittedAt: '2026-09-20T20:55:30.123Z', proposedData: { renewalCount: 1 } },
+    'ad_change_requests/missing': { targetId: 'missing', advertiserId: 'owner', status: 'pending' },
+    'users/admin': { isAdmin: true },
+  });
+  let cursor;
+  const items = [];
+  const seen = new Set();
+  do {
+    const page = await scanAdLifecyclePage(db, cursor, now);
+    assert.equal(page.readOnly, true);
+    items.push(...page.items);
+    cursor = page.nextCursor;
+    assert.ok(!seen.has(cursor));
+    seen.add(cursor);
+  } while (cursor);
+  assert.equal(items.length, 19);
+  assert.equal(items.filter(item => item.collection === 'events').length, 14);
+  const old = items.find(item => item.id === 'old');
+  assert.ok(old.issues.includes('PUBLICATION_RECORD_EXISTS'));
+  assert.equal(old.candidates[0].ownerMatches, false);
+  assert.ok(items.find(item => item.id === 'pending').issues.includes('PENDING_CHANGE_ON_REJECTED_AD'));
+  assert.ok(items.find(item => item.id === 'missing').issues.includes('CHANGE_TARGET_MISSING'));
+  assert.equal(items.filter(item => item.placeholder).length, 12);
+  assert.deepEqual(db.effects, []);
+  const handler = createAdCleanupHandler({ getDb: () => db, verifyUser: async req => ({ uid: req.actor }),
+    canWrite: () => false, clock: () => now, removeMedia: async () => assert.fail('Scan must not delete media') });
+  assert.equal((await invoke(handler, { method: 'POST', body: { action: 'scan-all-ads' }, actor: 'member' })).code, 403);
+  assert.equal((await invoke(handler, { method: 'POST', body: { action: 'scan-all-ads' }, actor: 'admin' })).code, 200);
+  assert.equal((await invoke(handler, { method: 'POST', body: { action: 'scan-all-ads', cursor: 'users:' }, actor: 'admin' })).code, 400);
+  assert.deepEqual(db.effects, []);
 });
