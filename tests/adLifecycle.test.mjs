@@ -1,5 +1,4 @@
 import test from 'node:test';
-import { legacyPlaceholderCleanup, approvedLegacyBatch } from '../api/_lib/legacyPlaceholderCleanup.js';
 import assert from 'node:assert/strict';
 import { adExpiryDetails, adLifecycleVersion, adRenewalDeadline, advertiserAdAction, dateMillis, dayMs, findLinkedPublishedAd, formatRenewalCountdown, getAdLifecycle, getAdSubmissionState, getPublishedAdState, hasValidSubmissionEnd, hasAdPublicationIdentity, sameAdPublicationIdentity, hourMs, isPublishedAdExpired, legacyEventExpiry, verifiedAdExpiry } from '../shared/eventExpiry.js';
 import { auditAdReference, createAdCleanupHandler, inventoryAds, resolvePurgeMedia, runAdLifecycle, scanAdLifecyclePage } from '../api/_lib/handlers/cleanup-expired-ads.js';
@@ -26,7 +25,6 @@ function store(initial = {}, updateTimes = {}) {
       id, path,
       get: async () => snapshot(path),
       collection: name => query(path + '/' + name),
-      listCollections: async () => [...new Set([...records.keys()].filter(key => key.startsWith(path + '/')).map(key => key.slice(path.length + 1).split('/')[0]))],
       update: async patch => {
         effects.push(['update', path]);
         const data = { ...records.get(path), ...patch };
@@ -895,6 +893,7 @@ test('full ad scan visits all three collections including active records, old co
   assert.ok(items.find(item => item.id === 'pending').issues.includes('PENDING_CHANGE_ON_REJECTED_AD'));
   assert.ok(items.find(item => item.id === 'missing').issues.includes('CHANGE_TARGET_MISSING'));
   assert.equal(items.filter(item => item.placeholder).length, 12);
+  assert.ok(items.filter(item => item.placeholder).every(item => item.issues.includes('UNEXPECTED_LEGACY_PLACEHOLDER')));
   assert.deepEqual(db.effects, []);
   const handler = createAdCleanupHandler({ getDb: () => db, verifyUser: async req => ({ uid: req.actor }),
     canWrite: () => false, clock: () => now, removeMedia: async () => assert.fail('Scan must not delete media') });
@@ -902,112 +901,4 @@ test('full ad scan visits all three collections including active records, old co
   assert.equal((await invoke(handler, { method: 'POST', body: { action: 'scan-all-ads' }, actor: 'admin' })).code, 200);
   assert.equal((await invoke(handler, { method: 'POST', body: { action: 'scan-all-ads', cursor: 'users:' }, actor: 'admin' })).code, 400);
   assert.deepEqual(db.effects, []);
-});
-
-test('legacy empty records are inspected for retained fields and dependencies without modifying records', async () => {
-  const db = store({
-    'events/old': { isEmpty: true, eventRef: 1015, creatorId: 'owner', contact: { phone: 'test' }, titleEn: '', priceEn: '250 EGP' },
-    'events/other': { isEmpty: true, eventRef: 1016 },
-    'ad_submissions/old-ad': { eventRef: 1015, eventData: { id: 'missing-event', eventRef: 1015 }, advertiserId: 'owner', status: 'archived' },
-    'bookings/booking': { eventId: 'old' }, 'ad_reports/old': { views: 1 }, 'ad_reports/old/days/day-one': { views: 1 },
-    'users/user': { likedEventIds: ['old'] }, 'event_reference_state/counter': { lastReference: 3881 },
-  });
-  const page = await scanAdLifecyclePage(db, null, now);
-  const old = page.items.find(item => item.id === 'old');
-  assert.equal(old.placeholder, true);
-  assert.equal(old.legacyEmpty.bookings, 1);
-  assert.equal(old.legacyEmpty.reportExists, true);
-  assert.equal(old.legacyEmpty.reportDays, 1);
-  assert.equal(old.legacyEmpty.likes, 1);
-  assert.equal(old.legacyEmpty.requestByOuterRef, 1);
-  assert.equal(old.legacyEmpty.requestByNestedRef, 1);
-  assert.equal(old.legacyEmpty.referenceCounter, 3881);
-  assert.ok(old.legacyEmpty.retainedContent.includes('contact'));
-  assert.equal(old.legacyEmpty.retainedContent.includes('titleEn'), false);
-  assert.deepEqual(db.effects, []);
-});
-
-test('legacy cleanup plans and atomically deletes verified placeholders and only their references, retaining linked ad requests', async () => {
-  const a = 'ev-100', b = 'ev-200';
-  const db = store({
-    ['events/' + a]: {isEmpty:true,eventRef:1015,creatorId:'owner',titleEn:'',priceEn:'250 EGP'},
-    ['events/' + b]: {isEmpty:true,eventRef:1022,creatorId:'owner'},
-    'events/live': {eventRef:3881,creatorId:'owner',titleEn:'Live'},
-    'ad_submissions/old': {status:'archived',advertiserId:'owner',eventRef:1015,eventData:{id:'missing-old',eventRef:1015}},
-    'notifications/old': {relatedEventId:a}, 'notifications/live': {relatedEventId:'live'},
-    'users/profile': {likedEventIds:[a,b,'live'],bookedEventIds:[b,'live'],name:'keep'},
-    'event_reference_state/event-past': {eventRef:4000},
-  });
-  const plan = await legacyPlaceholderCleanup(db,[a,b]);
-  assert.equal(plan.planned.length,2); assert.equal(plan.planned[0].retainedSubmissionId,'old');
-  assert.equal(plan.referenceFloor,4000); assert.deepEqual(db.effects,[]);
-  const applied = await legacyPlaceholderCleanup(db,[a,b],{apply:true});
-  assert.equal(applied.applied,true);
-  for (const path of ['events/'+a,'events/'+b,'notifications/old']) assert.equal(db.records.has(path),false);
-  for (const path of ['events/live','ad_submissions/old','notifications/live','event_reference_state/event-past']) assert.equal(db.records.has(path),true);
-  assert.deepEqual(db.records.get('users/profile'),{likedEventIds:['live'],bookedEventIds:['live'],name:'keep'});
-  assert.equal(db.records.get('event_reference_state/counter').lastReference,4000);
-});
-
-test('legacy cleanup refuses the entire selected batch if any record has protected or conflicting dependencies', async () => {
-  const a='ev-100',b='ev-200';
-  for (const extra of [
-    {'bookings/protected':{eventId:b}},
-    {['ad_reports/'+b+'/days/d']:{views:1}},
-    {'events/other':{eventRef:1022}},
-    {'ad_submissions/wrong':{eventRef:1022,status:'archived',advertiserId:'different',eventData:{id:'missing'}}},
-    {['events/'+b+'/nested/one']:{value:true}},
-    {'notifications/conflict':{relatedEventId:b,targetEventId:'live'}},
-    {['events/'+b]:{isEmpty:false,eventRef:1022}},
-  ]) {
-    const db=store({['events/'+a]:{isEmpty:true,eventRef:1015},['events/'+b]:{isEmpty:true,eventRef:1022,creatorId:'owner'},...extra});
-    const result=await legacyPlaceholderCleanup(db,[a,b],{apply:true});
-    assert.equal(result.applied,false); assert.equal(result.blocked.length,1); assert.deepEqual(db.effects,[]);
-  }
-});
-
-test('legacy cleanup endpoint remains admin-only and write-disabled on preview', async () => {
-  const db=store({'users/admin':{isAdmin:true},'events/ev-100':{isEmpty:true,eventRef:1015}});
-  const handler=createAdCleanupHandler({getDb:()=>db,verifyUser:async req=>({uid:req.actor}),canWrite:()=>false,clock:()=>now});
-  const body={action:'plan-legacy-cleanup',eventIds:['ev-100']};
-  assert.equal((await invoke(handler,{method:'POST',actor:'member',body})).code,403);
-  assert.equal((await invoke(handler,{method:'POST',actor:'admin',body})).code,200);
-  assert.equal((await invoke(handler,{method:'POST',actor:'admin',body:{...body,action:'apply-legacy-cleanup',confirmation:'DELETE_LEGACY_PLACEHOLDERS'}})).code,403);
-  assert.deepEqual(db.effects,[]);
-});
-
-function approvedLegacyFixture() {
-  const records = { 'users/owner': {isAdmin:true}, 'events/live':{eventRef:3881,titleEn:'keep'} };
-  const first = approvedLegacyBatch[0][0], third=approvedLegacyBatch[2][0], fifth=approvedLegacyBatch[4][0], sixth=approvedLegacyBatch[5][0], last=approvedLegacyBatch.at(-1)[0];
-  for (const [id,ref,sub,notices] of approvedLegacyBatch) {
-    records['events/'+id] = {isEmpty:true,eventRef:ref,creatorId:'old-owner'};
-    if (sub) records['ad_submissions/'+sub] = {status:'archived',advertiserId:'old-owner',eventRef:ref,eventData:{id:'missing-'+ref,eventRef:ref}};
-    if (notices) records['notifications/'+id] = {relatedEventId:id};
-  }
-  records['users/a'] = {bookedEventIds:[first,third,last,'live']};
-  records['users/b'] = {bookedEventIds:[fifth]};
-  records['users/c'] = {bookedEventIds:[sixth]};
-  records['users/d'] = {likedEventIds:[last]};
-  return records;
-}
-test('approved migration requires exact owner-authorized selection and preserves normal preview write guard',async()=>{
-  const db=store(approvedLegacyFixture());
-  const handler=createAdCleanupHandler({getDb:()=>db,verifyUser:async req=>({uid:req.actor,email:req.actor==='owner'?'waelvts@gmail.com':'other@example.test',email_verified:true}),canWrite:()=>false,allowApprovedPreviewMigration:()=>true,clock:()=>now});
-  const eventIds=approvedLegacyBatch.map(row=>row[0]);
-  const body={action:'apply-legacy-cleanup',eventIds,confirmation:'DELETE_LEGACY_PLACEHOLDERS'};
-  assert.equal((await invoke(handler,{method:'POST',actor:'member',body})).code,403);
-  assert.equal((await invoke(handler,{method:'POST',actor:'owner',body:{...body,eventIds:eventIds.slice(1)}})).code,403);
-  assert.deepEqual(db.effects,[]);
-  assert.equal((await invoke(handler,{method:'POST',actor:'owner',body})).code,200);
-  assert.equal(db.records.has('events/live'),true);
-  assert.equal(db.records.has('ad_submissions/sub_1785669741309'),true);
-  assert.equal(db.records.get('event_reference_state/counter').lastReference,3881);
-  assert.equal((await invoke(handler,{method:'POST',actor:'owner',body})).code,409);
-});
-test('approved migration refuses changed approved plan without writing',async()=>{
-  const db=store({...approvedLegacyFixture(),'notifications/new':{relatedEventId:approvedLegacyBatch[0][0]}});
-  const result=await legacyPlaceholderCleanup(db,approvedLegacyBatch.map(row=>row[0]),{apply:true,requireApprovedPlan:true});
-  assert.equal(result.applied,false);
-  assert.equal(result.error,'APPROVED_PLAN_CHANGED');
-  assert.deepEqual(db.effects,[]);
 });

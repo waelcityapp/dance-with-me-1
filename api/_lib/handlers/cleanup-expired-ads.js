@@ -1,4 +1,3 @@
-import { legacyPlaceholderCleanup, matchesApprovedLegacyIds } from '../legacyPlaceholderCleanup.js';
 import { rejectionDeadline } from '../../../shared/adRejection.js';
 import { randomUUID } from 'node:crypto';
 import { admin, getAdminDb, verifyRequestUser } from '../firebaseAdmin.js';
@@ -611,47 +610,6 @@ function parseScanCursor(cursor) {
   return { index, after };
 }
 
-// Diagnostic only: old "empty" events may still contain data and linked records.
-// Counts are not deletion authorization; the actual deletion plan must revalidate.
-async function inspectLegacyEmptyEvent(db, doc) {
-  const event = doc.data();
-  const id = doc.id;
-  const ref = event.eventRef;
-  const refs = /^\d+$/.test(String(ref)) ? [...new Set([String(ref), Number(ref)])] : [];
-  const count = async query => (await query.count().get()).data().count;
-  const eq = (collection, field, value) => count(db.collection(collection).where(field, '==', value));
-  const byRef = (collection, field) => refs.length ? count(db.collection(collection).where(field, 'in', refs)) : Promise.resolve(null);
-  const report = db.collection('ad_reports').doc(id);
-  const [bookings, ticketScopes, changes, notifications, targetedNotifications, marketingRules, marketingRulesByReference,
-    likes, bookedProfiles, reportRoot, reportDays, requestByEventId, requestByOuterRef, requestByNestedRef, eventsByReference,
-    counter, reservation] = await Promise.all([
-    eq('bookings', 'eventId', id), eq('booking_ticket_scopes', 'eventId', id),
-    eq('ad_change_requests', 'eventId', id), eq('notifications', 'relatedEventId', id),
-    eq('notifications', 'targetEventId', id), eq('marketer_rules', 'targetId', id), byRef('marketer_rules', 'targetReference'),
-    count(db.collection('users').where('likedEventIds', 'array-contains', id)),
-    count(db.collection('users').where('bookedEventIds', 'array-contains', id)),
-    report.get(), count(report.collection('days')), eq('ad_submissions', 'eventData.id', id),
-    byRef('ad_submissions', 'eventRef'), byRef('ad_submissions', 'eventData.eventRef'),
-    byRef('events', 'eventRef'), db.collection('event_reference_state').doc('counter').get(),
-    db.collection('event_reference_state').doc('event-' + id).get(),
-  ]);
-  const retainedContent = ['titleAr', 'titleEn', 'descriptionAr', 'descriptionEn', 'mediaUrl', 'thumbnailUrl',
-    'creatorId', 'creatorName', 'contact', 'location', 'priceAr', 'priceEn', 'eventDate', 'uploadDate', 'receiptImage', 'receiptUrl',
-    'retiredMediaUrls', 'retiredReceiptUrls'].filter(key => {
-    const value = event[key];
-    return value != null && value !== '' && (!Array.isArray(value) || value.length > 0);
-  });
-  return {
-    retainedContent, claimedSubmissionId: adSubmissionId(event) ?? null,
-    bookings, ticketScopes, changes, notifications, targetedNotifications, marketingRules, marketingRulesByReference,
-    likes, bookedProfiles, reportExists: reportRoot.exists, reportDays,
-    requestByEventId, requestByOuterRef, requestByNestedRef, eventsByReference,
-    referenceCounter: counter.get('lastReference') ?? null,
-    referenceReservation: reservation.get('eventRef') ?? null,
-    note: 'COUNTS_MAY_OVERLAP_NOT_DELETION_AUTHORIZATION',
-  };
-}
-
 export async function scanAdLifecyclePage(db, cursor, now) {
   const { index, after } = parseScanCursor(cursor);
   const collection = scanCollections[index];
@@ -668,7 +626,8 @@ export async function scanAdLifecyclePage(db, cursor, now) {
         entry.published = isPublishedAd(data);
         entry.claimedSubmissionId = adSubmissionId(data) ?? null;
         if (entry.placeholder) {
-          entry.legacyEmpty = await inspectLegacyEmptyEvent(db, doc);
+          // Fail closed if an obsolete deletion marker ever returns. Do not recreate the legacy workflow.
+          issues.push('UNEXPECTED_LEGACY_PLACEHOLDER');
         } else {
           const details = adExpiryDetails(data);
           entry.expiry = Number.isFinite(details.expiresAt) ? iso(details.expiresAt) : null;
@@ -863,7 +822,6 @@ export function createAdCleanupHandler({
   getDb = getAdminDb,
   verifyUser = verifyRequestUser,
   canWrite = () => process.env.VERCEL_ENV === 'production' && process.env.AD_LIFECYCLE_PURGE_ENABLED === 'true',
-  allowApprovedPreviewMigration = () => process.env.VERCEL_ENV === 'preview' && process.env.VERCEL_GIT_COMMIT_REF === 'ai-studio-cityeve',
   clock = Date.now,
   removeMedia = destroyLifecycleAsset,
   getMediaConfig = cloudinarySettings,
@@ -948,19 +906,6 @@ export function createAdCleanupHandler({
       const { action, cursor, reference } = req.body || {};
       if (action === 'audit-reference' && Number.isSafeInteger(reference) && reference > 0) {
         return res.status(200).json(await auditAdReference(db, reference, clock(), getMediaConfig()));
-      }
-      if (action === 'plan-legacy-cleanup' || action === 'apply-legacy-cleanup') {
-        const apply = action === 'apply-legacy-cleanup';
-        const ownerVerified = actor.email_verified === true && String(actor.email).toLowerCase() === owner;
-        const permitted = ownerVerified && allowApprovedPreviewMigration() && matchesApprovedLegacyIds(req.body.eventIds);
-        if (apply && (!permitted || req.body.confirmation !== 'DELETE_LEGACY_PLACEHOLDERS')) return res.status(403).json({ error: 'LEGACY_CLEANUP_NOT_AUTHORIZED' });
-        try {
-          const result = await legacyPlaceholderCleanup(db, req.body.eventIds, { apply, requireApprovedPlan: true });
-          return res.status(apply && !result.applied ? 409 : 200).json({ ...result, canApply: permitted && !result.blocked.length && !result.applied });
-        } catch (error) {
-          if (error.message === 'INVALID_LEGACY_SELECTION') return res.status(400).json({ error: error.message });
-          throw error;
-        }
       }
       if (action === 'scan-all-ads') {
         try { parseScanCursor(cursor); } catch { return res.status(400).json({ error: 'INVALID_SCAN_CURSOR' }); }

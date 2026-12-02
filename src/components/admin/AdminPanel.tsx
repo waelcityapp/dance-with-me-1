@@ -90,7 +90,7 @@ import {
 
 import { compressImage, uploadToCloudinary, deleteFromCloudinary } from '../../utils/cloudinary';
 import { sendBroadcastPushNotification, getPushSubscribersCount, playNotificationChime } from '../../lib/pushNotifications';
-import { loadAdChangeRequests, reviewAdChangeRequest, loadAdLifecycleInventory, reserveAdReference, auditAdReference, scanAdLifecyclePage, planLegacyCleanup, applyApprovedLegacyCleanup } from '../../lib/adChangeRequests';
+import { loadAdChangeRequests, reviewAdChangeRequest, loadAdLifecycleInventory, reserveAdReference, auditAdReference, scanAdLifecyclePage } from '../../lib/adChangeRequests';
 import { getAdSubmissionReviewKind, reviewAdSubmission } from '../../lib/reviewAdSubmission';
 
 type AdLanguageResolution = ReturnType<typeof resolveSubmissionLanguage>;
@@ -155,7 +155,6 @@ export const AdminPanel: React.FC = () => {
   const [dbSubTab, setDbSubTab] = useState<'events' | 'submissions' | 'notifications' | 'schema'>('events');
   const [auditReference, setAuditReference] = useState('');
   const [fullAdScan, setFullAdScan] = useState<number | null>(null);
-  const [planningLegacyCleanup, setPlanningLegacyCleanup] = useState(false);
   const [selectedJsonDoc, setSelectedJsonDoc] = useState<{ id: string; title: string; data: any } | null>(null);
   const [qrEventDoc, setQrEventDoc] = useState<{ id: string; title: string; bookingOccurrenceId?: string } | null>(null);
   const [viewingAttendeesEvent, setViewingAttendeesEvent] = useState<DanceEvent | null>(null);
@@ -376,7 +375,7 @@ export const AdminPanel: React.FC = () => {
   const [adminShowViewsCount, setAdminShowViewsCount] = useState(true);
   const [adminBookingSubtextAr, setAdminBookingSubtextAr] = useState('');
   const [adminBookingSubtextEn, setAdminBookingSubtextEn] = useState('');
-  const [adminEventsFilter, setAdminEventsFilter] = useState<'all' | 'empty' | 'paused' | 'active' | 'available'>('all');
+  const [adminEventsFilter, setAdminEventsFilter] = useState<'all' | 'paused' | 'active' | 'available'>('all');
 
   // Auto-save draft functionality
   const DRAFT_KEY = 'dwm_admin_ad_draft';
@@ -1540,32 +1539,6 @@ export const AdminPanel: React.FC = () => {
     }
   };
 
-  const openLegacyCleanupPlan = async (report: any) => {
-    if (planningLegacyCleanup) return;
-    const ids = (report.items || []).filter((item: any) => item.collection === 'events' && item.placeholder === true).map((item: any) => item.id);
-    if (!ids.length || ids.length > 20 || report.error) return;
-    setPlanningLegacyCleanup(true);
-    try {
-      const plan = await planLegacyCleanup(ids);
-      setSelectedJsonDoc({ id: 'legacy-cleanup-plan', title: lang === 'ar' ? 'خطة تنظيف السجلات القديمة — قراءة فقط' : 'Legacy cleanup plan — read only', data: plan });
-    } catch {
-      alert(lang === 'ar' ? 'تعذر تجهيز خطة التنظيف.' : 'Could not prepare cleanup plan.');
-    } finally { setPlanningLegacyCleanup(false); }
-  };
-
-  const executeApprovedLegacyCleanup = async (plan: any) => {
-    if (planningLegacyCleanup || !plan.canApply || plan.blocked.length || plan.planned.length !== 12) return;
-    if (!window.confirm(lang === 'ar' ? 'حذف السجلات القديمة الـ12 نهائيًا والإشعارات الأربعة وإزالة ارتباطاتها من الحسابات فقط؟ سيبقى طلبا الإعلان محفوظين. لا يمكن التراجع.' : 'Permanently delete the 12 approved legacy event records, four notifications and their profile links? The two ad requests will be retained. This cannot be undone.')) return;
-    setPlanningLegacyCleanup(true);
-    try {
-      const result = await applyApprovedLegacyCleanup(plan.planned.map((row: any) => row.id));
-      if (!result.applied) throw new Error('LEGACY_CLEANUP_NOT_APPLIED');
-      setSelectedJsonDoc({ id: 'legacy-cleanup-result', title: lang === 'ar' ? 'تم تنفيذ تنظيف السجلات القديمة' : 'Legacy cleanup completed', data: result });
-    } catch {
-      alert(lang === 'ar' ? 'لم نحصل على تأكيد نجاح الحذف. أعد الفحص الشامل قبل أي محاولة أخرى.' : 'Deletion was not confirmed. Run the full scan before retrying.');
-    } finally { setPlanningLegacyCleanup(false); }
-  };
-
   const openLifecycleInventory = async (cursor?: string) => {
     try {
       const result = await loadAdLifecycleInventory(cursor);
@@ -1864,36 +1837,12 @@ export const AdminPanel: React.FC = () => {
                 <div className="flex-1 min-h-0 overflow-auto my-3 px-1">
                   <AdScanReport report={selectedJsonDoc.data} lang={lang} />
                 </div>
-              ) : selectedJsonDoc.id === 'legacy-cleanup-plan' ? (
-                <div dir={lang === 'ar' ? 'rtl' : 'ltr'} className="flex-1 min-h-0 overflow-auto my-3 rounded-xl bg-neutral-950 p-3 text-white space-y-3">
-                  <p className="text-sm">{lang === 'ar' ? 'هذه خطة للقراءة فقط. لم يتم حذف أي سجل.' : 'Read-only plan. No records deleted.'}</p>
-                  <p className="text-sm">{lang === 'ar' ? 'جاهزة للتنظيف: ' : 'Ready for cleanup: '}{selectedJsonDoc.data.planned.length} • {lang === 'ar' ? 'تحتاج مراجعة: ' : 'Blocked: '}{selectedJsonDoc.data.blocked.length}</p>
-                  <p className="text-sm">{lang === 'ar' ? 'الإشعارات المرتبطة: ' : 'Linked notifications: '}{selectedJsonDoc.data.notifications} • {lang === 'ar' ? 'الحسابات المرتبطة: ' : 'Linked profiles: '}{selectedJsonDoc.data.profiles}</p>
-                  <p className="text-sm">{lang === 'ar' ? 'الحد الأدنى لعداد الأرقام المرجعية: ' : 'Reference counter floor: '}{selectedJsonDoc.data.referenceFloor}</p>
-                  {selectedJsonDoc.data.planned.map((item: any) => <div key={item.id} className="rounded-lg border border-white/10 p-2 text-sm">
-                    {item.reference} — {lang === 'ar' ? 'سجل قديم مؤهل للتنظيف' : 'Eligible legacy record'}
-                    {item.retainedSubmissionId && <p className="text-xs text-amber-300">{lang === 'ar' ? 'طلب الإعلان سيظل محفوظًا لحين مراجعته.' : 'Linked ad request will be retained for review.'}</p>}
-                  </div>)}
-                  {selectedJsonDoc.data.blocked.map((item: any) => <div key={item.id} className="rounded-lg border border-amber-500/40 p-2 text-sm">{item.reference ?? item.id} — {lang === 'ar' ? 'يحتاج مراجعة قبل الحذف' : 'Needs review before deletion'}<p dir="ltr" className="text-xs break-all">{item.reason}</p></div>)}
-                </div>
               ) : (
                 <div className="flex-1 overflow-auto p-4 bg-neutral-950 rounded-2xl my-3 border border-white/5 font-mono text-xs text-blue-300 leading-relaxed text-left" dir="ltr">
                   <pre className="whitespace-pre-wrap break-words">{JSON.stringify(selectedJsonDoc.data, null, 2)}</pre>
                 </div>
               )}
               <div className="flex flex-wrap justify-end gap-2 pt-2">
-                {selectedJsonDoc.id === 'ad-full-scan' && !selectedJsonDoc.data.error && selectedJsonDoc.data.items?.some((item: any) => item.collection === 'events' && item.placeholder === true) && (
-                  <button type="button" disabled={planningLegacyCleanup} onClick={() => void openLegacyCleanupPlan(selectedJsonDoc.data)}
-                    className="rounded-xl border border-slate-400 px-3 py-2 text-xs font-bold text-slate-800 dark:text-white disabled:opacity-50">
-                    {planningLegacyCleanup ? (lang === 'ar' ? 'جاري تجهيز الخطة...' : 'Preparing plan...') : (lang === 'ar' ? 'معاينة خطة تنظيف السجلات القديمة' : 'Preview legacy cleanup plan')}
-                  </button>
-                )}
-                {selectedJsonDoc.id === 'legacy-cleanup-plan' && selectedJsonDoc.data.canApply && selectedJsonDoc.data.blocked.length === 0 && selectedJsonDoc.data.planned.length === 12 && (
-                  <button type="button" disabled={planningLegacyCleanup} onClick={() => void executeApprovedLegacyCleanup(selectedJsonDoc.data)}
-                    className="rounded-xl bg-red-700 px-3 py-2 text-xs font-bold text-white disabled:opacity-50">
-                    {planningLegacyCleanup ? (lang === 'ar' ? 'جاري التنفيذ...' : 'Applying...') : (lang === 'ar' ? 'تنفيذ الحذف النهائي للسجلات الـ12' : 'Permanently delete the 12 approved records')}
-                  </button>
-                )}
                 {selectedJsonDoc.id === 'ad-lifecycle' && typeof selectedJsonDoc.data?.nextCursor === 'string' && (
                   <button type="button" onClick={() => openLifecycleInventory(selectedJsonDoc.data.nextCursor)}
                     className="rounded-xl bg-neutral-700 px-4 py-2 text-xs font-bold text-white">
@@ -3669,14 +3618,10 @@ export const AdminPanel: React.FC = () => {
                 
                 return (
                   <>
-                    <div className="grid grid-cols-2 lg:grid-cols-5 gap-3 mb-2">
+                    <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-2">
                       <button onClick={() => setAdminEventsFilter('all')} className={`bg-neutral-900/80 border ${adminEventsFilter === 'all' ? 'border-blue-500 bg-blue-500/10' : 'border-neutral-800'} hover:border-blue-500/50 rounded-xl p-3 flex flex-col items-center justify-center shadow-sm cursor-pointer transition-all`}>
                          <span className="text-xl font-black text-blue-400">{events.length}</span>
                          <span className="text-[10px] text-neutral-400 font-bold uppercase mt-1 text-center">{lang === 'ar' ? 'إجمالي الإعلانات' : 'Total Ads'}</span>
-                      </button>
-                      <button onClick={() => setAdminEventsFilter('empty')} className={`bg-neutral-900/80 border ${adminEventsFilter === 'empty' ? 'border-red-500 bg-red-500/10' : 'border-neutral-800'} hover:border-red-500/50 rounded-xl p-3 flex flex-col items-center justify-center shadow-sm cursor-pointer transition-all`}>
-                         <span className="text-xl font-black text-red-400">{events.filter(e => e.isEmpty).length}</span>
-                         <span className="text-[10px] text-neutral-400 font-bold uppercase mt-1 text-center">{lang === 'ar' ? 'إعلانات مفرغة (محذوفة)' : 'Empty Ads'}</span>
                       </button>
                       <button onClick={() => setAdminEventsFilter('paused')} className={`bg-neutral-900/80 border ${adminEventsFilter === 'paused' ? 'border-amber-500 bg-amber-500/10' : 'border-neutral-800'} hover:border-amber-500/50 rounded-xl p-3 flex flex-col items-center justify-center shadow-sm cursor-pointer transition-all`}>
                          <span className="text-xl font-black text-amber-400">{events.filter(e => getPublishedAdState(e, adVisibilityNow) === 'paused').length}</span>
@@ -3723,7 +3668,6 @@ export const AdminPanel: React.FC = () => {
                         )
                       ) : (
                         (adminEventsFilter === 'all' ? events : events.filter(e => {
-                           if (adminEventsFilter === 'empty') return e.isEmpty;
                            if (adminEventsFilter === 'paused') return getPublishedAdState(e, adVisibilityNow) === 'paused';
                            if (adminEventsFilter === 'active') return getPublishedAdState(e, adVisibilityNow) === 'active';
                            return true;
@@ -3732,7 +3676,7 @@ export const AdminPanel: React.FC = () => {
                     <div className="flex items-center gap-3.5 overflow-hidden">
                       {ev.isEmpty ? (
                         <div className="h-14 w-14 rounded-xl bg-neutral-800 border border-red-500/20 flex items-center justify-center shrink-0 shadow">
-                           <span className="text-[10px] font-bold text-red-400">فارغ</span>
+                           <span className="text-[10px] font-bold text-red-400">{lang === 'ar' ? 'غير صالح' : 'Invalid'}</span>
                         </div>
                       ) : (
                         <img src={ev.thumbnailUrl || ev.mediaUrl} alt="" className="h-14 w-14 rounded-xl object-cover border border-white/10 shrink-0 shadow" />
@@ -3746,7 +3690,7 @@ export const AdminPanel: React.FC = () => {
                           <span className="px-2 py-0.5 rounded text-[10px] font-extrabold bg-neutral-800 text-neutral-300 uppercase">{ev.category}</span>
                           {((ev.isFeatured || (typeof ev.position === 'number' && ev.position <= 19))) && !ev.isEmpty && <span className="px-2 py-0.5 rounded text-[10px] font-extrabold bg-amber-500/20 text-amber-300 border border-amber-500/30">VIP</span>}
                         </div>
-                        <h4 className="font-bold text-white text-sm mt-1 truncate">{ev.isEmpty ? (lang === 'ar' ? 'مساحة إعلان فارغة (تم المسح)' : 'Empty Ad Slot (Deleted)') : (lang === 'ar' ? ev.titleAr : ev.titleEn)}</h4>
+                        <h4 className="font-bold text-white text-sm mt-1 truncate">{ev.isEmpty ? (lang === 'ar' ? 'سجل غير صالح — يحتاج فحصًا' : 'Invalid record — needs inspection') : (lang === 'ar' ? ev.titleAr : ev.titleEn)}</h4>
                         {!ev.isEmpty && (
                           <div className="text-xs text-neutral-400 flex flex-wrap items-center gap-x-4 gap-y-1 mt-1">
                             <span>💰 <strong className="text-white">{lang === 'ar' ? ev.priceAr : ev.priceEn}</strong></span>
@@ -7708,10 +7652,6 @@ export const AdminPanel: React.FC = () => {
                    <span className="text-blue-400 font-bold">{events.length}</span>
                    <span className="text-xs text-neutral-400">{lang === 'ar' ? 'إجمالي' : 'Total'}</span>
                  </div>
-                 <div className="bg-neutral-800 rounded-lg px-3 py-1 flex items-center gap-2">
-                   <span className="text-red-400 font-bold">{events.filter(e => e.isEmpty).length}</span>
-                   <span className="text-xs text-neutral-400">{lang === 'ar' ? 'مفرغ' : 'Empty'}</span>
-                 </div>
                </div>
              </div>
              <button
@@ -7728,8 +7668,8 @@ export const AdminPanel: React.FC = () => {
                     <div className="flex items-start gap-4">
                       {ev.isEmpty ? (
                         <div className="h-20 w-20 sm:h-24 sm:w-24 rounded-2xl bg-neutral-800 border-2 border-red-500/20 flex flex-col items-center justify-center shrink-0 shadow-lg">
-                           <span className="text-xs font-bold text-red-400 mb-1">فارغ</span>
-                           <span className="text-[10px] text-neutral-500">Deleted</span>
+                           <span className="text-xs font-bold text-red-400 mb-1">{lang === 'ar' ? 'غير صالح' : 'Invalid'}</span>
+                           <span className="text-[10px] text-neutral-500">{lang === 'ar' ? 'يحتاج فحصًا' : 'Needs review'}</span>
                         </div>
                       ) : (
                         <img src={ev.thumbnailUrl || ev.mediaUrl} alt="" className="h-20 w-20 sm:h-24 sm:w-24 rounded-2xl object-cover border border-white/10 shrink-0 shadow-lg" />
@@ -7742,7 +7682,7 @@ export const AdminPanel: React.FC = () => {
                           <span className="font-mono text-[10px] sm:text-xs text-neutral-500 font-bold select-all">{ev.id}</span>
                         </div>
                         <h4 className="font-bold text-white text-base sm:text-lg leading-tight line-clamp-2">
-                           {ev.isEmpty ? (lang === 'ar' ? 'مساحة إعلان فارغة (تم المسح)' : 'Empty Ad Slot (Deleted)') : (lang === 'ar' ? ev.titleAr : ev.titleEn)}
+                           {ev.isEmpty ? (lang === 'ar' ? 'سجل غير صالح — يحتاج فحصًا' : 'Invalid record — needs inspection') : (lang === 'ar' ? ev.titleAr : ev.titleEn)}
                         </h4>
                         <div className="mt-2 flex items-center gap-2 flex-wrap">
                            <span className="px-2 py-0.5 rounded text-[10px] font-extrabold bg-neutral-800 text-neutral-300 uppercase tracking-wider">{ev.category}</span>

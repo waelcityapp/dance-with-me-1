@@ -28,6 +28,7 @@ const issueLabels: Record<string, [string, string]> = {
   HISTORICAL_REPORT_REQUIRES_RECONCILIATION: ['توجد إحصائيات قديمة تحتاج إلى التحقق.', 'Historical reports require reconciliation.'],
   HISTORICAL_FINANCIAL_OR_TICKET_DEPENDENCIES: ['توجد سجلات حجوزات أو بيانات مرتبطة تحتاج مراجعة.', 'Linked booking or other records require review.'],
   REFERENCE_MARKETING_RULE_EXISTS: ['يوجد إعداد تسويقي مرتبط بالرقم المرجعي.', 'A marketing rule is linked to this reference.'],
+  UNEXPECTED_LEGACY_PLACEHOLDER: ['ظهر سجل من نظام الحذف القديم. لا يتم عرضه للجمهور ويحتاج مراجعة.', 'An obsolete deletion record was detected. It is not public and needs review.'],
   INSPECTION_FAILED: ['لم يكتمل فحص هذا السجل.', 'Inspection of this record did not complete.'],
   DELETION_DEADLINE_NOT_REACHED_OR_UNKNOWN: ['موعد الحذف لم يحن أو غير مؤكد.', 'The deletion deadline is not reached or unknown.'],
   STATUS_NOT_ELIGIBLE: ['حالة الإعلان الحالية لا تسمح بالحذف.', 'The current ad status is not eligible for deletion.'],
@@ -53,7 +54,7 @@ export function AdScanReport({ report, lang }: { report: any; lang: 'ar' | 'en' 
         </div>)}
       </div>
       <p className="text-xs leading-relaxed text-slate-600 dark:text-slate-300">
-        {ar ? `إجمالي السجلات المقروءة: ${result.scanned} • سجلات قديمة مصنفة كمحذوفة: ${result.placeholderCount}` : `Records read: ${result.scanned} • Legacy records marked deleted: ${result.placeholderCount}`}
+        {ar ? `إجمالي السجلات المقروءة: ${result.scanned} • سجلات قديمة غير صالحة: ${result.placeholderCount}` : `Records read: ${result.scanned} • Invalid legacy records: ${result.placeholderCount}`}
         {result.additionalIssueCount > 0 && (ar ? ` • سجلات مستقلة تحتاج مراجعة: ${result.additionalIssueCount}` : ` • Separate records needing review: ${result.additionalIssueCount}`)}
       </p>
       {!result.complete && <div role="status" className="rounded-xl border border-amber-300 bg-amber-50 p-3 text-amber-900 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200">
@@ -73,7 +74,7 @@ export function AdScanReport({ report, lang }: { report: any; lang: 'ar' | 'en' 
         const emptyReplacement = candidates.some(row => row.exists && row.placeholder && !row.recordedIdMatches);
         const unlinkedExisting = candidates.some(row => row.exists && !row.placeholder && !row.hasOwner && !row.linkedSubmissionId);
         const messages = new Set<string>();
-        if (missingOriginal && emptyReplacement) messages.add(ar ? 'سجل النشر الأصلي مفقود، ويوجد سجل قديم مصنّف كمحذوف يحمل الرقم المرجعي نفسه.' : 'The original publication is missing; a legacy record marked deleted has the same reference.');
+        if (missingOriginal && emptyReplacement) messages.add(ar ? 'سجل النشر الأصلي مفقود، ويوجد سجل فارغ يحمل الرقم المرجعي نفسه.' : 'The original publication is missing; an empty record has the same reference.');
         else if (unlinkedExisting) messages.add(ar ? 'سجل النشر موجود، لكنه لا يحتوي على معرّف المالك أو رابط طلب الإعلان.' : 'The publication exists but has neither an owner ID nor a request link.');
         for (const code of group.issues) {
           if ((missingOriginal && emptyReplacement || unlinkedExisting) && ['PUBLICATION_RECORD_EXISTS', 'PUBLICATION_NOT_VERIFIED', 'AD_PUBLICATION_OR_LINK_UNVERIFIED'].includes(code)) continue;
@@ -104,35 +105,6 @@ export function AdScanReport({ report, lang }: { report: any; lang: 'ar' | 'en' 
           </details>
         </article>;
       })}
-      {result.placeholderCount > 0 && <section className="space-y-2 rounded-xl border border-slate-200 p-3 dark:border-neutral-700">
-        <h3 className="font-bold">{ar ? 'السجلات القديمة المصنّفة كمحذوفة' : 'Legacy records marked deleted'}</h3>
-        <p className="text-xs text-slate-600 dark:text-slate-300">{ar ? 'هذه السجلات قد تحتوي على بيانات متبقية. الأعداد قد تتداخل، ولا تعني أن الحذف آمن.' : 'These records may retain data. Counts may overlap and do not authorize deletion.'}</p>
-        {report.items.filter((row: any) => row.collection === 'events' && row.placeholder).map((row: any) => {
-          const d = row.legacyEmpty;
-          const labels = [
-            ['bookings', 'الحجوزات', 'Bookings'], ['ticketScopes', 'سجلات التذاكر', 'Ticket scopes'],
-            ['changes', 'طلبات التعديل', 'Change requests'], ['notifications', 'الإشعارات المرتبطة', 'Related notifications'],
-            ['targetedNotifications', 'الإشعارات المستهدفة', 'Targeted notifications'], ['marketingRules', 'قواعد التسويق', 'Marketing rules'],
-            ['marketingRulesByReference', 'قواعد التسويق بالرقم المرجعي', 'Marketing rules by reference'],
-            ['likes', 'حسابات أعجبت بالإعلان', 'Profiles with likes'], ['bookedProfiles', 'حسابات مرتبطة بحجز', 'Profiles with bookings'],
-            ['reportDays', 'أيام الإحصائيات', 'Report days'], ['requestByEventId', 'طلبات بمعرّف النشر', 'Requests by event ID'],
-            ['requestByOuterRef', 'طلبات بالرقم المرجعي', 'Requests by reference'], ['requestByNestedRef', 'طلبات برقم النشر المرجعي', 'Requests by nested reference'],
-            ['eventsByReference', 'سجلات النشر بالرقم نفسه (يشمل هذا السجل)', 'Events with same reference (includes this record)'],
-          ];
-          return <details key={row.id} className="rounded-lg border border-slate-200 bg-white p-3 dark:border-neutral-700 dark:bg-neutral-800">
-            <summary className="cursor-pointer font-semibold">{ar ? 'الرقم المرجعي: ' : 'Reference: '}{row.reference ?? '—'}</summary>
-            <p dir="ltr" className="mt-2 break-all text-xs text-slate-500 dark:text-slate-400">{row.id}</p>
-            {!d ? <p className="mt-2 text-amber-700 dark:text-amber-300">{ar ? 'لم يكتمل فحص الارتباطات.' : 'Dependency inspection incomplete.'}</p> : <>
-              <div className="mt-2 grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
-                {labels.map(([key, a, e]) => <div key={key} className="flex justify-between gap-2"><span>{ar ? a : e}</span><strong>{d[key] ?? '—'}</strong></div>)}
-                <div>{ar ? 'سجل إحصائيات: ' : 'Report exists: '}{d.reportExists ? (ar ? 'نعم' : 'Yes') : (ar ? 'لا' : 'No')}</div>
-                <div>{ar ? 'عداد الأرقام المرجعية: ' : 'Reference counter: '}{d.referenceCounter ?? '—'}</div>
-              </div>
-              <p className="mt-2 text-xs">{ar ? 'عدد أنواع الحقول المتبقية: ' : 'Retained field types: '}{d.retainedContent?.length ?? 0}</p>
-            </>}
-          </details>;
-        })}
-      </section>}
       <p className="text-xs text-slate-500 dark:text-slate-400">{ar ? 'التقرير للقراءة فقط؛ لا يعدّل أو يحذف أي بيانات.' : 'Read-only report; no data is changed or deleted.'}</p>
     </div>
   );
