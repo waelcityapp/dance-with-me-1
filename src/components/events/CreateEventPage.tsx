@@ -1540,7 +1540,7 @@ export const CreateEventPage: React.FC<CreateEventPageProps> = ({ onComplete, on
                 <div>
                   <div className="flex items-center justify-between mb-1.5">
                     <label className="block text-sm font-semibold leading-relaxed text-neutral-800 dark:text-neutral-200">
-                      {lang === 'ar' ? 'اسم الإعلان (عربي)' : 'Title (Arabic)'} <span className="text-amber-500">*</span>
+                      {lang === 'ar' ? 'اسم الإعلان' : 'Title'} <span className="text-amber-500">*</span>
                     </label>
                     {contentLangMode === 'both' && (
                       <button
@@ -1568,7 +1568,7 @@ export const CreateEventPage: React.FC<CreateEventPageProps> = ({ onComplete, on
                 <div>
                   <div className="flex items-center justify-between mb-1.5">
                     <label className="block text-sm font-semibold leading-relaxed text-neutral-800 dark:text-neutral-200">
-                      {lang === 'ar' ? 'اسم الإعلان (English)' : 'Title (English)'} <span className="text-amber-500">*</span>
+                      {lang === 'ar' ? 'اسم الإعلان' : 'Title'} <span className="text-amber-500">*</span>
                     </label>
                     {contentLangMode === 'both' && (
                       <button
@@ -1606,7 +1606,7 @@ export const CreateEventPage: React.FC<CreateEventPageProps> = ({ onComplete, on
                 <div>
                   <div className="flex items-center justify-between mb-1.5">
                     <label className="block text-sm font-semibold leading-relaxed text-neutral-800 dark:text-neutral-200">
-                      {lang === 'ar' ? 'اكتب تفاصيل إعلانك (عربي)' : 'Ad details (Arabic)'}
+                      {lang === 'ar' ? 'اكتب تفاصيل إعلانك' : 'Ad details'}
                     </label>
                     {contentLangMode === 'both' && (
                       <button
@@ -1650,7 +1650,7 @@ export const CreateEventPage: React.FC<CreateEventPageProps> = ({ onComplete, on
                 <div>
                   <div className="flex items-center justify-between mb-1.5">
                     <label className="block text-sm font-semibold leading-relaxed text-neutral-800 dark:text-neutral-200">
-                      {lang === 'ar' ? 'اكتب تفاصيل إعلانك (English)' : 'Ad details (English)'}
+                      {lang === 'ar' ? 'اكتب تفاصيل إعلانك' : 'Ad details'}
                     </label>
                     {contentLangMode === 'both' && (
                       <button
@@ -2005,7 +2005,7 @@ export const CreateEventPage: React.FC<CreateEventPageProps> = ({ onComplete, on
                   <h6 className="mb-3 text-sm font-bold text-neutral-900 dark:text-white">{lang === 'ar' ? 'بداية الفعالية' : 'Event starts'}</h6>
                   <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                     <DayMonthYearField lang={lang} value={eventDate} onChange={setEventDate} required
-                      label={lang === 'ar' ? 'التاريخ (مطلوب)' : 'Date (required)'} />
+                      label={lang === 'ar' ? 'الموعد' : 'Date'} />
                     <EventStartTimeField lang={lang} value={eventStartTime} onChange={setEventStartTime} adCreation />
                   </div>
                 </div>
@@ -2078,7 +2078,7 @@ export const CreateEventPage: React.FC<CreateEventPageProps> = ({ onComplete, on
                 <div>
                   <label className="block text-sm font-semibold leading-relaxed text-neutral-800 dark:text-neutral-200 mb-1.5 flex items-center gap-1.5">
                     <MapPin className="h-3.5 w-3.5 text-[#78101F] dark:text-amber-400" />
-                    <span>{lang === 'ar' ? 'اسم المكان (عربي)' : 'Venue name (Arabic)'}</span>
+                    <span>{lang === 'ar' ? 'اسم المكان' : 'Venue name'}</span>
                   </label>
                   <input
                     type="text"
@@ -2093,7 +2093,7 @@ export const CreateEventPage: React.FC<CreateEventPageProps> = ({ onComplete, on
                 <div>
                   <label className="block text-sm font-semibold leading-relaxed text-neutral-800 dark:text-neutral-200 mb-1.5 flex items-center gap-1.5">
                     <MapPin className="h-3.5 w-3.5 text-[#78101F] dark:text-amber-400" />
-                    <span>{lang === 'ar' ? 'اسم المكان (English)' : 'Venue name (English)'}</span>
+                    <span>{lang === 'ar' ? 'اسم المكان' : 'Venue name'}</span>
                   </label>
                   <input
                     type="text"
@@ -2111,7 +2111,7 @@ export const CreateEventPage: React.FC<CreateEventPageProps> = ({ onComplete, on
                 <div>
                   <label className="block text-sm font-semibold leading-relaxed text-neutral-800 dark:text-neutral-200 mb-1.5 flex items-center gap-1.5">
                     <MapPin className="h-3.5 w-3.5 text-[#78101F] dark:text-amber-400" />
-                    <span>{lang === 'ar' ? 'العنوان (عربي)' : 'Address (Arabic)'}</span>
+                    <span>{lang === 'ar' ? 'العنوان' : 'Address'}</span>
                   </label>
                   <input
                     type="text"
@@ -2126,7 +2126,7 @@ export const CreateEventPage: React.FC<CreateEventPageProps> = ({ onComplete, on
                 <div>
                   <label className="block text-sm font-semibold leading-relaxed text-neutral-800 dark:text-neutral-200 mb-1.5 flex items-center gap-1.5">
                     <MapPin className="h-3.5 w-3.5 text-[#78101F] dark:text-amber-400" />
-                    <span>{lang === 'ar' ? 'العنوان (English)' : 'Address (English)'}</span>
+                    <span>{lang === 'ar' ? 'العنوان' : 'Address'}</span>
                   </label>
                   <input
                     type="text"
@@ -2144,7 +2144,7 @@ export const CreateEventPage: React.FC<CreateEventPageProps> = ({ onComplete, on
                 <div>
                   <label className="block text-sm font-semibold leading-relaxed text-[#78101F] dark:text-amber-300 mb-1.5 flex items-center gap-1.5">
                     <MapPin className="h-3.5 w-3.5 text-[#78101F] dark:text-amber-400" />
-                    <span>{lang === 'ar' ? 'المحافظة (عربي)' : 'Governorate (Arabic)'}</span>
+                    <span>{lang === 'ar' ? 'المحافظة' : 'Governorate'}</span>
                   </label>
                   <input
                     type="text"
@@ -2159,7 +2159,7 @@ export const CreateEventPage: React.FC<CreateEventPageProps> = ({ onComplete, on
                 <div>
                   <label className="block text-sm font-semibold leading-relaxed text-[#78101F] dark:text-amber-300 mb-1.5 flex items-center gap-1.5">
                     <MapPin className="h-3.5 w-3.5 text-[#78101F] dark:text-amber-400" />
-                    <span>{lang === 'ar' ? 'المحافظة (English)' : 'Governorate (English)'}</span>
+                    <span>{lang === 'ar' ? 'المحافظة' : 'Governorate'}</span>
                   </label>
                   <input
                     type="text"
@@ -2177,7 +2177,7 @@ export const CreateEventPage: React.FC<CreateEventPageProps> = ({ onComplete, on
                 <div>
                   <label className="block text-sm font-semibold leading-relaxed text-[#78101F] dark:text-amber-300 mb-1.5 flex items-center gap-1.5">
                     <MapPin className="h-3.5 w-3.5 text-[#78101F] dark:text-amber-400" />
-                    <span>{lang === 'ar' ? 'المنطقة / الحي (عربي)' : 'Area / district (Arabic)'}</span>
+                    <span>{lang === 'ar' ? 'المنطقة / الحي' : 'Area / district'}</span>
                   </label>
                   <input
                     type="text"
@@ -2192,7 +2192,7 @@ export const CreateEventPage: React.FC<CreateEventPageProps> = ({ onComplete, on
                 <div>
                   <label className="block text-sm font-semibold leading-relaxed text-[#78101F] dark:text-amber-300 mb-1.5 flex items-center gap-1.5">
                     <MapPin className="h-3.5 w-3.5 text-[#78101F] dark:text-amber-400" />
-                    <span>{lang === 'ar' ? 'المنطقة / الحي (English)' : 'Area / district (English)'}</span>
+                    <span>{lang === 'ar' ? 'المنطقة / الحي' : 'Area / district'}</span>
                   </label>
                   <input
                     type="text"
