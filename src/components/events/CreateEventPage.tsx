@@ -2077,6 +2077,7 @@ export const CreateEventPage: React.FC<CreateEventPageProps> = ({ onComplete, on
               </div>
               )}
             </div>
+            </div>
 
             {/* Ad visibility explanation */}
             <div className="flex items-start gap-3 rounded-xl border border-amber-200 bg-amber-50/70 p-3.5 dark:border-amber-500/25 dark:bg-amber-500/10">
