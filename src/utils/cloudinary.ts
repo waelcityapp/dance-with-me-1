@@ -1,3 +1,4 @@
+import { isLocalQa } from '../lib/localQa';
 import imageCompression from 'browser-image-compression';
 import { auth } from '../lib/firebase';
 
@@ -27,12 +28,13 @@ export async function prepareLifecycleUpload(
   scope: LifecycleUploadScope,
   adId?: string,
 ): Promise<{ url: string; formData: FormData }> {
+  if (isLocalQa) throw new Error('LOCAL_QA_EXTERNAL_MEDIA_DISABLED');
   const token = await auth.currentUser?.getIdToken();
   if (!token) throw new Error('UNAUTHENTICATED');
   const response = await fetch('/api/delete-media', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-    body: JSON.stringify({ action: 'sign-lifecycle-upload', scope, adId }),
+    body: JSON.stringify({ action: 'sign-lifecycle-upload', scope, adId, resourceType: file.type.startsWith('video/') ? 'video' : 'image' }),
   });
   if (!response.ok) throw new Error('CLOUDINARY_UPLOAD_AUTHORIZATION_FAILED');
   const { cloudName, fields }: { cloudName: string; fields: Record<string, string | number | boolean> } = await response.json();
@@ -55,6 +57,7 @@ export async function uploadLifecycleMedia(file: File, scope: LifecycleUploadSco
  * Uploads a file to Cloudinary and returns the secure URL
  */
 export async function uploadToCloudinary(file: File): Promise<string | null> {
+  if (isLocalQa) throw new Error('LOCAL_QA_EXTERNAL_MEDIA_DISABLED');
   const cloudName = import.meta.env.VITE_CLOUDINARY_CLOUD_NAME;
   const uploadPreset = import.meta.env.VITE_CLOUDINARY_UPLOAD_PRESET;
 

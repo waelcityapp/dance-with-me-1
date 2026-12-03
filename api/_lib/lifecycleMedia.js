@@ -35,43 +35,85 @@ export function parseCloudinaryAsset(value, cloudName) {
   const publicId = parts.join('/').replace(type === 'image' ? imageExtensions : videoExtensions, '');
   if (!publicId) return { kind: 'invalid' };
   if (protectedIds.has(parts.at(-1)?.replace(imageExtensions, ''))) return { kind: 'protected' };
-  return { kind: 'cloudinary', type, publicId, key: `${type}:${publicId}` };
+  return { kind: 'cloudinary', cloudName: cloud, type, publicId, key: `${type}:${publicId}` };
 }
 
-function ownershipMac(secret, scope, owner, nonce) {
-  return createHmac('sha256', secret).update(JSON.stringify([scope, owner, nonce])).digest('hex').slice(0, 32);
+const scopes = new Set(['ad', 'ad-receipt', 'booking-receipt']);
+const mediaVersion = 'cityeve-managed/v3/';
+const ownerKey = id => createHash('sha256').update(id).digest('hex').slice(0, 24);
+
+function makeMediaPublicId(binding, scope, owner, secret, nonce, resourceType) {
+  if (!['image', 'video'].includes(resourceType) || !scopes.has(scope) || typeof owner !== 'string' || !owner || typeof secret !== 'string' || secret.length < 32) {
+    throw new Error('MEDIA_OWNERSHIP_CONFIG_INVALID');
+  }
+  const mac = createHmac('sha256', secret).update(JSON.stringify(['v3', binding, scope, resourceType, owner, nonce])).digest('hex').slice(0, 32);
+  return `${mediaVersion}${binding}/${scope}/${resourceType}/${ownerKey(owner)}/${nonce}-${mac}`;
 }
 
-export function makeOwnedPublicId(scope, owner, secret, nonce = randomUUID()) {
-  return `cityeve-managed/${scope}/${nonce}-${ownershipMac(secret, scope, owner, nonce)}`;
+export function makeOwnedPublicId(scope, owner, ownershipSecret, nonce = randomUUID(), resourceType = 'image') {
+  return makeMediaPublicId('owner', scope, owner, ownershipSecret, nonce, resourceType);
 }
 
-const adMediaPrefix = 'cityeve-managed/v2/';
-const adMediaKey = id => createHash('sha256').update(id).digest('hex').slice(0, 24);
-export const isAdBoundMedia = asset => asset?.publicId?.startsWith(adMediaPrefix) === true;
-
-export function makeAdMediaPublicId(scope, adId, secret, nonce = randomUUID()) {
-  return `${adMediaPrefix}${scope}/${adMediaKey(adId)}/${nonce}-${ownershipMac(secret, scope, adId, nonce)}`;
+export function makeAdMediaPublicId(scope, adId, ownershipSecret, nonce = randomUUID(), resourceType = 'image') {
+  return makeMediaPublicId('ad', scope, adId, ownershipSecret, nonce, resourceType);
 }
 
-export function isOwnedAdMedia(asset, scope, adId, secret) {
-  if (!adId || !secret || !isAdBoundMedia(asset)) return false;
+export const isAdBoundMedia = asset => asset?.kind === 'cloudinary' &&
+  (asset.publicId.startsWith('cityeve-managed/v2/') || asset.publicId.startsWith(`${mediaVersion}ad/`));
+
+// The server-controlled list must come from independently verified historical evidence.
+// An old Cloudinary HMAC, an incoming URL, or an editable document cannot add an entry.
+function trustedLegacyBinding(asset, scope, owner, config) {
+  return Array.isArray(config?.legacyBindings) && config.legacyBindings.some(entry =>
+    entry.cloudName === asset.cloudName && entry.type === asset.type && entry.publicId === asset.publicId
+    && entry.scope === scope && entry.ownerId === owner);
+}
+
+function ownsMedia(asset, binding, scope, owner, config) {
+  if (asset?.kind !== 'cloudinary' || !scopes.has(scope) || !owner || asset.cloudName !== config?.cloudName) return false;
+  if (!asset.publicId.startsWith(mediaVersion)) return trustedLegacyBinding(asset, scope, owner, config);
+  const secret = config.ownershipSecret;
+  if (typeof secret !== 'string' || secret.length < 32 || secret === config.secret) return false;
   const nonce = asset.publicId.match(/\/([a-f0-9-]{36})-[a-f0-9]{32}$/)?.[1];
-  return Boolean(nonce && asset.publicId === makeAdMediaPublicId(scope, adId, secret, nonce));
+  return Boolean(nonce && asset.publicId === makeMediaPublicId(binding, scope, owner, secret, nonce, asset.type));
 }
 
-export function isOwnedAsset(asset, scope, owner, secret) {
-  if (!owner || !secret || asset.kind !== 'cloudinary') return false;
-  const parts = asset.publicId.match(/^cityeve-managed\/(ad|ad-receipt|booking-receipt)\/([0-9a-f-]{36})-([0-9a-f]{32})$/);
-  return Boolean(parts && parts[1] === scope && ownershipMac(secret, scope, owner, parts[2]) === parts[3]);
+export function isOwnedAdMedia(asset, scope, adId, config) {
+  return ownsMedia(asset, 'ad', scope, adId, config);
+}
+
+export function isOwnedAsset(asset, scope, owner, config) {
+  return ownsMedia(asset, 'owner', scope, owner, config);
+}
+
+let cachedLegacyJson;
+let cachedLegacyBindings;
+function legacyBindingsFromEnvironment() {
+  const raw = process.env.MEDIA_OWNERSHIP_LEGACY_BINDINGS || '[]';
+  if (raw === cachedLegacyJson) return cachedLegacyBindings;
+  let entries;
+  try { entries = JSON.parse(raw); } catch { throw new Error('MEDIA_LEGACY_BINDINGS_INVALID'); }
+  if (!Array.isArray(entries) || entries.some(entry => !entry || !scopes.has(entry.scope)
+    || !['image', 'video'].includes(entry.type)
+    || ['cloudName', 'publicId', 'ownerId'].some(key => typeof entry[key] !== 'string' || !entry[key].trim())
+    || entry.publicId.startsWith(mediaVersion))) throw new Error('MEDIA_LEGACY_BINDINGS_INVALID');
+  cachedLegacyJson = raw;
+  cachedLegacyBindings = entries;
+  return entries;
 }
 
 export function cloudinarySettings() {
-  return {
+  const config = {
     cloudName: process.env.CLOUDINARY_CLOUD_NAME || process.env.VITE_CLOUDINARY_CLOUD_NAME,
     apiKey: process.env.CLOUDINARY_API_KEY || process.env.VITE_CLOUDINARY_API_KEY,
     secret: process.env.CLOUDINARY_API_SECRET || process.env.VITE_CLOUDINARY_API_SECRET,
+    ownershipSecret: process.env.MEDIA_OWNERSHIP_SECRET,
+    legacyBindings: legacyBindingsFromEnvironment(),
   };
+  if (config.ownershipSecret && (config.ownershipSecret.length < 32 || config.ownershipSecret === config.secret)) {
+    throw new Error('MEDIA_OWNERSHIP_CONFIG_INVALID');
+  }
+  return config;
 }
 
 export async function destroyLifecycleAsset(asset, config = cloudinarySettings()) {
@@ -79,6 +121,7 @@ export async function destroyLifecycleAsset(asset, config = cloudinarySettings()
   cloudinary.config({ cloud_name: config.cloudName, api_key: config.apiKey, api_secret: config.secret, secure: true });
   const result = await cloudinary.uploader.destroy(asset.publicId, { resource_type: asset.type, invalidate: true });
   if (result?.result !== 'ok' && result?.result !== 'not found') throw new Error('MEDIA_DELETE_UNCONFIRMED');
+  return result;
 }
 
 const mediaKeys = ['mediaUrl', 'thumbnailUrl', 'previousMediaUrl', 'retiredMediaUrls', 'receiptUrl', 'receiptImage', 'retiredReceiptUrls'];

@@ -145,7 +145,7 @@ export async function reviewAdSubmission(
     const assets = [request, ...(request.eventData ? [request.eventData] : [])];
     if (request.adMediaPolicyVersion === 2) await validateAdMedia(request.id, assets);
     else {
-      const bound = (url?: string) => url?.includes('/cityeve-managed/v2/') ? url : undefined;
+      const bound = (url?: string) => url && /\/cityeve-managed\/v[23]\//.test(url) ? url : undefined;
       await validateAdMedia(request.id, assets.map(asset => ({ mediaUrl: bound(asset.mediaUrl), thumbnailUrl: bound(asset.thumbnailUrl),
         receiptImage: 'receiptImage' in asset ? bound(asset.receiptImage) : undefined })));
     }

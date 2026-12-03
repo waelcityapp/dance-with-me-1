@@ -1,3 +1,4 @@
+import { isLocalQa } from './localQa';
 /**
  * Web Push Notification Management for CityEve
  * Handles VAPID public key retrieval, Service Worker subscription,
@@ -5,9 +6,9 @@
  */
 
 import { doc, setDoc, collection, getDocs } from 'firebase/firestore';
-import { db, sanitizeForFirestore } from './firebase';
+import { auth, db, sanitizeForFirestore } from './firebase';
 
-function urlBase64ToUint8Array(base64String: string): Uint8Array {
+function urlBase64ToUint8Array(base64String: string): Uint8Array<ArrayBuffer> {
   const padding = '='.repeat((4 - (base64String.length % 4)) % 4);
   const base64 = (base64String + padding)
     .replace(/-/g, '+')
@@ -35,6 +36,7 @@ export function getDeviceId(): string {
 }
 
 export function isPushSupported(): boolean {
+  if (isLocalQa) return false;
   if (typeof window === 'undefined') return false;
   return ('Notification' in window) || ('serviceWorker' in navigator);
 }
@@ -81,6 +83,7 @@ export function playNotificationChime() {
  * Fetch VAPID Public Key from server
  */
 export async function getVapidPublicKey(): Promise<string | null> {
+  if (isLocalQa) return null;
   try {
     const res = await fetch('/api/push-vapid-key');
     if (!res.ok) throw new Error('Failed to fetch VAPID key');
@@ -401,10 +404,13 @@ export async function sendBroadcastPushNotification(payload: {
   image?: string;
   eventId?: string;
 }): Promise<{ success: boolean; sentCount?: number; totalSubscribers?: number; error?: string }> {
+  if (isLocalQa) return { success: false, error: 'LOCAL_QA_NOTIFICATIONS_DISABLED' };
   try {
+    const token = await auth.currentUser?.getIdToken();
+    if (!token) return { success: false, error: 'UNAUTHENTICATED' };
     const res = await fetch('/api/send-push', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
       body: JSON.stringify(payload)
     });
     const data = await res.json();

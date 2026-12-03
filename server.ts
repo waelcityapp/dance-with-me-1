@@ -1,3 +1,4 @@
+import deleteMedia from './api/_lib/handlers/delete-media.js';
 import adReport from './api/_lib/handlers/ad-report.js';
 import marketingRedirect from './api/_lib/handlers/marketing-redirect.js';
 import { canOpenTrackedLink, sendUnavailableLink, trackedLinkAttribution } from './api/_lib/adTrackingLinks.js';
@@ -6,7 +7,6 @@ import path from "path";
 import fs from "fs";
 import { createServer as createViteServer } from "vite";
 import webpush from "web-push";
-import { v2 as cloudinary } from "cloudinary";
 import { createVerify } from "crypto";
 import { initializeApp, getApps } from "firebase/app";
 import { getFirestore, doc, getDoc, collection, getDocs } from "firebase/firestore";
@@ -47,43 +47,6 @@ function parseFirestoreFields(fieldsObj: any): Record<string, any> {
 
 // In-memory cache for event metadata to ensure instant (1ms) crawler responses
 const eventOgCache = new Map<string, { title: string; desc: string; image: string; time: number }>();
-
-// Helper to extract Cloudinary public_id from URL
-function extractCloudinaryPublicId(url: string): string | null {
-  try {
-    if (!url || typeof url !== "string" || !url.includes("cloudinary.com")) return null;
-    const parts = url.split("/upload/");
-    if (parts.length < 2) return null;
-    let filePath = parts[1];
-    
-    // Remove query params or hashes
-    filePath = filePath.split("?")[0].split("#")[0];
-    
-    // Split into path segments
-    const segments = filePath.split("/");
-    
-    // Filter out transformation segments (e.g. w_500, f_auto, v1234567, c_fill, etc.)
-    const cleanSegments: string[] = [];
-    for (const seg of segments) {
-      if (/^v\d+$/.test(seg)) continue; // version segment like v1740833123
-      if (seg.includes(",") || (seg.includes("_") && /^(c_|w_|h_|f_|q_|l_|g_|b_|so_|e_)/.test(seg))) {
-        continue; // transformation segment
-      }
-      cleanSegments.push(seg);
-    }
-    
-    if (cleanSegments.length === 0) return null;
-    
-    const fullPath = cleanSegments.join("/");
-    const lastDotIndex = fullPath.lastIndexOf(".");
-    if (lastDotIndex !== -1) {
-      return fullPath.substring(0, lastDotIndex);
-    }
-    return fullPath;
-  } catch (e) {
-    return null;
-  }
-}
 
 // Verify Firebase Auth before allowing destructive Cloudinary operations.
 const firebaseProjectId =
@@ -164,8 +127,8 @@ async function isAuthorizedAdminRequest(req: express.Request): Promise<boolean> 
 
 // Default / Persisted VAPID Configuration
 // Can be customized via environment variables VAPID_PUBLIC_KEY and VAPID_PRIVATE_KEY
-let vapidPublicKey = process.env.VAPID_PUBLIC_KEY || "BJGxmjsed25gM5oW5bD85jkU2mXfcMubN-arM5uTobCM5lUQZkUqao22afa32sVLXGvWAcrBnxsz44PYlioeL0I";
-let vapidPrivateKey = process.env.VAPID_PRIVATE_KEY || "fRVXq7WFP6pMm3a1J3FESVlyyWrP18K1xVfve6iYECE";
+const vapidPublicKey = process.env.VAPID_PUBLIC_KEY || '';
+const vapidPrivateKey = process.env.VAPID_PRIVATE_KEY || '';
 
 try {
   webpush.setVapidDetails(
@@ -194,128 +157,8 @@ async function startServer() {
     res.json({ status: "ok", timestamp: new Date().toISOString() });
   });
 
-  // Cloudinary media deletion. Admins can delete any asset;
-  // owners can delete only their own media from non-approved submissions.
-  app.post("/api/delete-media", async (req, res) => {
-    try {
-      const claims = await verifyFirebaseToken(req);
-      if (!claims) {
-        return res.status(403).json({
-          success: false,
-          error: "Firebase authentication required",
-        });
-      }
-
-      const isAdmin = claims.email === adminEmail && claims.email_verified === true;
-      const { url, resourceType = "image", submissionId } = req.body || {};
-      if (!url || typeof url !== "string") {
-        return res.status(400).json({ success: false, error: "Media URL is required" });
-      }
-
-      if (!isAdmin) {
-        if (!submissionId || typeof submissionId !== "string") {
-          return res.status(403).json({ success: false, error: "Submission ownership is required" });
-        }
-
-        const firestoreUrl =
-          "https://firestore.googleapis.com/v1/projects/" +
-          firebaseProjectId +
-          "/databases/(default)/documents/ad_submissions/" +
-          encodeURIComponent(submissionId);
-        const ownershipResponse = await fetch(firestoreUrl, {
-          headers: { Authorization: "Bearer " + (req.headers.authorization || "").slice("Bearer ".length) },
-        });
-        if (!ownershipResponse.ok) {
-          return res.status(403).json({ success: false, error: "Submission could not be verified" });
-        }
-
-        const submissionDocument = await ownershipResponse.json();
-        const submission = parseFirestoreFields(submissionDocument.fields);
-        const isOwner = submission.advertiserId === claims.sub;
-        const isApproved = submission.status === "approved";
-        const allowedUrls = [
-          submission.mediaUrl,
-          submission.receiptUrl,
-          submission.receiptImage,
-          submission.previousMediaUrl,
-          submission.eventData?.mediaUrl,
-          submission.eventData?.thumbnailUrl,
-          submission.eventData?.receiptUrl,
-        ].filter((item): item is string => typeof item === "string" && item.length > 0);
-
-        if (!isOwner || isApproved || !allowedUrls.includes(url)) {
-          return res.status(403).json({
-            success: false,
-            error: "You may only delete your own media from a non-published submission",
-          });
-        }
-      }
-
-      const { url, resourceType = "image" } = req.body || {};
-      if (!url || typeof url !== "string") {
-        return res.json({ success: true, message: "No URL provided" });
-      }
-
-      // Check if not a cloudinary URL
-      if (!url.includes("cloudinary.com")) {
-        return res.json({ success: true, message: "Not a Cloudinary URL" });
-      }
-
-      // Protect default system assets
-      const protectedAssets = ["fbyjfjq8equle5pl7kwz", "r5uj8nyeht88n4wqdihq"];
-      if (protectedAssets.some((asset) => url.includes(asset))) {
-        return res.json({ success: true, message: "Protected default asset preserved" });
-      }
-
-      const cloudName =
-        process.env.CLOUDINARY_CLOUD_NAME ||
-        process.env.VITE_CLOUDINARY_CLOUD_NAME ||
-        "dynasmcaj";
-      const apiKey =
-        process.env.CLOUDINARY_API_KEY ||
-        process.env.VITE_CLOUDINARY_API_KEY;
-      const apiSecret =
-        process.env.CLOUDINARY_API_SECRET ||
-        process.env.VITE_CLOUDINARY_API_SECRET;
-
-      if (!cloudName || !apiKey || !apiSecret) {
-        return res.status(500).json({
-          success: false,
-          error: "Cloudinary delete credentials are missing on the server",
-        });
-      }
-
-      cloudinary.config({
-        cloud_name: cloudName,
-        api_key: apiKey,
-        api_secret: apiSecret,
-        secure: true,
-      });
-
-      const publicId = extractCloudinaryPublicId(url);
-      if (!publicId) {
-        return res.status(422).json({
-          success: false,
-          error: "Could not extract Cloudinary public_id from URL",
-        });
-      }
-
-      const result = await cloudinary.uploader.destroy(publicId, {
-        resource_type: resourceType === "video" ? "video" : "image",
-        invalidate: true,
-      });
-
-      const deletionConfirmed = result?.result === "ok" || result?.result === "not found";
-      return res.status(deletionConfirmed ? 200 : 502).json({
-        success: deletionConfirmed,
-        result,
-        error: deletionConfirmed ? undefined : "Cloudinary did not confirm deletion",
-      });
-    } catch (err: any) {
-      console.warn("Cloudinary delete-media note:", err?.message || err);
-      return res.json({ success: false, error: err?.message || "Failed to delete" });
-    }
-  });
+  // Use the same ownership and shared-asset checks as the deployed API.
+  app.post('/api/delete-media', deleteMedia);
 
   // Web Push Stats Endpoint
   app.get("/api/push-stats", async (req, res) => {
@@ -390,6 +233,10 @@ async function startServer() {
 
   // Web Push Send / Broadcast Endpoint
   app.post("/api/send-push", async (req, res) => {
+    if (!await isAuthorizedAdminRequest(req)) return res.status(403).json({ success: false, error: 'ADMIN_REQUIRED' });
+    if (process.env.PUSH_ENABLED !== 'true' || process.env.PUSH_BROADCAST_ENABLED !== 'true') {
+      return res.status(503).json({ success: false, error: 'PUSH_DISABLED' });
+    }
     const { title, body, url, image, eventId } = req.body;
     const payload = JSON.stringify({
       title: title || "CityEve | إشعار جديد 🔔",

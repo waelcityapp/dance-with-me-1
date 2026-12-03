@@ -30,6 +30,7 @@ export const NotificationsModal: React.FC<NotificationsModalProps> = ({ isOpen, 
     course_alert: { icon: BookOpen, color: 'text-purple-400 bg-purple-500/10 border-purple-500/20' },
     trip: { icon: Sparkles, color: 'text-emerald-400 bg-emerald-500/10 border-emerald-500/20' },
     expiry_warning: { icon: Bell, color: 'text-red-400 bg-red-500/10 border-red-500/20' },
+    support_reply: { icon: Info, color: 'text-blue-400 bg-blue-500/10 border-blue-500/20' },
     system: { icon: Info, color: 'text-blue-400 bg-blue-500/10 border-blue-500/20' }
   };
 

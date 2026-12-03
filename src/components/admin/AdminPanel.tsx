@@ -801,6 +801,7 @@ export const AdminPanel: React.FC = () => {
           organizerName: (adminOrganizerName || '').trim() || 'الإدارة / Admin'
         },
         likesCount: 15,
+        adType: adminIsFeatured || adminIsWeeklyPromo ? 'vip' : 'standard',
         isFeatured: !!adminIsFeatured,
         isWeeklyPromo: !!adminIsWeeklyPromo,
         position: adminPosition ? (Number(adminPosition) || 999999) : 999999,
@@ -820,7 +821,7 @@ export const AdminPanel: React.FC = () => {
         id: submissionId, eventRef: newEventRef, invoiceNumber: `DWM-ADM-${Math.floor(100000 + Math.random() * 900000)}`,
         advertiserId: user.id, advertiserName: user.name || 'Admin', phone: createdEvent.contact.phone || '',
         titleAr: createdEvent.titleAr, titleEn: createdEvent.titleEn, category: createdEvent.category, styles: createdEvent.styles,
-        mediaType: createdEvent.mediaType, mediaUrl: finalMediaUrl, status: 'approved',
+        adType: createdEvent.adType, mediaType: createdEvent.mediaType, mediaUrl: finalMediaUrl, status: 'approved',
         pricing: { days: 30, subtotal: 0, videoSurcharge: 0, total: 0 }, submittedAt: createdEvent.uploadDate,
         expiresAt, userRead: false, reviewedAt: createdEvent.uploadDate, eventData: createdEvent,
         descriptionAr: createdEvent.descriptionAr, descriptionEn: createdEvent.descriptionEn,
@@ -3195,7 +3196,7 @@ export const AdminPanel: React.FC = () => {
                             <div className="flex justify-between">
                               <span>{lang === 'ar' ? 'تاريخ تقديم الحجز:' : 'Submitted At:'}</span>
                               <span className="font-mono text-neutral-300">
-                                {new Date(b.createdAt).toLocaleString(lang === 'ar' ? 'ar-EG' : 'en-US')}
+                                {new Date(b.createdAt || b.submittedAt).toLocaleString(lang === 'ar' ? 'ar-EG' : 'en-US')}
                               </span>
                             </div>
                             {b.status === 'approved' && b.accessCode && (
@@ -6633,7 +6634,7 @@ export const AdminPanel: React.FC = () => {
                             titleEn: adminTitleEn.trim() || 'Luxury Salsa Night in Zamalek',
                             descriptionAr: adminDescAr.trim() || (lang === 'ar' ? 'اكتب تفاصيل الفعالية، المدربين، نوع الموسيقى، شروط الحضور...' : 'Event details and description goes here...'),
                             descriptionEn: adminDescEn.trim() || 'Event details and description goes here...',
-                            category: adminCategory,
+                            category: adminCategory === 'all' ? 'party' : adminCategory,
                             styles: adminSelectedStyles,
                             mediaType: adminMediaType,
                             mediaUrl: adminMediaUrl.trim() || 'https://images.unsplash.com/photo-1545224144-b38cd309ef69?q=80&w=1200',
@@ -6664,11 +6665,15 @@ export const AdminPanel: React.FC = () => {
                               organizerName: adminOrganizerName.trim() || 'الإدارة'
                             },
                             likesCount: 15,
+                            adType: adminIsFeatured || adminIsWeeklyPromo ? 'vip' : 'standard',
                             isFeatured: adminIsFeatured,
                             isWeeklyPromo: adminIsWeeklyPromo,
                             position: Number(adminPosition) || 999999
                           }}
                           index={0}
+                          isAdPreview
+                          hideAdminControls
+                          previewLanguage={previewLang}
                           onOpenMap={(ev) => setPreviewAlert(
                             previewLang === 'ar' 
                               ? `📍 [محاكاة الخريطة]: تم التعرف على رابط العنوان والخرائط لـ "${ev.location.nameAr}" بنجاح!` 

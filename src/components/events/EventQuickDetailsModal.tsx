@@ -1,3 +1,4 @@
+import { recordedEventDate } from '../../../shared/eventExpiry.js';
 import React, { useState, useRef, useEffect } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { 
@@ -58,7 +59,7 @@ export const EventQuickDetailsModal: React.FC<EventQuickDetailsModalProps> = ({
 
   if (!event) return null;
 
-  const isLiked = user && event.likes?.includes(user.id);
+  const isLiked = user?.likedEventIds.includes(event.id);
   const mediaUrl = event.mediaUrl || event.thumbnailUrl || '';
   const isVideo = event.mediaType === 'video' || /\.(mp4|webm|ogg|mov)$/i.test(mediaUrl);
   const playableVideoUrl = isVideo ? getSafePlayableVideoUrl(mediaUrl) : '';
@@ -112,7 +113,7 @@ export const EventQuickDetailsModal: React.FC<EventQuickDetailsModalProps> = ({
                 {event.category === 'course' && (lang === 'ar' ? '🎓 كورس تدريبي' : '🎓 Masterclass')}
                 {event.category === 'trip' && (lang === 'ar' ? '🌴 رحلة سياحية' : '🌴 Trip & Retreat')}
                 {event.category === 'exhibition' && (lang === 'ar' ? '🏛️ معرض ومؤتمر' : '🏛️ Exhibition')}
-                {(!event.category || event.category === 'all') && (lang === 'ar' ? '✨ فعالية مميزة' : '✨ Featured Event')}
+                {!event.category && (lang === 'ar' ? '✨ فعالية مميزة' : '✨ Featured Event')}
               </span>
               {event.adType === 'vip' && (
                 <span className="px-2 py-0.5 rounded-full text-[10px] font-black bg-gradient-to-r from-amber-500 to-yellow-400 text-neutral-950">
@@ -263,8 +264,8 @@ export const EventQuickDetailsModal: React.FC<EventQuickDetailsModalProps> = ({
                     {lang === 'ar' ? 'التاريخ والوقت' : 'Date & Time'}
                   </div>
                   <div className="text-xs sm:text-sm font-black text-neutral-200">
-                    {formatDate(event.date, lang)}
-                    {event.time && ` • ${event.time}`}
+                    {formatDate(recordedEventDate(event), lang)}
+                    {event.eventStartTime && ` • ${event.eventStartTime}`}
                   </div>
                 </div>
               </div>
@@ -386,7 +387,9 @@ export const EventQuickDetailsModal: React.FC<EventQuickDetailsModalProps> = ({
         <FullscreenVideoModal
           videoUrl={playableVideoUrl}
           posterUrl={event.thumbnailUrl}
-          title={lang === 'ar' ? (event.titleAr || event.titleEn) : (event.titleEn || event.titleAr)}
+          isOpen
+          titleAr={event.titleAr}
+          titleEn={event.titleEn}
           videoId={event.id}
           viewerKey={viewerKey}
           initialPlaybackCounted={playbackCountedRef.current}

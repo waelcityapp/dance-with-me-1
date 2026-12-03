@@ -10,7 +10,8 @@
     "lint": "tsc --noEmit",
     "test:marketing": "node --test tests/marketingMath.test.mjs",
     "test:security": "npx --yes firebase-tools@14.27.0 emulators:exec --config firebase.marketing-test.json --project demo-cityeve-marketing --only firestore \"node --test tests/firestore.marketing.rules.test.mjs\"",
-    "start": "node server.ts"
+    "start": "node server.ts",
+    "qa:ads": "npx --yes firebase-tools@14.27.0 emulators:exec --config firebase.ad-report-test.json --project demo-cityeve-ad-reports --only firestore,auth \"node --test --test-concurrency=1 tests/adFrontend.firestore.test.mjs tests/adReporting.firestore.test.mjs\""
   },
   "dependencies": {
     "@google/genai": "^2.4.0",
