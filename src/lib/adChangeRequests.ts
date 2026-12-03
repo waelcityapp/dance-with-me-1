@@ -96,6 +96,10 @@ export function scanAdLifecyclePage(cursor?: string) {
   });
 }
 
+export function auditMediaOwnership() {
+  return lifecycleRequest<Record<string, unknown>>({ action: 'audit-media-ownership' });
+}
+
 export function auditAdReference(reference: number) {
   return lifecycleRequest<Record<string, unknown>>({ action: 'audit-reference', reference });
 }
