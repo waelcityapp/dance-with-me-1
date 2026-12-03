@@ -200,13 +200,13 @@ export const MainHeroHeaderBanner: React.FC<MainHeroHeaderBannerProps> = ({
         <div className="pointer-events-none absolute -right-16 bottom-8 h-52 w-52 rounded-full bg-[#a72b37]/30 blur-3xl" />
 
         <div className="relative z-10 flex h-full min-h-0 flex-col items-center justify-center px-[clamp(12px,4vw,32px)] py-[clamp(16px,4vw,24px)] text-center md:px-8 md:py-6">
-          <div className="absolute inset-x-2 top-2 flex items-center justify-between gap-1 md:inset-x-8 md:top-4">
+          <div className="absolute inset-x-2 top-2 z-10 flex items-center justify-between gap-2 md:inset-x-8 md:top-4">
             <button
               type="button"
               onClick={onPostAdClick}
-              className="inline-flex items-center gap-1 rounded-full border border-[#d4af67]/70 bg-[#5b0d18]/75 px-2 py-1 text-[10px] font-bold text-[#f7e8bd] shadow-lg backdrop-blur-sm transition hover:bg-[#741523] md:px-3 md:text-xs"
+              className="inline-flex min-h-11 shrink-0 items-center justify-center gap-1.5 rounded-full border border-[#d4af67] bg-[#fff8e9] px-3.5 text-sm font-extrabold text-[#5b0d18] shadow-lg transition-colors hover:bg-[#ffecc5] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#edc56d] md:min-h-12 md:gap-2 md:px-5 md:text-base"
             >
-              <Plus className="h-3 w-3 text-[#e1b45b] md:h-4 md:w-4" />
+              <Plus aria-hidden="true" className="h-4 w-4 shrink-0 md:h-5 md:w-5" />
               <span>{isAr ? 'أضف فعاليتك' : 'Post your event'}</span>
             </button>
 
