@@ -483,7 +483,7 @@ test('rejected free ad changes language on the same request without replacing th
   assert.equal(event.titleEn, 'Corrected ad');
 });
 
-test('owner proposal changes language only after administrative approval', async () => {
+test('owner proposal changes language and public contact only after administrative approval', async () => {
   const id = 'qa-language-owner-edit';
   const request = submission(id, 'standard', 'image', 'ar');
   await login('owner');
@@ -492,17 +492,20 @@ test('owner proposal changes language only after administrative approval', async
   const { event } = await review.reviewAdSubmission(id, 'approve', { kind: 'new', submittedAt: request.submittedAt }, { defaultPosition: 100 });
   const previous = (await database.doc(`ad_submissions/${id}`).get()).data();
   const next = normalizeAdContent('en', { titleEn: 'Reviewed English ad', descriptionEn: 'Reviewed details' });
+  const contact = { organizerName: 'QA', phone: '01000000001', whatsapp: '201000000002' };
   await login('owner');
   const submittedAt = new Date().toISOString();
   assert.equal(await sdk.saveAdSubmissionToFirestore({
-    ...previous, ...next, eventData: { ...previous.eventData, ...next },
+    ...previous, ...next, eventData: { ...previous.eventData, ...next, contact },
     status: 'pending', submittedAt, mediaChangeRequest: true,
   }), true);
   assert.equal((await database.doc(`events/${event.id}`).get()).get('contentLangMode'), 'ar');
+  assert.deepEqual((await database.doc(`events/${event.id}`).get()).get('contact'), event.contact);
   await login('admin');
   const approved = await review.reviewAdSubmission(id, 'approve', { kind: 'media-edit', submittedAt }, { defaultPosition: 100 });
   assert.equal(approved.event.contentLangMode, 'en');
   assert.equal(approved.event.eventRef, event.eventRef);
   assert.equal(approved.event.descriptionAr, '');
+  assert.deepEqual((await database.doc(`events/${event.id}`).get()).get('contact'), contact);
   assert.equal((await database.doc(`ad_submissions/${id}`).get()).get('contentLangMode'), 'en');
 });

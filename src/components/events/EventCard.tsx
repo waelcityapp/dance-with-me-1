@@ -66,6 +66,7 @@ export const EventCard: React.FC<EventCardProps> = ({ event, index, onOpenMap, o
   const viewerKey = getVideoViewerKey(user?.id);
   const [phoneRevealedFor, setPhoneRevealedFor] = useState<string | null>(null);
   const contactPhone = event.contact?.phone?.trim();
+  const contactWhatsapp = event.contact?.whatsapp?.replace(/\D/g, '');
   const showContactPhone = Boolean(contactPhone && user && !isAdPreview && phoneRevealedFor === event.id);
   const [isMuted, setIsMuted] = useState(true);
   const [isPlaying, setIsPlaying] = useState(false);
@@ -686,24 +687,26 @@ export const EventCard: React.FC<EventCardProps> = ({ event, index, onOpenMap, o
                 </button>
               )}
 
-              <button
-                onClick={(e) => {
-                  e.preventDefault();
-                  if (isAdPreview) return;
-                  if (!user?.isAdmin) recordAdReportAction(event.id, 'whatsapp');
-                  if (!user) {
-                    openGuestAlert('contact');
-                    return;
-                  }
-                  logAnalyticsEvent('clicks_whatsapp');
-                  const url = `https://wa.me/${event.contact.whatsapp}?text=${encodeURIComponent(lang === 'ar' ? `مرحباً، استفسار بخصوص: ${event.titleAr}` : `Hello, inquiry about: ${event.titleEn}`)}`;
-                  window.open(url, '_blank', 'noopener,noreferrer');
-                }}
-                className="flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-50 dark:bg-neutral-900 text-emerald-600 dark:text-emerald-400 hover:bg-emerald-600 hover:text-white border border-emerald-200 dark:border-neutral-800 transition-all font-bold cursor-pointer shrink-0"
-                title={lang === 'ar' ? 'واتساب للمنظم' : 'WhatsApp Organizer'}
-              >
-                <MessageCircle className="h-4 w-4" />
-              </button>
+              {contactWhatsapp && (
+                <button
+                  onClick={(e) => {
+                    e.preventDefault();
+                    if (isAdPreview) return;
+                    if (!user?.isAdmin) recordAdReportAction(event.id, 'whatsapp');
+                    if (!user) {
+                      openGuestAlert('contact');
+                      return;
+                    }
+                    logAnalyticsEvent('clicks_whatsapp');
+                    const url = `https://wa.me/${contactWhatsapp}?text=${encodeURIComponent(lang === 'ar' ? `مرحباً، استفسار بخصوص: ${event.titleAr}` : `Hello, inquiry about: ${event.titleEn}`)}`;
+                    window.open(url, '_blank', 'noopener,noreferrer');
+                  }}
+                  className="flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-50 dark:bg-neutral-900 text-emerald-600 dark:text-emerald-400 hover:bg-emerald-600 hover:text-white border border-emerald-200 dark:border-neutral-800 transition-all font-bold cursor-pointer shrink-0"
+                  title={lang === 'ar' ? 'واتساب للمنظم' : 'WhatsApp Organizer'}
+                >
+                  <MessageCircle className="h-4 w-4" />
+                </button>
+              )}
 
               {/* Share */}
               <motion.button
