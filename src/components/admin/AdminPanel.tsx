@@ -1483,6 +1483,7 @@ export const AdminPanel: React.FC = () => {
       const notificationId = `notif_admin_${Date.now()}`;
       await saveNotificationToFirestore({
         id: notificationId,
+        publicAnnouncement: true,
         titleAr: notifTitleAr,
         titleEn: notifTitleEn,
         messageAr: notifMessageAr,

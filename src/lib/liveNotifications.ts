@@ -1,7 +1,8 @@
 import type { NotificationItem } from '../types';
 
-export function isNotificationForUser(notification: NotificationItem, userId?: string, lang?: 'ar' | 'en') {
+export function isNotificationForUser(notification: NotificationItem, userId?: string, lang?: 'ar' | 'en', isAdmin = false) {
   if (notification.userId) return notification.userId === userId;
+  if (notification.publicAnnouncement !== true && !isAdmin) return false;
   const mode = notification.contentLangMode;
   return !lang || !mode || mode === 'both' || mode === lang;
 }

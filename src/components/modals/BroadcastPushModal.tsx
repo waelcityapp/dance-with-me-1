@@ -125,6 +125,7 @@ export const BroadcastPushModal: React.FC<BroadcastPushModalProps> = ({
       // 2. Save in-app notification for all users in Firestore and Context
       const newNotif = {
         id: notificationId,
+        publicAnnouncement: true,
         contentLangMode: resolveEventLanguage(event).mode ?? undefined,
         titleAr: arabic ? titleAr.trim() || event.titleAr : '',
         titleEn: english ? titleEn.trim() || event.titleEn : '',

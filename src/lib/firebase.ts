@@ -18,6 +18,7 @@ import {
   query, 
   orderBy,
   where,
+  or,
   limit,
   increment,
   runTransaction
@@ -477,13 +478,20 @@ export async function getUserByEmailFromFirestore(email: string): Promise<UserPr
  * Subscribe to Notifications
  */
 export function subscribeToNotifications(
-  onUpdate: (notifs: NotificationItem[], newNotifications: NotificationItem[]) => void
+  onUpdate: (notifs: NotificationItem[], newNotifications: NotificationItem[]) => void,
+  userId?: string,
+  isAdmin = false,
 ): () => void {
   try {
     const notifRef = collection(db, COLLECTIONS.NOTIFICATIONS);
+    const publicOnly = where('publicAnnouncement', '==', true);
+    const viewerQuery = userId
+      ? query(notifRef, or(publicOnly, where('userId', '==', userId)))
+      : query(notifRef, publicOnly);
+    const readableNotifications = isAdmin ? notifRef : viewerQuery;
     const trackNew = createLiveNotificationTracker();
     return onSnapshot(
-      notifRef,
+      readableNotifications,
       { includeMetadataChanges: true },
       (snapshot) => {
         const notifications = snapshot.docs.map(docSnap => ({
