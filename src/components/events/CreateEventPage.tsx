@@ -2005,22 +2005,35 @@ export const CreateEventPage: React.FC<CreateEventPageProps> = ({ onComplete, on
               {isFreeAd ? (lang === 'ar' ? '4. الموعد والمكان' : '4. Date & Venue') : (lang === 'ar' ? '5. الموعد، التذاكر، والموقع' : '5. Date, Tickets & Venue')}
             </h4>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <div>
-                <label className="block text-xs font-semibold text-neutral-800 dark:text-neutral-300 mb-1.5 flex items-center gap-1.5">
-                  <Calendar className="h-3.5 w-3.5 text-[#78101F] dark:text-amber-400" />
-                  <span>{lang === 'ar' ? 'تاريخ الفعالية — اختره من التقويم' : 'Event Date — choose it from the calendar'}</span>
-                </label>
-                <input
-                  type="date"
-                  value={eventDate}
-                  onChange={e => setEventDate(e.target.value)}
-                  className={`w-full rounded-xl border ${mapsUrlError ? 'border-red-500 bg-red-950/20' : 'border-neutral-200 bg-white text-neutral-900 focus:border-[#78101F] dark:border-neutral-800 dark:bg-neutral-950 dark:text-white dark:focus:border-amber-500'} py-3 px-4 text-xs sm:text-sm font-mono outline-none transition-colors shadow-inner`}
-                />
+            <div className="space-y-4">
+              <div className="rounded-2xl border border-neutral-200 bg-white p-4 sm:p-5 dark:border-neutral-800 dark:bg-neutral-950/60">
+                <div className="mb-4 flex items-center gap-2 text-[#78101F] dark:text-amber-300">
+                  <Calendar className="h-5 w-5 shrink-0" />
+                  <h5 className="text-base font-bold">{lang === 'ar' ? 'موعد الفعالية' : 'Event schedule'}</h5>
+                </div>
+                <div className="space-y-3">
+                  <div className="rounded-xl border border-amber-200/80 bg-amber-50/50 p-3.5 dark:border-neutral-700 dark:bg-neutral-900/70">
+                    <h6 className="mb-3 text-sm font-bold text-neutral-900 dark:text-white">{lang === 'ar' ? 'بداية الفعالية' : 'Event starts'}</h6>
+                    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                      <div>
+                        <label className="mb-2 block text-sm font-semibold leading-relaxed text-neutral-800 dark:text-neutral-200">
+                          <span>{lang === 'ar' ? 'التاريخ (مطلوب)' : 'Date (required)'}</span>
+                        </label>
+                        <input type="date" dir="ltr" value={eventDate} onChange={e => setEventDate(e.target.value)}
+                          className="block h-12 w-full rounded-xl border border-neutral-300 bg-white px-3 text-base text-neutral-900 outline-none transition-colors focus:border-[#78101F] focus:ring-2 focus:ring-[#78101F]/15 dark:border-neutral-700 dark:bg-neutral-950 dark:text-white dark:focus:border-amber-400 dark:focus:ring-amber-400/20" />
+                      </div>
+                      <EventStartTimeField lang={lang} value={eventStartTime} onChange={setEventStartTime} adCreation />
+                    </div>
+                  </div>
+                  <div className="rounded-xl border border-neutral-200 bg-neutral-50/70 p-3.5 dark:border-neutral-700 dark:bg-neutral-900/40">
+                    <h6 className="mb-3 text-sm font-bold text-neutral-900 dark:text-white">{lang === 'ar' ? 'نهاية الفعالية' : 'Event ends'}</h6>
+                    <EventEndFields lang={lang} required={!editingEvent} date={eventEndDate} time={eventEndTime} adCreation
+                      onDateChange={setEventEndDate} onTimeChange={setEventEndTime} />
+                  </div>
+                </div>
+                <p className="mt-3 text-xs leading-relaxed text-neutral-600 dark:text-neutral-300">{lang === 'ar' ? 'اختار التاريخ من التقويم. الوقت اختياري وبتوقيت القاهرة.' : 'Choose a date from the calendar. Time is optional and uses Cairo time.'}</p>
               </div>
-              <EventStartTimeField lang={lang} value={eventStartTime} onChange={setEventStartTime} />
-              <EventEndFields lang={lang} required={!editingEvent} date={eventEndDate} time={eventEndTime}
-                onDateChange={setEventEndDate} onTimeChange={setEventEndTime} />
+              <div className="grid grid-cols-1 gap-4">
               {!isFreeAd && (
               <div>
                 <label className="block text-xs font-semibold text-neutral-800 dark:text-neutral-300 mb-1.5 flex items-center gap-1.5">
@@ -2065,17 +2078,15 @@ export const CreateEventPage: React.FC<CreateEventPageProps> = ({ onComplete, on
               )}
             </div>
 
-            {/* Special Expiration Notice Box */}
-            <div className="rounded-2xl bg-amber-50 border border-amber-200 dark:bg-amber-500/10 dark:border-amber-500/30 p-4 flex items-start gap-3">
-              <Clock className="h-5 w-5 text-[#78101F] dark:text-amber-400 shrink-0 mt-0.5 animate-pulse" />
-              <div className="text-xs space-y-1">
-                <span className="font-bold text-[#78101F] dark:text-amber-300 block">
-                  {lang === 'ar' ? '⚡ قاعدة انتهاء ظهور الإعلان:' : '⚡ Ad Auto-Expiration Rule:'}
-                </span>
-                <p className="text-neutral-800 dark:text-neutral-300 leading-relaxed font-medium">
-                  {lang === 'ar' 
-                    ? `ينتهي عرض الإعلان عند حلول أقرب الموعدين: انتهاء الفعالية (${formatExpirationNotice()}) أو بانتهاء مدة الاشتراك المحجوزة أيهما أقرب.`
-                    : `This ad ends when the event finishes (${formatExpirationNotice()}) or the publication period expires, whichever comes first.`}
+            {/* Ad visibility explanation */}
+            <div className="flex items-start gap-3 rounded-xl border border-amber-200 bg-amber-50/70 p-3.5 dark:border-amber-500/25 dark:bg-amber-500/10">
+              <Clock className="mt-0.5 h-5 w-5 shrink-0 text-[#78101F] dark:text-amber-400" />
+              <div className="space-y-1 text-sm">
+                <span className="block font-bold text-[#78101F] dark:text-amber-300">{lang === 'ar' ? 'الإعلان هيختفي إمتى؟' : 'When does the ad disappear?'}</span>
+                <p className="leading-relaxed text-neutral-700 dark:text-neutral-300">
+                  {lang === 'ar'
+                    ? `الإعلان يفضل ظاهر لحد نهاية الفعالية (${formatExpirationNotice()}) أو انتهاء مدة الإعلان المحجوزة، أيهما أقرب.`
+                    : `Your ad stays visible until the event ends (${formatExpirationNotice()}) or its reserved ad period expires, whichever comes first.`}
                 </p>
               </div>
             </div>
