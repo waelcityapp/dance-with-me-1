@@ -85,4 +85,10 @@ export async function verifyRequestUser(req) {
   return admin.auth(getAdminApp()).verifyIdToken(token);
 }
 
+export function isAdminProfile(decoded, profile) {
+  const owner = String(process.env.ADMIN_EMAIL || 'waelvts@gmail.com').trim().toLowerCase();
+  return (String(decoded.email || '').trim().toLowerCase() === owner && decoded.email_verified === true)
+    || profile?.isAdmin === true;
+}
+
 export { admin };

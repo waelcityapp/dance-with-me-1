@@ -99,8 +99,11 @@ function itemDate(item: ReviewItem) {
 
 function localizedTitle(ad: Partial<AdSubmission> | undefined, lang: Language) {
   if (!ad) return '';
-  const arabic = ad.eventData?.titleAr || ad.titleAr;
-  const english = ad.eventData?.titleEn || ad.titleEn;
+  const arabic = ad.eventData?.titleAr ?? ad.titleAr;
+  const english = ad.eventData?.titleEn ?? ad.titleEn;
+  const { mode } = resolveSubmissionLanguage(ad);
+  if (mode === 'ar') return arabic || '';
+  if (mode === 'en') return english || '';
   return (lang === 'ar' ? arabic || english : english || arabic) || '';
 }
 
@@ -136,7 +139,11 @@ function AdPreview({ ad, lang }: { ad?: Partial<AdSubmission>; lang: Language })
   const event = ad?.eventData;
   const url = ad?.mediaUrl || event?.mediaUrl;
   const title = localizedTitle(ad, lang);
-  const descriptions = [event?.descriptionAr || ad?.descriptionAr, event?.descriptionEn || ad?.descriptionEn];
+  const { mode } = resolveSubmissionLanguage(ad || {});
+  const descriptions = [
+    mode === 'en' ? '' : event?.descriptionAr ?? ad?.descriptionAr,
+    mode === 'ar' ? '' : event?.descriptionEn ?? ad?.descriptionEn,
+  ];
   const price = lang === 'ar' ? event?.priceAr || event?.priceEn : event?.priceEn || event?.priceAr;
   return <div className="space-y-2">
     {title && <p className="font-semibold" dir="auto">{title}</p>}

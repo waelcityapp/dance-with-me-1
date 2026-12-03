@@ -1,3 +1,4 @@
+import { normalizeAdContent } from '../../shared/adLanguage.js';
 import { adCategories } from '../../shared/adCategories.js';
 import { quoteAd } from '../../shared/adPricing.js';
 import { dateMillis, dayMs, hasValidSubmissionEnd, scheduledEventEnd, verifiedAdExpiry } from '../../shared/eventExpiry.js';
@@ -45,16 +46,12 @@ export function validateRenewalProposal(input, event, adId, config, mediaConfig,
   const subcategory = category?.subcategories.find(item => item.id === draft.subcategory);
   if (!category || !subcategory) throw new Error('INVALID_RENEWAL_CATEGORY');
 
-  const localized = {};
+  const localized = normalizeAdContent(mode, draft);
   for (const suffix of ['Ar', 'En']) {
-    const selected = mode === 'both' || mode === suffix.toLowerCase();
-    const title = selected ? text(draft['title' + suffix], 180) : '';
-    const description = selected ? text(draft['description' + suffix], 501) : '';
-    if (selected && (!title || !description || description.length > 500 || hasExternalLink.test(title) || hasExternalLink.test(description))) {
+    if (hasExternalLink.test(localized['title' + suffix]) || hasExternalLink.test(localized['description' + suffix])) {
       throw new Error('INVALID_RENEWAL_LANGUAGE_CONTENT');
     }
-    localized['title' + suffix] = title;
-    localized['description' + suffix] = description;
+    const selected = mode === 'both' || mode === suffix.toLowerCase();
     localized['price' + suffix] = free || !selected ? '' : text(draft['price' + suffix], 80);
   }
 

@@ -42,8 +42,7 @@ function explicitMode(value) {
 }
 
 export function eventSupportsLanguage(event, language) {
-  const mode = explicitMode(event?.contentLangMode);
-  return !mode || mode === 'both' || mode === language;
+  return Boolean(event && adLocales(event).includes(language));
 }
 
 /** @param {unknown} value */
@@ -125,4 +124,50 @@ export function resolveEventLanguage(event, originalSubmission) {
   }
 
   return inferLanguage(event);
+}
+
+export const adContentLanguages = /** @type {const} */ (['ar', 'en', 'both']);
+export const adTitleLimit = 180;
+export const adDescriptionLimit = 500;
+export const adTextFields = /** @type {const} */ (['titleAr', 'titleEn', 'descriptionAr', 'descriptionEn']);
+
+/** Returns the locales eligible for display. Unresolved historic ads retain their visibility. */
+export function adLocales(event, originalSubmission) {
+  const { mode } = resolveEventLanguage(event, originalSubmission);
+  return mode === 'ar' || mode === 'en' ? [mode] : ['ar', 'en'];
+}
+
+export function adLanguageForDisplay(event, preferred) {
+  const locales = adLocales(event);
+  return locales.includes(preferred) ? preferred : locales[0];
+}
+
+export function adContentChanged(before, after) {
+  return ['contentLangMode', ...adTextFields].some(key => before?.[key] !== after?.[key]);
+}
+
+/** Normalizes edited content without borrowing from another locale or an older revision. */
+export function normalizeAdContent(mode, content) {
+  const contentLangMode = explicitMode(mode);
+  if (!contentLangMode) throw new Error('INVALID_AD_LANGUAGE');
+  const result = { contentLangMode, titleAr: '', titleEn: '', descriptionAr: '', descriptionEn: '' };
+  for (const key of adTextFields) {
+    const locale = key.endsWith('Ar') ? 'ar' : 'en';
+    if (contentLangMode !== 'both' && contentLangMode !== locale) continue;
+    const raw = content?.[key];
+    const value = typeof raw === 'string' ? raw.trim() : '';
+    if (!value || value.length > (key.startsWith('title') ? adTitleLimit : adDescriptionLimit)) {
+      throw new Error('INVALID_AD_LANGUAGE_CONTENT');
+    }
+    result[key] = value;
+  }
+  return result;
+}
+
+/** Absent legacy nested keys may come from the original request. Empty keys stay empty. */
+export function submissionAdContent(submission, mode = resolveSubmissionLanguage(submission).mode) {
+  const content = Object.fromEntries(adTextFields.map(key => [
+    key, submission.eventData?.[key] ?? submission[key],
+  ]));
+  return normalizeAdContent(mode, content);
 }

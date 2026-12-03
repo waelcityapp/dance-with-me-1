@@ -1,3 +1,4 @@
+import { eventSupportsLanguage, resolveEventLanguage } from '../../../shared/adLanguage.js';
 import React, { useState, useEffect } from 'react';
 import { useApp } from '../../context/AppContext';
 import { DanceEvent } from '../../types';
@@ -99,9 +100,10 @@ export const BroadcastPushModal: React.FC<BroadcastPushModalProps> = ({
 
     setIsSending(true);
     try {
-      const activeTitle = lang === 'ar' ? titleAr : (titleEn || titleAr);
-      const activeBody = lang === 'ar' ? bodyAr : (bodyEn || bodyAr);
 
+      const notificationId = `notif-push-${Date.now()}`;
+      const arabic = eventSupportsLanguage(event, 'ar');
+      const english = eventSupportsLanguage(event, 'en');
       // 1. Send Web Push to all phones & devices
       let result: { success: boolean; sentCount?: number; totalSubscribers?: number; error?: string } = {
         success: true,
@@ -110,9 +112,9 @@ export const BroadcastPushModal: React.FC<BroadcastPushModalProps> = ({
       };
       try {
         result = await sendBroadcastPushNotification({
-          title: activeTitle,
-          body: activeBody,
-          url: `/?event=${event.id}`,
+          titleAr: arabic ? titleAr : '', titleEn: english ? titleEn : '',
+          bodyAr: arabic ? bodyAr : '', bodyEn: english ? bodyEn : '',
+          tag: notificationId,
           image: event.mediaUrl,
           eventId: event.id
         });
@@ -122,11 +124,12 @@ export const BroadcastPushModal: React.FC<BroadcastPushModalProps> = ({
 
       // 2. Save in-app notification for all users in Firestore and Context
       const newNotif = {
-        id: `notif-push-${Date.now()}`,
-        titleAr: titleAr.trim(),
-        titleEn: (titleEn || titleAr).trim(),
-        messageAr: bodyAr.trim(),
-        messageEn: (bodyEn || bodyAr).trim(),
+        id: notificationId,
+        contentLangMode: resolveEventLanguage(event).mode ?? undefined,
+        titleAr: arabic ? titleAr.trim() || event.titleAr : '',
+        titleEn: english ? titleEn.trim() || event.titleEn : '',
+        messageAr: arabic ? bodyAr.trim() || event.descriptionAr : '',
+        messageEn: english ? bodyEn.trim() || event.descriptionEn : '',
         date: new Date().toISOString(),
         read: false,
         type: 'new_party' as const,

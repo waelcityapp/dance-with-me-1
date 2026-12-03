@@ -95,3 +95,16 @@ test('empty, malformed or duplicated evidence does not default to bilingual', ()
     mode: 'en', source: 'content',
   });
 });
+
+test('required titles and descriptions are independent of plan, and excluded text is cleared', async () => {
+  const { normalizeAdContent, eventSupportsLanguage, submissionAdContent } = await import('../shared/adLanguage.js');
+  const text = { titleAr: ' عنوان ', descriptionAr: ' وصف ', titleEn: ' Old English ', descriptionEn: ' Old details ' };
+  assert.deepEqual(normalizeAdContent('ar', text), { contentLangMode: 'ar', titleAr: 'عنوان', descriptionAr: 'وصف', titleEn: '', descriptionEn: '' });
+  assert.throws(() => normalizeAdContent('en', { ...text, descriptionEn: '\u00a0' }), /INVALID_AD_LANGUAGE_CONTENT/);
+  assert.throws(() => normalizeAdContent('both', { ...text, titleAr: 'x'.repeat(181) }), /INVALID_AD_LANGUAGE_CONTENT/);
+  assert.throws(() => normalizeAdContent('fr', text), /INVALID_AD_LANGUAGE/);
+  assert.throws(() => submissionAdContent({ ...text, contentLangMode: 'ar', eventData: { descriptionAr: '' } }), /INVALID_AD_LANGUAGE_CONTENT/);
+  assert.equal(eventSupportsLanguage({ titleAr: 'QA Studio', titleEn: 'QA Studio' }, 'ar'), true);
+  assert.equal(eventSupportsLanguage({ titleAr: 'QA Studio', titleEn: 'QA Studio' }, 'en'), true);
+  assert.equal(eventSupportsLanguage(normalizeAdContent('ar', text), 'en'), false);
+});

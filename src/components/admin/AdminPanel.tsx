@@ -1,10 +1,13 @@
+import { useAdTranslation } from '../events/useAdTranslation';
+import { AdLanguageSelect } from '../events/AdLanguageSelect';
+import type { AdContentLanguage } from '../../types';
 import { rejectAdSubmission } from '../../lib/adChangeRequests';
 import { isCurrentEventBooking } from '../../../shared/bookingOccurrence.js';
 import { adStateLabel } from '../../utils/adStateLabel';
 import { adLifecycleVersion, adRenewalDeadline, findLinkedPublishedAd, getAdSubmissionState, getPublishedAdState, hasValidSubmissionEnd, verifiedAdExpiry } from '../../../shared/eventExpiry.js';
 import { prepareLifecycleUpload } from '../../utils/cloudinary';
 import { EventEndFields, EventStartTimeField } from '../events/EventStartTimeField';
-import { resolveSubmissionLanguage } from '../../../shared/adLanguage.js';
+import { adContentLanguages, normalizeAdContent, resolveSubmissionLanguage, submissionAdContent } from '../../../shared/adLanguage.js';
 import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { 
@@ -294,31 +297,12 @@ export const AdminPanel: React.FC = () => {
   const [dailyAnalytics, setDailyAnalytics] = useState<any[]>([]);
 
   // Admin Direct Create Ad States
+  const [adminContentLangMode, setAdminContentLangMode] = useState<AdContentLanguage | null>(null);
   const [adminTitleAr, setAdminTitleAr] = useState('');
   const [adminTitleEn, setAdminTitleEn] = useState('');
   const [adminDescAr, setAdminDescAr] = useState('');
   const [adminDescEn, setAdminDescEn] = useState('');
-  const [isTranslating, setIsTranslating] = useState<string | null>(null);
-
-  const handleTranslate = async (text: string, targetLang: 'ar' | 'en', setter: (val: string) => void, fieldName: string) => {
-    if (!text.trim()) return;
-    setIsTranslating(fieldName);
-    try {
-      const res = await fetch('/api/translate', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ text, targetLang })
-      });
-      const data = await res.json();
-      if (data.translatedText) {
-        setter(data.translatedText);
-      }
-    } catch (error) {
-      console.error('Translation error:', error);
-    } finally {
-      setIsTranslating(null);
-    }
-  };
+  const { isTranslating, handleTranslate } = useAdTranslation({ adminTitleAr, adminTitleEn, adminDescAr, adminDescEn }, adminContentLangMode === 'both');
 
   const [adminCategory, setAdminCategory] = useState<DanceCategory>('party');
   const adminTitleExamples: Record<string, { ar: string; en: string }> = {
@@ -380,12 +364,14 @@ export const AdminPanel: React.FC = () => {
 
   // Auto-save draft functionality
   const DRAFT_KEY = 'dwm_admin_ad_draft';
+  const [draftRestored, setDraftRestored] = useState(false);
 
   useEffect(() => {
     try {
       const saved = localStorage.getItem(DRAFT_KEY);
       if (saved) {
         const draft = JSON.parse(saved);
+        if (adContentLanguages.includes(draft.adminContentLangMode)) setAdminContentLangMode(draft.adminContentLangMode);
         if (draft.adminTitleAr) setAdminTitleAr(draft.adminTitleAr);
         if (draft.adminTitleEn) setAdminTitleEn(draft.adminTitleEn);
         if (draft.adminDescAr) setAdminDescAr(draft.adminDescAr);
@@ -420,19 +406,28 @@ export const AdminPanel: React.FC = () => {
         if (draft.adminBookingSubtextAr) setAdminBookingSubtextAr(draft.adminBookingSubtextAr);
         if (draft.adminBookingSubtextEn) setAdminBookingSubtextEn(draft.adminBookingSubtextEn);
       }
-    } catch (e) { console.error('Error loading draft', e); }
+    } catch (e) {
+      console.error('Error loading draft', e);
+    } finally {
+      setDraftRestored(true);
+    }
   }, []);
 
   useEffect(() => {
+    if (!draftRestored) return;
     const draft = {
-      adminTitleAr, adminTitleEn, adminDescAr, adminDescEn, adminPriceAr, adminPriceEn,
+      adminContentLangMode, adminTitleAr, adminTitleEn, adminDescAr, adminDescEn, adminPriceAr, adminPriceEn,
       adminCategory, adminSelectedStyles, adminMediaType, adminMediaUrl, adminMediaAdId,
       adminLocationNameAr, adminLocationNameEn, adminAddressAr, adminAddressEn, adminGovernorateAr, adminGovernorateEn, adminAreaAr, adminAreaEn, adminGoogleMapsUrl,
       adminPhone, adminWhatsapp, adminOrganizerName, adminEventDate, adminEventStartTime, adminEventEndDate, adminEventEndTime, adminPosition, adminIsFeatured, adminIsWeeklyPromo, adminShowBookingButton, adminShowViewsCount, adminBookingSubtextAr, adminBookingSubtextEn
     };
-    localStorage.setItem(DRAFT_KEY, JSON.stringify(draft));
+    try {
+      localStorage.setItem(DRAFT_KEY, JSON.stringify(draft));
+    } catch (error) {
+      console.warn('Could not save the admin ad draft:', error);
+    }
   }, [
-    adminTitleAr, adminTitleEn, adminDescAr, adminDescEn, adminPriceAr, adminPriceEn,
+    draftRestored, adminContentLangMode, adminTitleAr, adminTitleEn, adminDescAr, adminDescEn, adminPriceAr, adminPriceEn,
     adminCategory, adminSelectedStyles, adminMediaType, adminMediaUrl, adminMediaAdId,
     adminLocationNameAr, adminLocationNameEn, adminAddressAr, adminAddressEn, adminGovernorateAr, adminGovernorateEn, adminAreaAr, adminAreaEn, adminGoogleMapsUrl,
     adminPhone, adminWhatsapp, adminOrganizerName, adminEventDate, adminEventStartTime, adminEventEndDate, adminEventEndTime, adminPosition, adminIsFeatured, adminIsWeeklyPromo, adminShowBookingButton, adminShowViewsCount, adminBookingSubtextAr, adminBookingSubtextEn
@@ -453,7 +448,8 @@ export const AdminPanel: React.FC = () => {
   const [adminSaveStatus, setAdminSaveStatus] = useState<'idle' | 'loading' | 'success' | 'error'>('idle');
   const [adminCreateTab, setAdminCreateTab] = useState<'form' | 'preview'>('form');
   const [previewAlert, setPreviewAlert] = useState<string | null>(null);
-  const [previewLang, setPreviewLang] = useState<'ar' | 'en'>('ar');
+  const [selectedPreviewLang, setPreviewLang] = useState<'ar' | 'en'>('ar');
+  const previewLang = adminContentLangMode === 'ar' || adminContentLangMode === 'en' ? adminContentLangMode : selectedPreviewLang;
 
 
   const adminCameraInputRef = React.useRef<HTMLInputElement>(null);
@@ -708,12 +704,14 @@ export const AdminPanel: React.FC = () => {
       setAdminPositionWarningShown(true);
       return;
     }
-    if (!adminTitleAr.trim() || !adminTitleEn.trim()) {
-      alert(lang === 'ar' ? 'الرجاء إدخال اسم الفعالية بالعربية والإنجليزية' : 'Please input both Arabic and English Titles.');
-      return;
-    }
-    if (!adminDescAr.trim() || !adminDescEn.trim()) {
-      alert(lang === 'ar' ? 'الرجاء إدخال وصف الفعالية بالعربية والإنجليزية' : 'Please input both Arabic and English Descriptions.');
+    let content;
+    try {
+      content = normalizeAdContent(adminContentLangMode, {
+        titleAr: adminTitleAr, titleEn: adminTitleEn, descriptionAr: adminDescAr, descriptionEn: adminDescEn,
+      });
+    } catch {
+      alert(lang === 'ar' ? 'اختر لغة الإعلان وأكمل العنوان والوصف لكل لغة مختارة.'
+        : 'Choose the ad language and complete the title and description in each selected language.');
       return;
     }
     if (!adminEventDate) {
@@ -766,10 +764,7 @@ export const AdminPanel: React.FC = () => {
         adDurationDays: 30,
         lifecycleVersion: adLifecycleVersion,
         lifecycleDueAt: new Date(adRenewalDeadline(expiry)).toISOString(),
-        titleAr: (adminTitleAr || '').trim(),
-        titleEn: (adminTitleEn || '').trim(),
-        descriptionAr: (adminDescAr || '').trim(),
-        descriptionEn: (adminDescEn || '').trim(),
+        ...content,
         category: adminCategory === 'all' ? 'party' : adminCategory,
         styles: adminSelectedStyles || [],
         mediaType: adminMediaType || 'image',
@@ -821,28 +816,14 @@ export const AdminPanel: React.FC = () => {
       const submission: AdSubmission = {
         id: submissionId, eventRef: newEventRef, invoiceNumber: `DWM-ADM-${Math.floor(100000 + Math.random() * 900000)}`,
         advertiserId: user.id, advertiserName: user.name || 'Admin', phone: createdEvent.contact.phone || '',
-        titleAr: createdEvent.titleAr, titleEn: createdEvent.titleEn, category: createdEvent.category, styles: createdEvent.styles,
+        ...content, category: createdEvent.category, styles: createdEvent.styles,
         adType: createdEvent.adType, mediaType: createdEvent.mediaType, mediaUrl: finalMediaUrl, status: 'approved',
         pricing: { days: 30, subtotal: 0, videoSurcharge: 0, total: 0 }, submittedAt: createdEvent.uploadDate,
         expiresAt, userRead: false, reviewedAt: createdEvent.uploadDate, eventData: createdEvent,
-        descriptionAr: createdEvent.descriptionAr, descriptionEn: createdEvent.descriptionEn,
       };
       if (!await saveEventToFirestore(createdEvent, { publish: true, submission })) throw new Error('AD_PUBLISH_FAILED');
 
-      // Save notification to Firestore so all clients get pushed
-      const newNotifId = `notif-adm-${Date.now()}`;
-      const newNotif = {
-        id: newNotifId,
-        titleAr: `🔥 إعلان جديد: ${createdEvent.titleAr}`,
-        titleEn: `🔥 New Announcement: ${createdEvent.titleEn}`,
-        messageAr: `تم إضافة حدث جديد في التصنيف "${createdEvent.category === 'party' ? 'سهرة' : createdEvent.category === 'course' ? 'دورة' : 'رحلة'}". تصفحه الآن!`,
-        messageEn: `A new ${createdEvent.category} has been published. Explore details now!`,
-        date: new Date().toISOString(),
-        read: false,
-        type: 'new_party' as const,
-        relatedEventId: createdEvent.id
-      };
-      await saveNotificationToFirestore(newNotif);
+      announcePublishedAd(createdEvent);
 
       // Send personal notification to all Admins with the event code and initial attendee count (0)
       try {
@@ -867,8 +848,8 @@ export const AdminPanel: React.FC = () => {
             type: 'system',
             titleAr: 'تم نشر إعلان إداري بنجاح! 🎉',
             titleEn: 'Your Admin Ad is Published! 🎉',
-            messageAr: `تم نشر إعلانك الإداري "${createdEvent.titleAr}" بنجاح. كود الحدث (الرقم المرجعي): ${newEventRef}. عدد الحضور الفعلي حالياً: 0. استخدم هذا الكود لمتابعة الدخول وإدارة الحضور.`,
-            messageEn: `Your admin ad "${createdEvent.titleEn}" has been published. Event Code: ${newEventRef}. Actual attendees count: 0. Use this code to manage check-ins.`,
+            messageAr: `تم نشر إعلانك الإداري "${createdEvent.titleAr || newEventRef}" بنجاح. كود الحدث (الرقم المرجعي): ${newEventRef}. عدد الحضور الفعلي حالياً: 0. استخدم هذا الكود لمتابعة الدخول وإدارة الحضور.`,
+            messageEn: `Your admin ad "${createdEvent.titleEn || newEventRef}" has been published. Event Code: ${newEventRef}. Actual attendees count: 0. Use this code to manage check-ins.`,
             date: new Date().toISOString(),
             read: false
           });
@@ -884,6 +865,7 @@ export const AdminPanel: React.FC = () => {
         : `🎉 Published successfully! Your Event Code is: ${newEventRef}`);
       
       // Reset Admin Form Fields
+      setAdminContentLangMode(null);
       setAdminTitleAr('');
       setAdminTitleEn('');
       setAdminDescAr('');
@@ -1280,6 +1262,7 @@ export const AdminPanel: React.FC = () => {
     setActionLoading(sub.id);
     try {
       const linkedEvent = findLinkedPublishedAd(events, sub, submissions);
+      submissionAdContent(sub);
       const result = await reviewAdSubmission(sub.id, 'approve', { kind: getAdSubmissionReviewKind(sub), submittedAt: sub.submittedAt }, {
         linkedEventId: linkedEvent?.id,
         position: typeof position === 'number' ? position : undefined,
@@ -1317,8 +1300,8 @@ export const AdminPanel: React.FC = () => {
             type: 'system',
             titleAr: 'تم تفعيل إعلانك بنجاح! 🎉',
             titleEn: 'Your Ad is Approved! 🎉',
-            messageAr: `تمت الموافقة على نشر إعلانك "${request.titleAr}". كود الحدث (الرقم المرجعي) الخاص بك هو: ${newEventRef}. عدد الحضور الفعلي حالياً: 0. استخدم هذا الكود للبحث عن إعلانك أو لمشاركته مع الآخرين.`,
-            messageEn: `Your ad "${request.titleEn}" has been published. Your Event Code is: ${newEventRef}. Actual attendees count: 0. Use this code to search or share your ad.`,
+            messageAr: `تمت الموافقة على نشر إعلانك "${request.titleAr || newEventRef}". كود الحدث (الرقم المرجعي) الخاص بك هو: ${newEventRef}. عدد الحضور الفعلي حالياً: 0. استخدم هذا الكود للبحث عن إعلانك أو لمشاركته مع الآخرين.`,
+            messageEn: `Your ad "${request.titleEn || newEventRef}" has been published. Your Event Code is: ${newEventRef}. Actual attendees count: 0. Use this code to search or share your ad.`,
             date: new Date().toISOString(),
             read: false
           });
@@ -1346,8 +1329,8 @@ export const AdminPanel: React.FC = () => {
             type: 'system',
             titleAr: 'تمت الموافقة على إعلان ونشره! 📢',
             titleEn: 'Ad Approved & Published! 📢',
-            messageAr: `تمت الموافقة على نشر إعلان "${request.titleAr}". كود الحدث (الرقم المرجعي) الخاص به هو: ${newEventRef}. عدد الحضور الفعلي حالياً: 0. المعلن: ${request.advertiserName || 'مستخدم'}.`,
-            messageEn: `The ad "${request.titleEn}" has been approved. Event Code: ${newEventRef}. Actual attendees count: 0. Advertiser: ${request.advertiserName || 'User'}.`,
+            messageAr: `تمت الموافقة على نشر إعلان "${request.titleAr || newEventRef}". كود الحدث (الرقم المرجعي) الخاص به هو: ${newEventRef}. عدد الحضور الفعلي حالياً: 0. المعلن: ${request.advertiserName || 'مستخدم'}.`,
+            messageEn: `The ad "${request.titleEn || newEventRef}" has been approved. Event Code: ${newEventRef}. Actual attendees count: 0. Advertiser: ${request.advertiserName || 'User'}.`,
             date: new Date().toISOString(),
             read: false
           });
@@ -1356,11 +1339,16 @@ export const AdminPanel: React.FC = () => {
         console.error('Failed to send admin approval notification:', e);
       }
 
-      alert(lang === 'ar' ? `✅ تم قبول ونشر الإعلان "${publishedEvent.titleAr}" بنجاح!` : `✅ Ad "${publishedEvent.titleEn}" approved and published successfully!`);
+      alert(lang === 'ar' ? `✅ تم قبول ونشر الإعلان "${publishedEvent.titleAr || publishedEvent.titleEn}" بنجاح!` : `✅ Ad "${publishedEvent.titleEn || publishedEvent.titleAr}" approved and published successfully!`);
     } catch (err) {
       console.error('Error approving ad:', err);
       if (err instanceof Error && err.message === 'INVALID_AD_END_DATE') {
         alert(lang === 'ar' ? 'يتعذر نشر الطلب قبل تحديد تاريخ انتهاء صالح.' : 'The ad requires a valid end date before it can be published.');
+        return;
+      }
+      if (err instanceof Error && ['INVALID_AD_LANGUAGE', 'INVALID_AD_LANGUAGE_CONTENT'].includes(err.message)) {
+        alert(lang === 'ar' ? 'يتعذر نشر الطلب قبل تحديد لغته واستكمال العنوان والوصف لكل لغة مختارة.'
+          : 'Choose the ad language and complete its title and description before approving.');
         return;
       }
       const missingEvent = err instanceof Error && err.message === 'LINKED_AD_NOT_FOUND';
@@ -1492,8 +1480,9 @@ export const AdminPanel: React.FC = () => {
     }
     setNotifSending(true);
     try {
+      const notificationId = `notif_admin_${Date.now()}`;
       await saveNotificationToFirestore({
-        id: `notif_admin_${Date.now()}`,
+        id: notificationId,
         titleAr: notifTitleAr,
         titleEn: notifTitleEn,
         messageAr: notifMessageAr,
@@ -1506,8 +1495,8 @@ export const AdminPanel: React.FC = () => {
       let pushStatusMsg = '';
       if (sendMobilePush) {
         const pushRes = await sendBroadcastPushNotification({
-          title: notifTitleAr,
-          body: notifMessageAr,
+          titleAr: notifTitleAr, titleEn: notifTitleEn,
+          bodyAr: notifMessageAr, bodyEn: notifMessageEn, tag: notificationId,
           url: '/'
         });
         if (pushRes.success) {
@@ -5789,146 +5778,158 @@ export const AdminPanel: React.FC = () => {
                     <span>{lang === 'ar' ? '📝 تفاصيل ونص الإعلان' : '📝 Event Content & Copy'}</span>
                   </h4>
 
+                  <AdLanguageSelect lang={lang} value={adminContentLangMode} onChange={setAdminContentLangMode} />
+
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                     {/* Title Arabic */}
-                    <div className="space-y-2 text-right">
-                      <div className="flex items-center justify-between flex-row-reverse">
-                        <label className="text-xs font-black text-neutral-300">
-                          {lang === 'ar' ? 'اسم الإعلان / الحفلة (بالعربية) *' : 'Event Title (Arabic) *'}
-                        </label>
-                        <button
-                          type="button"
-                          onClick={() => handleTranslate(adminTitleEn, 'ar', setAdminTitleAr, 'adminTitleAr')}
-                          disabled={!adminTitleEn || isTranslating === 'adminTitleAr'}
-                          className="flex items-center gap-1.5 px-2 py-1 text-[10px] font-bold rounded-lg bg-neutral-900 border border-neutral-800 text-indigo-400 hover:bg-neutral-800 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
-                        >
-                          {isTranslating === 'adminTitleAr' ? <Loader2 className="h-3 w-3 animate-spin" /> : <Languages className="h-3 w-3" />}
-                          {lang === 'ar' ? 'ترجمة من الإنجليزية' : 'Translate from English'}
-                        </button>
+                    {adminContentLangMode !== 'en' && (
+                      <div className="space-y-2 text-right">
+                        <div className="flex items-center justify-between flex-row-reverse">
+                          <label className="text-xs font-black text-neutral-300">
+                            {lang === 'ar' ? 'اسم الإعلان / الحفلة (بالعربية) *' : 'Event Title (Arabic) *'}
+                          </label>
+                          <button
+                            type="button"
+                            onClick={() => handleTranslate(adminTitleEn, 'ar', setAdminTitleAr, 'adminTitleAr')}
+                            disabled={adminContentLangMode !== 'both' || !adminTitleEn || Boolean(isTranslating)}
+                            className="flex items-center gap-1.5 px-2 py-1 text-[10px] font-bold rounded-lg bg-neutral-900 border border-neutral-800 text-indigo-400 hover:bg-neutral-800 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+                          >
+                            {isTranslating === 'adminTitleAr' ? <Loader2 className="h-3 w-3 animate-spin" /> : <Languages className="h-3 w-3" />}
+                            {lang === 'ar' ? 'ترجمة من الإنجليزية' : 'Translate from English'}
+                          </button>
+                        </div>
+                        <input
+                          type="text"
+                          required
+                          maxLength={180}
+                          value={adminTitleAr}
+                          onChange={(e) => setAdminTitleAr(e.target.value)}
+                          placeholder={lang === 'ar' ? adminTitlePlaceholder.ar : adminTitlePlaceholder.en}
+                          className="w-full rounded-2xl bg-neutral-950 border border-neutral-800 px-4 py-3 text-sm text-white focus:outline-none focus:border-indigo-500 transition-colors text-right"
+                        />
                       </div>
-                      <input
-                        type="text"
-                        required
-                        value={adminTitleAr}
-                        onChange={(e) => setAdminTitleAr(e.target.value)}
-                        placeholder={lang === 'ar' ? adminTitlePlaceholder.ar : adminTitlePlaceholder.en}
-                        className="w-full rounded-2xl bg-neutral-950 border border-neutral-800 px-4 py-3 text-sm text-white focus:outline-none focus:border-indigo-500 transition-colors text-right"
-                      />
-                    </div>
+                    )}
 
                     {/* Title English */}
-                    <div className="space-y-2 text-left">
-                      <div className="flex items-center justify-between">
-                        <label className="text-xs font-black text-neutral-300">
-                          {lang === 'ar' ? 'اسم الإعلان / الحفلة (بالإنجليزية) *' : 'Event Title (English) *'}
-                        </label>
-                        <button
-                          type="button"
-                          onClick={() => handleTranslate(adminTitleAr, 'en', setAdminTitleEn, 'adminTitleEn')}
-                          disabled={!adminTitleAr || isTranslating === 'adminTitleEn'}
-                          className="flex items-center gap-1.5 px-2 py-1 text-[10px] font-bold rounded-lg bg-neutral-900 border border-neutral-800 text-indigo-400 hover:bg-neutral-800 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
-                        >
-                          {isTranslating === 'adminTitleEn' ? <Loader2 className="h-3 w-3 animate-spin" /> : <Languages className="h-3 w-3" />}
-                          {lang === 'ar' ? 'ترجمة من العربية' : 'Translate from Arabic'}
-                        </button>
+                    {adminContentLangMode !== 'ar' && (
+                      <div className="space-y-2 text-left">
+                        <div className="flex items-center justify-between">
+                          <label className="text-xs font-black text-neutral-300">
+                            {lang === 'ar' ? 'اسم الإعلان / الحفلة (بالإنجليزية) *' : 'Event Title (English) *'}
+                          </label>
+                          <button
+                            type="button"
+                            onClick={() => handleTranslate(adminTitleAr, 'en', setAdminTitleEn, 'adminTitleEn')}
+                            disabled={adminContentLangMode !== 'both' || !adminTitleAr || Boolean(isTranslating)}
+                            className="flex items-center gap-1.5 px-2 py-1 text-[10px] font-bold rounded-lg bg-neutral-900 border border-neutral-800 text-indigo-400 hover:bg-neutral-800 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+                          >
+                            {isTranslating === 'adminTitleEn' ? <Loader2 className="h-3 w-3 animate-spin" /> : <Languages className="h-3 w-3" />}
+                            {lang === 'ar' ? 'ترجمة من العربية' : 'Translate from Arabic'}
+                          </button>
+                        </div>
+                        <input
+                          type="text"
+                          required
+                          maxLength={180}
+                          value={adminTitleEn}
+                          onChange={(e) => setAdminTitleEn(e.target.value)}
+                          placeholder="e.g. Luxury Salsa Night in Zamalek"
+                          className="w-full rounded-2xl bg-neutral-950 border border-neutral-800 px-4 py-3 text-sm text-white focus:outline-none focus:border-indigo-500 transition-colors text-left"
+                        />
                       </div>
-                      <input
-                        type="text"
-                        required
-                        value={adminTitleEn}
-                        onChange={(e) => setAdminTitleEn(e.target.value)}
-                        placeholder="e.g. Luxury Salsa Night in Zamalek"
-                        className="w-full rounded-2xl bg-neutral-950 border border-neutral-800 px-4 py-3 text-sm text-white focus:outline-none focus:border-indigo-500 transition-colors text-left"
-                      />
-                    </div>
+                    )}
                   </div>
 
                   <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                     {/* Desc Arabic */}
-                    <div className="space-y-2 text-right">
-                      <div className="flex items-center justify-between flex-row-reverse">
-                        <label className="text-xs font-black text-neutral-300">
-                          {lang === 'ar' ? 'وصف وتفاصيل الإعلان (بالعربية) *' : 'Event Description (Arabic) *'}
-                        </label>
-                        <button
-                          type="button"
-                          onClick={() => handleTranslate(adminDescEn, 'ar', setAdminDescAr, 'adminDescAr')}
-                          disabled={!adminDescEn || isTranslating === 'adminDescAr'}
-                          className="flex items-center gap-1.5 px-2 py-1 text-[10px] font-bold rounded-lg bg-neutral-900 border border-neutral-800 text-indigo-400 hover:bg-neutral-800 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
-                        >
-                          {isTranslating === 'adminDescAr' ? <Loader2 className="h-3 w-3 animate-spin" /> : <Languages className="h-3 w-3" />}
-                          {lang === 'ar' ? 'ترجمة من الإنجليزية' : 'Translate from English'}
-                        </button>
-                      </div>
-                      <textarea
-                        required
-                        rows={4}
-                        value={adminDescAr}
-                        onChange={(e) => {
-                          if (e.target.value.length <= 500) {
-                            setAdminDescAr(e.target.value);
-                          }
-                        }}
-                        maxLength={500}
-                        placeholder="اكتب تفاصيل الفعالية، المدربين، نوع الموسيقى، شروط الحضور..."
-                        className="w-full rounded-2xl bg-neutral-950 border border-neutral-800 px-4 py-3 text-sm text-white focus:outline-none focus:border-indigo-500 transition-colors text-right"
-                      />
-                      <div className="flex justify-between items-center mt-1 px-1 text-right" dir="rtl">
-                        <span className={`text-[11px] transition-colors duration-200 ${500 - adminDescAr.length <= 50 ? 'text-red-500 font-bold' : 'text-blue-400 font-medium'}`}>
-                          {lang === 'ar' 
-                            ? `الحد الأقصى 500 حرف | الحروف المتبقية: ${500 - adminDescAr.length}` 
-                            : `Maximum 500 characters | Remaining: ${500 - adminDescAr.length} characters`}
-                        </span>
-                        {500 - adminDescAr.length === 0 && (
-                          <span className="text-[10px] text-red-500 font-bold animate-pulse">
-                            {lang === 'ar' ? '⚠️ تم الوصول للحد الأقصى' : '⚠️ Max limit reached'}
+                    {adminContentLangMode !== 'en' && (
+                      <div className="space-y-2 text-right">
+                        <div className="flex items-center justify-between flex-row-reverse">
+                          <label className="text-xs font-black text-neutral-300">
+                            {lang === 'ar' ? 'وصف وتفاصيل الإعلان (بالعربية) *' : 'Event Description (Arabic) *'}
+                          </label>
+                          <button
+                            type="button"
+                            onClick={() => handleTranslate(adminDescEn, 'ar', setAdminDescAr, 'adminDescAr')}
+                            disabled={adminContentLangMode !== 'both' || !adminDescEn || Boolean(isTranslating)}
+                            className="flex items-center gap-1.5 px-2 py-1 text-[10px] font-bold rounded-lg bg-neutral-900 border border-neutral-800 text-indigo-400 hover:bg-neutral-800 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+                          >
+                            {isTranslating === 'adminDescAr' ? <Loader2 className="h-3 w-3 animate-spin" /> : <Languages className="h-3 w-3" />}
+                            {lang === 'ar' ? 'ترجمة من الإنجليزية' : 'Translate from English'}
+                          </button>
+                        </div>
+                        <textarea
+                          required
+                          rows={4}
+                          value={adminDescAr}
+                          onChange={(e) => {
+                            if (e.target.value.length <= 500) {
+                              setAdminDescAr(e.target.value);
+                            }
+                          }}
+                          maxLength={500}
+                          placeholder="اكتب تفاصيل الفعالية، المدربين، نوع الموسيقى، شروط الحضور..."
+                          className="w-full rounded-2xl bg-neutral-950 border border-neutral-800 px-4 py-3 text-sm text-white focus:outline-none focus:border-indigo-500 transition-colors text-right"
+                        />
+                        <div className="flex justify-between items-center mt-1 px-1 text-right" dir="rtl">
+                          <span className={`text-[11px] transition-colors duration-200 ${500 - adminDescAr.length <= 50 ? 'text-red-500 font-bold' : 'text-blue-400 font-medium'}`}>
+                            {lang === 'ar'
+                              ? `الحد الأقصى 500 حرف | الحروف المتبقية: ${500 - adminDescAr.length}`
+                              : `Maximum 500 characters | Remaining: ${500 - adminDescAr.length} characters`}
                           </span>
-                        )}
+                          {500 - adminDescAr.length === 0 && (
+                            <span className="text-[10px] text-red-500 font-bold animate-pulse">
+                              {lang === 'ar' ? '⚠️ تم الوصول للحد الأقصى' : '⚠️ Max limit reached'}
+                            </span>
+                          )}
+                        </div>
                       </div>
-                    </div>
+                    )}
 
                     {/* Desc English */}
-                    <div className="space-y-2 text-left">
-                      <div className="flex items-center justify-between">
-                        <label className="text-xs font-black text-neutral-300">
-                          {lang === 'ar' ? 'وصف وتفاصيل الإعلان (بالإنجليزية) *' : 'Event Description (English) *'}
-                        </label>
-                        <button
-                          type="button"
-                          onClick={() => handleTranslate(adminDescAr, 'en', setAdminDescEn, 'adminDescEn')}
-                          disabled={!adminDescAr || isTranslating === 'adminDescEn'}
-                          className="flex items-center gap-1.5 px-2 py-1 text-[10px] font-bold rounded-lg bg-neutral-900 border border-neutral-800 text-indigo-400 hover:bg-neutral-800 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
-                        >
-                          {isTranslating === 'adminDescEn' ? <Loader2 className="h-3 w-3 animate-spin" /> : <Languages className="h-3 w-3" />}
-                          {lang === 'ar' ? 'ترجمة من العربية' : 'Translate from Arabic'}
-                        </button>
-                      </div>
-                      <textarea
-                        required
-                        rows={4}
-                        value={adminDescEn}
-                        onChange={(e) => {
-                          if (e.target.value.length <= 500) {
-                            setAdminDescEn(e.target.value);
-                          }
-                        }}
-                        maxLength={500}
-                        placeholder="Write details of the event, instructors, music styles, dress codes..."
-                        className="w-full rounded-2xl bg-neutral-950 border border-neutral-800 px-4 py-3 text-sm text-white focus:outline-none focus:border-indigo-500 transition-colors text-left"
-                      />
-                      <div className="flex justify-between items-center mt-1 px-1 text-left" dir="ltr">
-                        <span className={`text-[11px] transition-colors duration-200 ${500 - adminDescEn.length <= 50 ? 'text-red-500 font-bold' : 'text-blue-400 font-medium'}`}>
-                          {lang === 'ar' 
-                            ? `الحد الأقصى 500 حرف | الحروف المتبقية: ${500 - adminDescEn.length}` 
-                            : `Maximum 500 characters | Remaining: ${500 - adminDescEn.length} characters`}
-                        </span>
-                        {500 - adminDescEn.length === 0 && (
-                          <span className="text-[10px] text-red-500 font-bold animate-pulse">
-                            {lang === 'ar' ? '⚠️ تم الوصول للحد الأقصى' : '⚠️ Max limit reached'}
+                    {adminContentLangMode !== 'ar' && (
+                      <div className="space-y-2 text-left">
+                        <div className="flex items-center justify-between">
+                          <label className="text-xs font-black text-neutral-300">
+                            {lang === 'ar' ? 'وصف وتفاصيل الإعلان (بالإنجليزية) *' : 'Event Description (English) *'}
+                          </label>
+                          <button
+                            type="button"
+                            onClick={() => handleTranslate(adminDescAr, 'en', setAdminDescEn, 'adminDescEn')}
+                            disabled={adminContentLangMode !== 'both' || !adminDescAr || Boolean(isTranslating)}
+                            className="flex items-center gap-1.5 px-2 py-1 text-[10px] font-bold rounded-lg bg-neutral-900 border border-neutral-800 text-indigo-400 hover:bg-neutral-800 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+                          >
+                            {isTranslating === 'adminDescEn' ? <Loader2 className="h-3 w-3 animate-spin" /> : <Languages className="h-3 w-3" />}
+                            {lang === 'ar' ? 'ترجمة من العربية' : 'Translate from Arabic'}
+                          </button>
+                        </div>
+                        <textarea
+                          required
+                          rows={4}
+                          value={adminDescEn}
+                          onChange={(e) => {
+                            if (e.target.value.length <= 500) {
+                              setAdminDescEn(e.target.value);
+                            }
+                          }}
+                          maxLength={500}
+                          placeholder="Write details of the event, instructors, music styles, dress codes..."
+                          className="w-full rounded-2xl bg-neutral-950 border border-neutral-800 px-4 py-3 text-sm text-white focus:outline-none focus:border-indigo-500 transition-colors text-left"
+                        />
+                        <div className="flex justify-between items-center mt-1 px-1 text-left" dir="ltr">
+                          <span className={`text-[11px] transition-colors duration-200 ${500 - adminDescEn.length <= 50 ? 'text-red-500 font-bold' : 'text-blue-400 font-medium'}`}>
+                            {lang === 'ar'
+                              ? `الحد الأقصى 500 حرف | الحروف المتبقية: ${500 - adminDescEn.length}`
+                              : `Maximum 500 characters | Remaining: ${500 - adminDescEn.length} characters`}
                           </span>
-                        )}
+                          {500 - adminDescEn.length === 0 && (
+                            <span className="text-[10px] text-red-500 font-bold animate-pulse">
+                              {lang === 'ar' ? '⚠️ تم الوصول للحد الأقصى' : '⚠️ Max limit reached'}
+                            </span>
+                          )}
+                        </div>
                       </div>
-                    </div>
+                    )}
                   </div>
                 </div>
 
@@ -6575,7 +6576,7 @@ export const AdminPanel: React.FC = () => {
                       <span className="text-[10px] font-black text-neutral-500 uppercase tracking-wider px-2 font-mono">
                         {lang === 'ar' ? 'لغة المعاينة:' : 'Preview Lang:'}
                       </span>
-                      <button
+                      {adminContentLangMode !== 'en' && <button
                         type="button"
                         onClick={() => {
                           setPreviewLang('ar');
@@ -6588,8 +6589,8 @@ export const AdminPanel: React.FC = () => {
                         }`}
                       >
                         العربية (AR)
-                      </button>
-                      <button
+                      </button>}
+                      {adminContentLangMode !== 'ar' && <button
                         type="button"
                         onClick={() => {
                           setPreviewLang('en');
@@ -6602,7 +6603,7 @@ export const AdminPanel: React.FC = () => {
                         }`}
                       >
                         English (EN)
-                      </button>
+                      </button>}
                     </div>
                   </div>
 
@@ -6657,10 +6658,10 @@ export const AdminPanel: React.FC = () => {
                         <EventCard
                           event={{
                             id: 'preview-id',
-                            titleAr: adminTitleAr.trim() || (lang === 'ar' ? 'سهرة سالسا فخمة في الزمالك' : 'Luxury Salsa Night in Zamalek'),
-                            titleEn: adminTitleEn.trim() || 'Luxury Salsa Night in Zamalek',
-                            descriptionAr: adminDescAr.trim() || (lang === 'ar' ? 'اكتب تفاصيل الفعالية، المدربين، نوع الموسيقى، شروط الحضور...' : 'Event details and description goes here...'),
-                            descriptionEn: adminDescEn.trim() || 'Event details and description goes here...',
+                            titleAr: adminContentLangMode === 'en' ? '' : adminTitleAr.trim(),
+                            titleEn: adminContentLangMode === 'ar' ? '' : adminTitleEn.trim(),
+                            descriptionAr: adminContentLangMode === 'en' ? '' : adminDescAr.trim(),
+                            descriptionEn: adminContentLangMode === 'ar' ? '' : adminDescEn.trim(),
                             category: adminCategory === 'all' ? 'party' : adminCategory,
                             styles: adminSelectedStyles,
                             mediaType: adminMediaType,

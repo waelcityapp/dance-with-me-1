@@ -1,3 +1,4 @@
+import { submissionAdContent } from '../../shared/adLanguage.js';
 import { adLifecycleVersion, adRenewalDeadline, hasValidSubmissionEnd, verifiedAdExpiry, dayMs, isAdPurgeLocked, linkedAdSubmission, hasAdPublicationIdentity } from '../../shared/eventExpiry.js';
 import { retainReplacedMedia } from '../utils/cloudinary';
 import { doc, runTransaction } from 'firebase/firestore';
@@ -21,15 +22,12 @@ export function getAdSubmissionReviewKind(request: AdSubmission): ReviewKind {
   return 'new';
 }
 
-function mediaEdit(request: AdSubmission, current: PublishedAd) {
+function mediaEdit(request: AdSubmission, current: PublishedAd, content: ReturnType<typeof submissionAdContent>) {
   const proposed = request.eventData;
   const mediaUrl = request.mediaUrl || proposed?.mediaUrl || current.mediaUrl;
   const mediaType = request.mediaType || proposed?.mediaType || current.mediaType;
   return sanitizeForFirestore({
-    titleAr: proposed?.titleAr ?? request.titleAr ?? current.titleAr,
-    titleEn: proposed?.titleEn ?? request.titleEn ?? current.titleEn,
-    descriptionAr: proposed?.descriptionAr ?? request.descriptionAr ?? current.descriptionAr,
-    descriptionEn: proposed?.descriptionEn ?? request.descriptionEn ?? current.descriptionEn,
+    ...content,
     priceAr: proposed?.priceAr ?? current.priceAr,
     priceEn: proposed?.priceEn ?? current.priceEn,
     eventDate: proposed?.eventDate ?? current.eventDate,
@@ -56,7 +54,7 @@ function mediaEdit(request: AdSubmission, current: PublishedAd) {
   });
 }
 
-function buildPublishedAd(request: AdSubmission, eventId: string, eventRef: number, position: number, eventDate: string, expiresAt: string, now: string): PublishedAd {
+function buildPublishedAd(request: AdSubmission, eventId: string, eventRef: number, position: number, eventDate: string, expiresAt: string, now: string, content: ReturnType<typeof submissionAdContent>): PublishedAd {
   const fields = request.eventData;
   const mediaUrl = (request.mediaUrl || fields?.mediaUrl || placeholderMedia).trim();
   const mediaType = request.mediaType || fields?.mediaType || 'image';
@@ -64,7 +62,7 @@ function buildPublishedAd(request: AdSubmission, eventId: string, eventRef: numb
   const adType = request.adType || fields?.adType || 'standard';
   return {
     id: eventId,
-    contentLangMode: request.contentLangMode || fields?.contentLangMode,
+    ...content,
     adSubmissionId: request.id,
     adMediaPolicyVersion: request.adMediaPolicyVersion,
     adExpiresAt: expiresAt,
@@ -74,10 +72,6 @@ function buildPublishedAd(request: AdSubmission, eventId: string, eventRef: numb
       adExpiresAt: expiresAt, eventDate, eventStartTime: fields?.eventStartTime,
       eventEndDate: fields?.eventEndDate, eventEndTime: fields?.eventEndTime,
     }))).toISOString(),
-    titleAr: fields?.titleAr || request.titleAr || 'إعلان جديد',
-    titleEn: fields?.titleEn || request.titleEn || 'New Published Ad',
-    descriptionAr: fields?.descriptionAr || request.descriptionAr || 'تفاصيل الإعلان والفعالية',
-    descriptionEn: fields?.descriptionEn || request.descriptionEn || 'Ad & Event details',
     category: fields?.category || request.category || 'party',
     subcategory: fields?.subcategory || request.subcategory,
     styles: fields?.styles || request.styles || ['Salsa'],
@@ -141,6 +135,7 @@ export async function reviewAdSubmission(
       return { status: 'rejected' as const };
     }
     if (!options) throw new Error('APPROVAL_OPTIONS_REQUIRED');
+    const content = submissionAdContent(request);
     if (expected.kind === 'new' && (hasAdPublicationIdentity(request) || options.linkedEventId)) throw new Error('AD_PUBLICATION_LINK_REVIEW_REQUIRED');
     const assets = [request, ...(request.eventData ? [request.eventData] : [])];
     if (request.adMediaPolicyVersion === 2) await validateAdMedia(request.id, assets);
@@ -160,7 +155,8 @@ export async function reviewAdSubmission(
     }
     if (expected.kind !== 'new' && !existing) throw new Error('LINKED_AD_NOT_FOUND');
     if (existing) {
-      const changes = mediaEdit(request, existing);
+      if (existing.renewalRequestId) throw new Error('AD_RENEWAL_PENDING');
+      const changes = mediaEdit(request, existing, content);
       const event = { ...existing, ...changes, id: eventId };
       const expiry = verifiedAdExpiry(event);
       if (!Number.isFinite(expiry)) throw new Error('INVALID_AD_EXPIRY');
@@ -169,7 +165,7 @@ export async function reviewAdSubmission(
           ? { lifecycleDueAt: new Date(adRenewalDeadline(expiry)).toISOString() } : {}),
       });
       transaction.update(requestRef, sanitizeForFirestore({
-        status: 'approved', userRead: false, reviewedAt, eventRef: event.eventRef, eventData: event,
+        status: 'approved', userRead: false, ...content, reviewedAt, eventRef: event.eventRef, eventData: event,
       }));
       return { status: 'approved' as const, event, request, edited: true };
     }
@@ -185,11 +181,11 @@ export async function reviewAdSubmission(
       throw new Error('INVALID_AD_EXPIRY');
     }
     const position = options.position ?? (request.eventData?.position || options.defaultPosition);
-    const event = buildPublishedAd(request, eventId, reserved, position, eventDate, expiresAt, reviewedAt);
+    const event = buildPublishedAd(request, eventId, reserved, position, eventDate, expiresAt, reviewedAt, content);
     transaction.set(eventRef, sanitizeForFirestore(event));
 
     transaction.update(requestRef, sanitizeForFirestore({
-      status: 'approved', userRead: false, reviewedAt, expiresAt, eventRef: event.eventRef, eventData: event,
+      status: 'approved', userRead: false, ...content, reviewedAt, expiresAt, eventRef: event.eventRef, eventData: event,
     }));
     return { status: 'approved' as const, event, request, edited: false };
   });

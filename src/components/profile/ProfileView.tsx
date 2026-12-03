@@ -1,3 +1,6 @@
+import { eventSupportsLanguage, normalizeAdContent, resolveSubmissionLanguage } from '../../../shared/adLanguage.js';
+import { AdLanguageSelect } from '../events/AdLanguageSelect';
+import type { AdContentLanguage } from '../../types';
 import { canResubmitRejectedAd, rejectionDeadline, adResubmissionCount, maxAdResubmissions } from '../../../shared/adRejection.js';
 import { discardUnpublishedAd, resubmitRejectedAd, setAdvertiserAdPaused } from '../../lib/adChangeRequests';
 import { isBookingForOccurrence } from '../../../shared/bookingOccurrence.js';
@@ -215,6 +218,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
   const [expandedSubId, setExpandedSubId] = useState<string | null>(null);
   const [expandedBookingId, setExpandedBookingId] = useState<string | null>(null);
   const [showBookingArchive, setShowBookingArchive] = useState(false);
+  const [editContentLangMode, setEditContentLangMode] = useState<AdContentLanguage | null>(null);
   const [editTitleAr, setEditTitleAr] = useState('');
   const [editTitleEn, setEditTitleEn] = useState('');
   const [editDescAr, setEditDescAr] = useState('');
@@ -400,10 +404,11 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
   const handleStartEdit = (sub: AdSubmission) => {
     if (sub.status === 'rejected' && getAdSubmissionReviewKind(sub) === 'new' && !canResubmitRejectedAd(sub)) return;
     setEditingSubId(sub.id);
-    setEditTitleAr(sub.titleAr);
-    setEditTitleEn(sub.titleEn);
-    setEditDescAr(sub.eventData?.descriptionAr || '');
-    setEditDescEn(sub.eventData?.descriptionEn || '');
+    setEditContentLangMode(resolveSubmissionLanguage(sub).mode);
+    setEditTitleAr(sub.eventData?.titleAr ?? sub.titleAr ?? '');
+    setEditTitleEn(sub.eventData?.titleEn ?? sub.titleEn ?? '');
+    setEditDescAr(sub.eventData?.descriptionAr ?? sub.descriptionAr ?? '');
+    setEditDescEn(sub.eventData?.descriptionEn ?? sub.descriptionEn ?? '');
     setEditPriceAr(sub.eventData?.priceAr || '');
     setEditPriceEn(sub.eventData?.priceEn || '');
     setEditEventStartTime(sub.eventData?.eventStartTime ?? '');
@@ -486,25 +491,32 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
       const location = eventData?.location || stagedEvent?.location;
       const finalOrganizerName = editOrganizerName.trim() || sub.eventData?.contact?.organizerName || sub.advertiserName || '';
       
+      let content;
+      try {
+        content = normalizeAdContent(editContentLangMode, {
+          titleAr: editTitleAr, titleEn: editTitleEn, descriptionAr: editDescAr, descriptionEn: editDescEn,
+        });
+      } catch {
+        alert(lang === 'ar' ? 'اختر اللغة وأكمل العنوان والوصف لكل لغة مختارة.' : 'Choose the language and complete its title and description.');
+        return;
+      }
+
       const updated: AdSubmission = {
         ...sub,
-        titleAr: editTitleAr || sub.titleAr,
-        titleEn: editTitleEn || sub.titleEn,
+        ...content,
         mediaUrl: mediaChanged ? editMediaUrl : sub.mediaUrl,
         mediaType: editMediaType,
         retiredMediaUrls: mediaChanged ? retainReplacedMedia({ ...sub, mediaUrl: oldMediaUrl }, editMediaUrl) : sub.retiredMediaUrls,
         previousMediaUrl: pendingMediaReview ? sub.previousMediaUrl : mediaChanged ? oldMediaUrl : sub.previousMediaUrl,
-        ...(stageMediaReview ? { status: 'pending', renewalRequest: false, mediaChangeRequest: true, submittedAt: new Date().toISOString() } : {}),
+        ...(stageMediaReview ? { status: 'pending', renewalRequest: false, mediaChangeRequest: true } : {}),
+        ...(!rejectedSubmission && (stageMediaReview || sub.status === 'pending') ? { submittedAt: new Date().toISOString() } : {}),
         eventData: {
           ...eventData,
           id: sub.eventData?.id,
           eventRef: sub.eventData?.eventRef,
           adSubmissionId: sub.eventData?.adSubmissionId,
           archiveSubmissionId: sub.eventData?.archiveSubmissionId,
-          titleAr: editTitleAr || eventData.titleAr || sub.titleAr,
-          titleEn: editTitleEn || eventData.titleEn || sub.titleEn,
-          descriptionAr: editDescAr || eventData.descriptionAr,
-          descriptionEn: editDescEn || eventData.descriptionEn,
+          ...content,
           priceAr: editPriceAr || eventData.priceAr,
           priceEn: editPriceEn || eventData.priceEn,
           ...schedule,
@@ -530,7 +542,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
         alert(lang === 'ar' ? 'تم إرسال الإعلان للمراجعة مرة أخرى.' : 'Ad submitted for review again.');
         return;
       }
-      if (!await saveAdSubmissionToFirestore(updated)) throw new Error('AD_EDIT_NOT_SAVED');
+      if (!await saveAdSubmissionToFirestore(updated, sub.submittedAt)) throw new Error('AD_EDIT_NOT_SAVED');
       updateLocalAndState(updated);
 
       await saveNotificationToFirestore({
@@ -578,7 +590,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
     );
   }
 
-  const likedEvents = events.filter(ev => (user.likedEventIds || []).includes(ev.id));
+  const likedEvents = events.filter(ev => (user.likedEventIds || []).includes(ev.id) && eventSupportsLanguage(ev, lang));
   const mySupportMessages = supportMessages.filter(m => user && m.userId === user.id);
 
   return (
@@ -1113,6 +1125,8 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                           />
                         </div>
                       )}
+                      <AdLanguageSelect lang={lang} value={editContentLangMode} onChange={setEditContentLangMode} />
+                      {editContentLangMode !== 'en' && (
                       <div>
                         <label className="text-xs text-slate-500 dark:text-neutral-400 block mb-1">{lang === 'ar' ? 'عنوان الإعلان (بالعربية)' : 'Title (Arabic)'}</label>
                         <input
@@ -1120,11 +1134,14 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                           autoComplete="off"
                           autoCorrect="off"
                           spellCheck={false}
+                          maxLength={180}
                           value={editTitleAr}
                           onChange={e => setEditTitleAr(e.target.value)}
                           className="w-full rounded-xl bg-slate-50 dark:bg-neutral-900 border border-slate-200 dark:border-white/10 px-3.5 py-2 text-sm text-slate-900 dark:text-white focus:border-[#b08d57] focus:outline-none"
                         />
                       </div>
+                      )}
+                      {editContentLangMode !== 'ar' && (
                       <div>
                         <label className="text-xs text-slate-500 dark:text-neutral-400 block mb-1">{lang === 'ar' ? 'عنوان الإعلان (بالإنجليزية)' : 'Title (English)'}</label>
                         <input
@@ -1132,13 +1149,16 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                           autoComplete="off"
                           autoCorrect="off"
                           spellCheck={false}
+                          maxLength={180}
                           value={editTitleEn}
                           onChange={e => setEditTitleEn(e.target.value)}
                           className="w-full rounded-xl bg-slate-50 dark:bg-neutral-900 border border-slate-200 dark:border-white/10 px-3.5 py-2 text-sm text-slate-900 dark:text-white focus:border-[#b08d57] focus:outline-none"
                         />
                       </div>
+                      )}
                       
                       {/* Description */}
+                      {editContentLangMode !== 'en' && (
                       <div>
                         <label className="text-xs text-slate-500 dark:text-neutral-400 block mb-1">{lang === 'ar' ? 'الوصف (بالعربية)' : 'Description (Arabic)'}</label>
                         <textarea
@@ -1165,6 +1185,8 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                           )}
                         </div>
                       </div>
+                      )}
+                      {editContentLangMode !== 'ar' && (
                       <div>
                         <label className="text-xs text-slate-500 dark:text-neutral-400 block mb-1">{lang === 'ar' ? 'الوصف (بالإنجليزية)' : 'Description (English)'}</label>
                         <textarea
@@ -1192,6 +1214,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                           )}
                         </div>
                       </div>
+                      )}
 
                       {/* Price */}
                       <div className="grid grid-cols-2 gap-4">

@@ -83,6 +83,20 @@ self.addEventListener('fetch', (event) => {
   );
 });
 
+const showingNotifications = new Set();
+async function showNotificationOnce(title, options) {
+  const tag = options.tag;
+  if (showingNotifications.has(tag)) return;
+  showingNotifications.add(tag);
+  try {
+    if (!(await self.registration.getNotifications({ tag })).length) {
+      await self.registration.showNotification(title, options);
+    }
+  } finally {
+    showingNotifications.delete(tag);
+  }
+}
+
 // Push Notification Listener (Web Push / FCM)
 self.addEventListener('push', (event) => {
   console.log('[SW] Push notification event received:', event);
@@ -112,7 +126,7 @@ self.addEventListener('push', (event) => {
     image: payload.image || undefined,
     vibrate: [300, 100, 400, 100, 300],
     tag: payload.tag || ('cityeve-alert-' + Date.now()),
-    renotify: true,
+    lang: payload.lang,
     requireInteraction: true,
     data: {
       url: payload.url || '/',
@@ -120,13 +134,13 @@ self.addEventListener('push', (event) => {
       eventId: payload.eventId
     },
     actions: [
-      { action: 'open', title: 'فتح الإعلان 🎟️' },
-      { action: 'close', title: 'إغلاق ✕' }
+      { action: 'open', title: payload.lang === 'en' ? 'Open ad 🎟️' : 'فتح الإعلان 🎟️' },
+      { action: 'close', title: payload.lang === 'en' ? 'Close ✕' : 'إغلاق ✕' }
     ]
   };
 
   event.waitUntil(
-    self.registration.showNotification(payload.title, notificationOptions)
+    showNotificationOnce(payload.title, notificationOptions)
   );
 });
 
@@ -135,7 +149,7 @@ self.addEventListener('message', (event) => {
   if (event.data && event.data.type === 'SHOW_NOTIFICATION') {
     const { title, options } = event.data;
     if (self.registration && self.registration.showNotification) {
-      self.registration.showNotification(title, options);
+      event.waitUntil(showNotificationOnce(title, options));
     }
   }
 });

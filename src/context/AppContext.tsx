@@ -1,5 +1,6 @@
+import { requestedEventId, requestedLanguage } from '../utils/seoUrl';
 import { adDisplayTier } from '../../shared/adPricing.js';
-import { eventSupportsLanguage } from '../../shared/adLanguage.js';
+import { adLanguageForDisplay, eventSupportsLanguage, resolveEventLanguage } from '../../shared/adLanguage.js';
 import { reserveAdReference } from '../lib/adChangeRequests';
 import { adLifecycleVersion, adRenewalDeadline, getPublishedAdState, verifiedAdExpiry } from '../../shared/eventExpiry.js';
 import { recordAdReportAction } from '../lib/adReporting';
@@ -49,7 +50,7 @@ import {
   showNotificationItem, 
   playNotificationChime,
   sendBroadcastPushNotification,
-  autoRegisterDevice
+  syncPushLanguage
 } from '../lib/pushNotifications';
 
 export type GuestAlertReason = 'contact' | 'post_ad' | 'book' | 'favorite' | 'scan_qr' | 'default';
@@ -175,7 +176,7 @@ const STORAGE_KEYS = {
 };
 
 export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const [lang, setLangState] = useState<Language>(() => {
+  const [preferredLang, setLangState] = useState<Language>(() => {
     const saved = localStorage.getItem(STORAGE_KEYS.LANG);
     return (saved === 'en' || saved === 'ar') ? saved : 'ar';
   });
@@ -347,6 +348,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     } catch (e) {}
     return [];
   });
+  const [landing, setLanding] = useState(() => ({
+    eventId: typeof window === 'undefined' ? null : requestedEventId(),
+    language: typeof window === 'undefined' ? null : requestedLanguage(),
+  }));
+  const landingEvent = landing.eventId ? events.find(event => event.id === landing.eventId) : undefined;
+  const lang = landingEvent
+    ? adLanguageForDisplay(landingEvent, landing.language ?? preferredLang)
+    : landing.language ?? preferredLang;
+
   const [isLoadingEvents, setIsLoadingEvents] = useState<boolean>(() => {
     try {
       const cached = localStorage.getItem('dwm_cached_events_v2');
@@ -390,7 +400,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   useEffect(() => {
     notificationViewer.current = { userId: user?.id, lang };
-    setActivePushToast(current => current && isNotificationForUser(current, user?.id) ? current : null);
+    setActivePushToast(current => current && isNotificationForUser(current, user?.id, lang) ? current : null);
   }, [user?.id, lang]);
 
   const triggerPushToast = (item: NotificationItem) => {
@@ -542,21 +552,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     } catch (e) {}
   }, [supportMessages]);
 
-  // Automatically register and sync device for Push / In-App Notifications
   useEffect(() => {
-    if (typeof window === 'undefined') return;
-    const syncTimer = setTimeout(() => {
-      autoRegisterDevice(user?.id, user?.email).catch((e) => {
-        console.warn('Auto device register background note:', e);
-      });
-      if ('Notification' in window && Notification.permission === 'granted') {
-        subscribeUserToPush(user?.id, user?.email).catch((e) => {
-          console.warn('Auto push sync background note:', e);
-        });
-      }
-    }, 1000);
-    return () => clearTimeout(syncTimer);
-  }, [user?.id, user?.email]);
+    syncPushLanguage(preferredLang).catch(error => console.warn('Push language sync failed:', error));
+  }, [preferredLang]);
 
   // Connect to Firebase Firestore Database for real-time synchronization
   useEffect(() => {
@@ -642,7 +640,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setActivePushToast(current => current && currentList.some(item => item.id === current.id) ? current : null);
 
       const viewer = notificationViewer.current;
-      const incoming = newNotifications.filter(item => isNotificationForUser(item, viewer.userId));
+      const incoming = newNotifications.filter(item => isNotificationForUser(item, viewer.userId, viewer.lang));
       if (!incoming.length) return;
       triggerPushToast(incoming[0]);
       if ('Notification' in window && Notification.permission === 'granted') {
@@ -718,8 +716,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   useEffect(() => {
     document.documentElement.lang = lang;
     document.documentElement.dir = lang === 'ar' ? 'rtl' : 'ltr';
-    localStorage.setItem(STORAGE_KEYS.LANG, lang);
   }, [lang]);
+
+  useEffect(() => {
+    localStorage.setItem(STORAGE_KEYS.LANG, preferredLang);
+  }, [preferredLang]);
 
   // Update Theme mode (light / dark / system)
   useEffect(() => {
@@ -776,6 +777,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const setLang = (newLang: Language) => {
     setLangState(newLang);
+    setLanding({ eventId: null, language: null });
 
     // Keep the visible URL in sync with the user's language choice.
     // This is especially important when a user opens an English event
@@ -787,7 +789,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       } else {
         url.searchParams.delete('lang');
       }
-      window.history.replaceState({}, '', `${url.pathname}${url.search}${url.hash}`);
+      window.history.replaceState(window.history.state, '', `${url.pathname}${url.search}${url.hash}`);
     }
   };
 
@@ -832,7 +834,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const cleanUpDuplicateAds = countImagelessAds;
 
-  const unreadCount = notifications.filter(n => !n.read && isNotificationForUser(n, user?.id)).length;
+  const unreadCount = notifications.filter(n => !n.read && isNotificationForUser(n, user?.id, lang)).length;
 
   // Actions
   const loginUser = async (name: string, email: string, avatar?: string, customId?: string, password?: string, accountTier?: AccountTier) => {
@@ -1007,7 +1009,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           ...ev,
           likesCount: isLiked ? Math.max(0, ev.likesCount - 1) : ev.likesCount + 1
         };
-        saveEventToFirestore(updatedEv);
+        saveEventToFirestore(updatedEv, { field: 'likesCount' });
         return updatedEv;
       }
       return ev;
@@ -1034,7 +1036,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           ...ev,
           likesCount: Math.max(0, (ev.likesCount || 0) - 1)
         };
-        saveEventToFirestore(updatedEv);
+        saveEventToFirestore(updatedEv, { field: 'likesCount' });
         return updatedEv;
       }
       return ev;
@@ -1291,10 +1293,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const eventRef = await reserveAdReference(eventId);
 
     const createdEvent: DanceEvent = {
-      titleAr: 'فعالية جديدة',
-      titleEn: 'New Event',
-      descriptionAr: 'وصف الفعالية',
-      descriptionEn: 'Event Description',
       category: 'party',
       styles: ['Salsa'],
       mediaType: 'image',
@@ -1336,6 +1334,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const submission: AdSubmission = {
       id: submissionId, eventRef, invoiceNumber: `DWM-ADM-${eventRef}`, advertiserId: user.id, advertiserName: user.name,
       phone: createdEvent.contact.phone || '', titleAr: createdEvent.titleAr, titleEn: createdEvent.titleEn,
+      contentLangMode: createdEvent.contentLangMode, descriptionAr: createdEvent.descriptionAr, descriptionEn: createdEvent.descriptionEn,
       category: createdEvent.category, styles: createdEvent.styles, mediaType: createdEvent.mediaType, mediaUrl: createdEvent.mediaUrl,
       pricing: { days: createdEvent.adDurationDays || 0, subtotal: 0, videoSurcharge: 0, total: 0 },
       status: 'approved', submittedAt: createdEvent.uploadDate, reviewedAt: createdEvent.uploadDate, eventData: createdEvent,
@@ -1347,29 +1346,28 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const announcePublishedAd: AppContextType['announcePublishedAd'] = (createdEvent) => {
-    // Send a notification to all subscribers
-    const newNotif: NotificationItem = {
-      id: `notif-new-${Date.now()}`,
-      titleAr: `🔥 فاعلية جديدة: ${createdEvent.titleAr}`,
-      titleEn: `🔥 New Event: ${createdEvent.titleEn}`,
-      messageAr: (createdEvent.descriptionAr || '').slice(0, 100) + '...',
-      messageEn: (createdEvent.descriptionEn || '').slice(0, 100) + '...',
+    const arabic = eventSupportsLanguage(createdEvent, 'ar');
+    const english = eventSupportsLanguage(createdEvent, 'en');
+    const notification: NotificationItem = {
+      id: `notif-new-${createdEvent.id}`,
+      contentLangMode: resolveEventLanguage(createdEvent).mode ?? undefined,
+      titleAr: arabic ? `🔥 إعلان جديد: ${createdEvent.titleAr}` : '',
+      titleEn: english ? `🔥 New ad: ${createdEvent.titleEn}` : '',
+      messageAr: arabic ? createdEvent.descriptionAr : '',
+      messageEn: english ? createdEvent.descriptionEn : '',
       date: new Date().toISOString(),
       read: false,
       type: 'new_party',
-      relatedEventId: createdEvent.id
+      relatedEventId: createdEvent.id,
     };
-    setNotifications(prev => [newNotif, ...prev]);
-    saveNotificationToFirestore(newNotif);
-
-    // Broadcast live Web Push alert to all subscriber phones
-    sendBroadcastPushNotification({
-      title: newNotif.titleAr,
-      body: newNotif.messageAr,
-      url: `/?event=${createdEvent.id}`,
-      image: createdEvent.mediaUrl,
-      eventId: createdEvent.id
-    }).catch(e => console.warn('Push broadcast on event creation note:', e));
+    void saveNotificationToFirestore(notification).then(saved => {
+      if (!saved) return;
+      return sendBroadcastPushNotification({
+        titleAr: notification.titleAr, titleEn: notification.titleEn,
+        bodyAr: notification.messageAr, bodyEn: notification.messageEn,
+        image: createdEvent.mediaUrl, eventId: createdEvent.id, tag: notification.id,
+      });
+    }).catch(error => console.warn('Ad notification failed:', error));
   };
 
   const togglePauseEvent = (eventId: string) => {
@@ -1377,7 +1375,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const updated = prev.map(ev => {
         if (ev.id === eventId) {
           const newEv = { ...ev, isPaused: !ev.isPaused };
-          saveEventToFirestore(newEv);
+          saveEventToFirestore(newEv, { field: 'isPaused' });
           return newEv;
         }
         return ev;
@@ -1391,7 +1389,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const updated = prev.map(ev => {
         if (ev.id === eventId) {
           const newEv = { ...ev, position };
-          saveEventToFirestore(newEv);
+          saveEventToFirestore(newEv, { field: 'position' });
           return newEv;
         }
         return ev;
@@ -1401,13 +1399,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const updateEvent = async (updatedEv: DanceEvent, editSchedule = false) => {
-    const saved = await saveEventToFirestore(updatedEv, { editSchedule });
-    if (saved) setEvents(prev => prev.map(ev => ev.id === updatedEv.id ? updatedEv : ev));
+    const saved = await saveEventToFirestore(updatedEv, editSchedule
+      ? { editSchedule, expectedEvent: editingEvent?.id === updatedEv.id ? editingEvent : undefined }
+      : { field: 'position' });
+    if (saved) setEvents(prev => prev.map(ev => ev.id === updatedEv.id
+      ? editSchedule ? { ...updatedEv, viewsCount: ev.viewsCount, likesCount: ev.likesCount } : { ...ev, position: updatedEv.position }
+      : ev));
     return saved;
   };
 
   const markAllNotificationsAsRead = () => {
-    const unreadIds = new Set(notifications.filter(n => !n.read && isNotificationForUser(n, user?.id)).map(n => n.id));
+    const unreadIds = new Set(notifications.filter(n => !n.read && isNotificationForUser(n, user?.id, lang)).map(n => n.id));
     setNotifications(prev => prev.map(n => unreadIds.has(n.id) ? { ...n, read: true } : n));
     for (const id of unreadIds) void markNotificationAsReadInFirestore(id);
   };
@@ -1418,7 +1420,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     localStorage.setItem(STORAGE_KEYS.PUSH, nextVal ? 'true' : 'false');
     if (nextVal) {
       try {
-        const res = await subscribeUserToPush(user?.id, user?.email);
+        const res = await subscribeUserToPush(preferredLang);
         if (res.success) {
           showTestNotification(lang);
         } else if (res.message) {
@@ -1429,7 +1431,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }
     } else {
       try {
-        await unsubscribeUserFromPush(user?.id);
+        await unsubscribeUserFromPush();
       } catch (e) {}
     }
   };

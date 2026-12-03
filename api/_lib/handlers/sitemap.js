@@ -1,5 +1,4 @@
-import {SITE_URL,CATEGORIES,escapeHtml as esc,text,hasEnglish,listCurrentPublicEvents,adCacheSeconds} from '../publicSeo.js';
-import { eventSupportsLanguage } from '../../../shared/adLanguage.js';
+import {SITE_URL,CATEGORIES,escapeHtml as esc,text,hasLocalizedMetadata,listCurrentPublicEvents,adCacheSeconds} from '../publicSeo.js';
 
 export default async function handler(req,res) {
   try {
@@ -7,7 +6,7 @@ export default async function handler(req,res) {
     const pages = [
       {url:SITE_URL+'/',english:true},
       ...CATEGORIES.map(c=>({url:`${SITE_URL}/categories/${c[0]}.html`,english:true})),
-      ...events.map(e=>({url:`${SITE_URL}/e/${encodeURIComponent(e.id)}`,arabic:eventSupportsLanguage(e,'ar'),english:hasEnglish(e),updated:e.updatedAt||e.updated_at||e.createdAt||e.created_at}))
+      ...events.map(e=>({url:`${SITE_URL}/e/${encodeURIComponent(e.id)}`,arabic:hasLocalizedMetadata(e,'ar'),english:hasLocalizedMetadata(e,'en'),updated:e.updatedAt||e.updated_at||e.createdAt||e.created_at}))
     ];
     const rows = pages.flatMap(({url,arabic=true,english,updated})=>{
       const raw = typeof updated?.toDate==='function'?updated.toDate().toISOString():text(updated);

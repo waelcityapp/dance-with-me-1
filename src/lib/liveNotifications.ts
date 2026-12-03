@@ -1,7 +1,9 @@
 import type { NotificationItem } from '../types';
 
-export function isNotificationForUser(notification: NotificationItem, userId?: string) {
-  return !notification.userId || notification.userId === userId;
+export function isNotificationForUser(notification: NotificationItem, userId?: string, lang?: 'ar' | 'en') {
+  if (notification.userId) return notification.userId === userId;
+  const mode = notification.contentLangMode;
+  return !lang || !mode || mode === 'both' || mode === lang;
 }
 
 export function createLiveNotificationTracker() {

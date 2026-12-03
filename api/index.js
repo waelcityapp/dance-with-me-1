@@ -1,3 +1,4 @@
+import pushHandlers from './_lib/handlers/push.js';
 import accountReference from './_lib/handlers/account-reference.js';
 import adChangeRequests from './_lib/handlers/ad-change-requests.js';
 import adminUnlock from './_lib/handlers/admin-unlock.js';
@@ -37,6 +38,7 @@ const handlers = new Map([
   ['/branding-manifest', brandingManifest],
   ['/sitemap', sitemap],
   ['/translate', translate],
+  ...Object.entries(pushHandlers),
   ['/validate-marketer-code', validateMarketerCode],
 ]);
 

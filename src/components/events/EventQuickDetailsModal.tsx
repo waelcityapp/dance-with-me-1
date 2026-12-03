@@ -1,3 +1,4 @@
+import { adLanguageForDisplay, resolveEventLanguage } from '../../../shared/adLanguage.js';
 import { recordedEventDate } from '../../../shared/eventExpiry.js';
 import React, { useState, useRef, useEffect } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
@@ -27,13 +28,20 @@ export const EventQuickDetailsModal: React.FC<EventQuickDetailsModalProps> = ({
   onOpenMap,
   onOpenShare,
 }) => {
-  const { lang, user, toggleLikeEvent, setSelectedBookingEvent, openGuestAlert, recordEventView } = useApp();
+  const { lang: appLanguage, user, toggleLikeEvent, setSelectedBookingEvent, openGuestAlert, recordEventView } = useApp();
   const [isMuted, setIsMuted] = useState(true);
   const [isPlaying, setIsPlaying] = useState(false);
   const [isFullscreenVideoOpen, setIsFullscreenVideoOpen] = useState(false);
   const videoRef = useRef<HTMLVideoElement>(null);
   const playbackCountedRef = useRef(false);
   const viewerKey = getVideoViewerKey(user?.id);
+
+  const lang = event ? adLanguageForDisplay(event, appLanguage) : appLanguage;
+  const unresolved = event ? resolveEventLanguage(event).mode === null : false;
+  const title = event ? lang === 'ar' ? event.titleAr || (unresolved ? event.titleEn : '')
+    : event.titleEn || (unresolved ? event.titleAr : '') : '';
+  const description = event ? lang === 'ar' ? event.descriptionAr || (unresolved ? event.descriptionEn : '')
+    : event.descriptionEn || (unresolved ? event.descriptionAr : '') : '';
 
   const startVideoPlayback = () => {
     if (!videoRef.current) return;
@@ -88,8 +96,8 @@ export const EventQuickDetailsModal: React.FC<EventQuickDetailsModalProps> = ({
       const cleanPhone = event.contact.whatsapp.replace(/\D/g, '');
       const defaultText = encodeURIComponent(
         lang === 'ar' 
-          ? `مرحباً، أود الاستفسار والحجز بخصوص فعالية: "${event.titleAr || event.titleEn}" المعروضة في سيتي إيف.`
-          : `Hello, I would like to inquire/book regarding event: "${event.titleEn || event.titleAr}" on CityEve.`
+          ? `مرحباً، أود الاستفسار والحجز بخصوص فعالية: "${title}" المعروضة في سيتي إيف.`
+          : `Hello, I would like to inquire/book regarding event: "${title}" on CityEve.`
       );
       window.open(`https://wa.me/${cleanPhone}?text=${defaultText}`, '_blank');
     }
@@ -225,7 +233,7 @@ export const EventQuickDetailsModal: React.FC<EventQuickDetailsModalProps> = ({
               ) : (
                 <img
                   src={mediaUrl}
-                  alt={event.titleAr || event.titleEn}
+                  alt={title}
                   className="w-full h-full object-contain"
                   loading="lazy"
                 />
@@ -235,7 +243,7 @@ export const EventQuickDetailsModal: React.FC<EventQuickDetailsModalProps> = ({
             {/* Title & Styles */}
             <div className="space-y-2">
               <h2 className="text-xl sm:text-2xl font-black text-white leading-tight">
-                {lang === 'ar' ? (event.titleAr || event.titleEn) : (event.titleEn || event.titleAr)}
+                {title}
               </h2>
 
               {event.styles && event.styles.length > 0 && (
@@ -321,13 +329,13 @@ export const EventQuickDetailsModal: React.FC<EventQuickDetailsModalProps> = ({
             </div>
 
             {/* Description */}
-            {((event.descriptionAr && event.descriptionAr.trim().length > 0) || (event.descriptionEn && event.descriptionEn.trim().length > 0)) && (
+            {description?.trim() && (
               <div className="p-4 rounded-2xl bg-neutral-950/40 border border-neutral-800/80 space-y-2">
                 <h4 className="text-xs font-bold text-neutral-400 uppercase tracking-wider">
                   {lang === 'ar' ? 'تفاصيل الفعالية' : 'Event Description'}
                 </h4>
                 <p className="text-xs sm:text-sm text-neutral-300 leading-relaxed whitespace-pre-line">
-                  {lang === 'ar' ? (event.descriptionAr || event.descriptionEn) : (event.descriptionEn || event.descriptionAr)}
+                  {description}
                 </p>
               </div>
             )}

@@ -1,3 +1,4 @@
+import { isNotificationForUser } from '../../lib/liveNotifications';
 import React, { useState } from 'react';
 import { useApp } from '../../context/AppContext';
 import { X, Bell, BellRing, CheckCircle, Sparkles, Calendar, BookOpen, Volume2, Info, Smartphone, Check } from 'lucide-react';
@@ -14,7 +15,7 @@ export const NotificationsModal: React.FC<NotificationsModalProps> = ({ isOpen, 
   const { lang, notifications, markAllNotificationsAsRead, pushEnabled, togglePushNotifications, user } = useApp();
   const [testingChime, setTestingChime] = useState(false);
   
-  const visibleNotifications = notifications.filter(n => !n.userId || n.userId === user?.id);
+  const visibleNotifications = notifications.filter(n => isNotificationForUser(n, user?.id, lang));
 
   if (!isOpen) return null;
 

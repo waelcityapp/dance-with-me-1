@@ -51,7 +51,7 @@ export const PushPermissionPrompt: React.FC = () => {
       if (typeof Notification !== 'undefined' && Notification.permission !== 'granted' && Notification.permission !== 'denied') {
         await Notification.requestPermission();
       }
-      await subscribeUserToPush(user?.id, user?.email, true);
+      await subscribeUserToPush(undefined, true);
     } catch (err) {
       console.warn('Push subscribe prompt note:', err);
     } finally {
