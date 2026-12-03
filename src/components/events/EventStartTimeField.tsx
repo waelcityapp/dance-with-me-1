@@ -23,7 +23,7 @@ export function DayMonthYearField({ lang, value, onChange, required = false, lab
     <label className={adLabelClass}>
       <span>{label}</span>
       <input ref={field} data-ad-date type="text" dir="ltr" inputMode="numeric" autoComplete="off"
-        placeholder="DD/MM/YYYY" required={required} value={text}
+        placeholder={lang === 'ar' ? 'يوم/شهر/سنة' : 'DD/MM/YYYY'} required={required} value={text}
         onChange={event => {
           const digits = event.target.value.replace(/[٠-٩]/g, n => String(n.charCodeAt(0) - 1632))
             .replace(/[۰-۹]/g, n => String(n.charCodeAt(0) - 1776)).replace(/[^0-9]/g, '').slice(0, 8);
@@ -53,7 +53,7 @@ export function EventStartTimeField({ lang, value, onChange, adCreation = false 
 }) {
   return (
     <label className={adCreation ? adLabelClass : "block space-y-2 self-start text-xs font-semibold"}>
-      <span>{adCreation ? (lang === 'ar' ? 'وقت البداية (اختياري)' : 'Start time (optional)') : (lang === 'ar' ? 'وقت البداية بتوقيت القاهرة (اختياري)' : 'Start time in Cairo (optional)')}</span>
+      <span>{adCreation ? (lang === 'ar' ? 'الوقت (اختياري)' : 'Time (optional)') : (lang === 'ar' ? 'وقت البداية بتوقيت القاهرة (اختياري)' : 'Start time in Cairo (optional)')}</span>
       <input
         type="time"
         dir="ltr"
@@ -72,16 +72,20 @@ export function EventEndFields({ lang, date, time, onDateChange, onTimeChange, r
   const input = 'w-full rounded-xl border border-neutral-300 bg-neutral-50 px-4 py-3 text-sm text-neutral-900 dark:border-neutral-800 dark:bg-neutral-950 dark:text-white';
   return <div className={dayMonthYear ? "grid grid-cols-1 gap-4 sm:grid-cols-2 sm:col-span-2" : "grid gap-3 sm:grid-cols-2"}>
     {dayMonthYear ? <DayMonthYearField lang={lang} value={date} onChange={onDateChange} required={required}
-      label={required ? (lang === 'ar' ? 'تاريخ النهاية (مطلوب)' : 'End date (required)')
-        : (lang === 'ar' ? 'تاريخ النهاية (لو مختلف عن البداية)' : 'End date (if different from the start date)')} /> : (
+      label={dayMonthYear
+        ? (required ? (lang === 'ar' ? 'التاريخ (مطلوب)' : 'Date (required)') : (lang === 'ar' ? 'التاريخ (اختياري)' : 'Date (optional)'))
+        : (required ? (lang === 'ar' ? 'تاريخ النهاية (مطلوب)' : 'End date (required)')
+          : (lang === 'ar' ? 'تاريخ النهاية (لو مختلف عن البداية)' : 'End date (if different from the start date)'))} /> : (
     <label className="block space-y-2 text-xs font-semibold">
-      <span>{required ? (lang === 'ar' ? 'تاريخ الانتهاء (إلزامي)' : 'End date (required)')
-        : (lang === 'ar' ? 'تاريخ النهاية (إذا اختلف عن يوم البداية)' : 'End date (if different from the start date)')}</span>
+      <span>{dayMonthYear
+        ? (required ? (lang === 'ar' ? 'التاريخ (مطلوب)' : 'Date (required)') : (lang === 'ar' ? 'التاريخ (اختياري)' : 'Date (optional)'))
+        : (required ? (lang === 'ar' ? 'تاريخ الانتهاء (إلزامي)' : 'End date (required)')
+          : (lang === 'ar' ? 'تاريخ النهاية (إذا اختلف عن يوم البداية)' : 'End date (if different from the start date)'))}</span>
       <input type="date" dir="ltr" required={required} value={date} onChange={event => onDateChange(event.target.value)} className={input} />
     </label>
     )}
     <label className={dayMonthYear ? adLabelClass : "block space-y-2 text-xs font-semibold"}>
-      <span>{dayMonthYear ? (lang === 'ar' ? 'وقت النهاية (اختياري)' : 'End time (optional)') : (lang === 'ar' ? 'وقت النهاية بتوقيت القاهرة (اختياري)' : 'End time in Cairo (optional)')}</span>
+      <span>{dayMonthYear ? (lang === 'ar' ? 'الوقت (اختياري)' : 'Time (optional)') : (lang === 'ar' ? 'وقت النهاية بتوقيت القاهرة (اختياري)' : 'End time in Cairo (optional)')}</span>
       <input type="time" dir="ltr" value={time} onChange={event => onTimeChange(event.target.value)} className={dayMonthYear ? adInputClass + " tabular-nums" : input} />
     </label>
   </div>;
