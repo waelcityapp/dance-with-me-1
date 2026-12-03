@@ -11,7 +11,7 @@
 
 @layer base {
   body {
-    @apply bg-slate-50 text-neutral-900 dark:bg-neutral-950 dark:text-neutral-100 antialiased selection:bg-amber-500/30 selection:text-amber-600 dark:selection:text-amber-300 transition-colors duration-200;
+    @apply bg-[#fdfdfd] text-neutral-900 dark:bg-neutral-950 dark:text-neutral-100 antialiased selection:bg-amber-500/30 selection:text-amber-600 dark:selection:text-amber-300 transition-colors duration-200;
     font-feature-settings: "cv02", "cv03", "cv04", "cv11";
   }
 }
