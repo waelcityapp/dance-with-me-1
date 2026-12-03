@@ -1,9 +1,11 @@
+import { cairoEventStart } from '../../../shared/eventStartTime.js';
+import { recordedEventDate } from '../../../shared/eventExpiry.js';
 import { adLanguageForDisplay } from '../../../shared/adLanguage.js';
 import React, { useState } from 'react';
 import { sharingLink } from '../../../shared/adReporting.js';
 import { DanceEvent } from '../../types';
 import { useApp } from '../../context/AppContext';
-import { X, Share2, Copy, Check, MessageCircle, Send, MapPin, Calendar, ExternalLink } from 'lucide-react';
+import { X, Share2, Copy, Check, MessageCircle, Send, MapPin, ExternalLink } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 
 interface ShareModalProps {
@@ -34,15 +36,25 @@ export const ShareModal: React.FC<ShareModalProps> = ({ event, onClose }) => {
     .trim();
 
   const locationName = stripLegacyRepoLinks(isArabic ? event.location?.nameAr || '' : event.location?.nameEn || '');
-  const locationText = locationName ? `📍 ${locationName}` : '';
-  // Concise, professional share text. WhatsApp supplies the image preview,
-  // title, description, favicon, and domain separately.
-  // WhatsApp already renders the page title and description in its link preview.
-  // Keep the sent message short to avoid showing the event details twice.
+  const eventDate = recordedEventDate(event).slice(0, 10);
+  const dateOnly = cairoEventStart(eventDate, '12:00');
+  const startTime = cairoEventStart(eventDate, event.eventStartTime);
+  const locale = isArabic ? 'ar-EG' : 'en-EG';
+  const dateLabel = dateOnly ? new Intl.DateTimeFormat(locale, {
+    dateStyle: 'full', timeZone: 'Africa/Cairo',
+  }).format(new Date(dateOnly)) : '';
+  const timeLabel = startTime ? new Intl.DateTimeFormat(locale, {
+    hour: 'numeric', minute: '2-digit', hour12: true, timeZone: 'Africa/Cairo',
+  }).format(new Date(startTime)) : '';
+  const schedule = [
+    dateLabel && (isArabic ? `📅 التاريخ: ${dateLabel}` : `📅 Date: ${dateLabel}`),
+    timeLabel && (isArabic ? `🕒 يبدأ الساعة ${timeLabel} بتوقيت القاهرة` : `🕒 Starts at ${timeLabel} Cairo time`),
+  ].filter(Boolean);
   const shareCallToAction = isArabic
     ? 'تفاصيل الفعالية والحجز عبر CityEve 🎟️'
     : 'Event details and booking via CityEve 🎟️';
-  const whatsappMessage = [shareCallToAction, whatsappUrl].join('\n');
+  const shareText = [shareTitle, ...schedule, shareCallToAction].filter(Boolean).join('\n');
+  const whatsappMessage = [shareText, whatsappUrl].join('\n');
 
   const handleCopy = async () => {
     try {
@@ -57,7 +69,7 @@ export const ShareModal: React.FC<ShareModalProps> = ({ event, onClose }) => {
       try {
         await navigator.share({
           title: shareTitle,
-          text: shareCallToAction,
+          text: shareText,
           url: otherShareUrl
         });
         onClose();
@@ -131,6 +143,9 @@ export const ShareModal: React.FC<ShareModalProps> = ({ event, onClose }) => {
                 <p className="text-xs text-neutral-400 line-clamp-2 mt-0.5 leading-relaxed">
                   {descSnippet}...
                 </p>
+                {schedule.map(line => (
+                  <p key={line} className="mt-1 text-xs font-medium text-amber-300">{line}</p>
+                ))}
                 {locationName && (
                   <div className="flex items-center gap-1 text-[11px] text-amber-400/80 mt-1 truncate">
                     <MapPin className="h-3 w-3 shrink-0" />
