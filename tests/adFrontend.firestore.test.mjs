@@ -10,7 +10,7 @@ import { createAdChangeRequestsHandler } from '../api/_lib/handlers/ad-change-re
 import { createAdCleanupHandler } from '../api/_lib/handlers/cleanup-expired-ads.js';
 import { makeAdMediaPublicId, parseCloudinaryAsset, isOwnedAdMedia } from '../api/_lib/lifecycleMedia.js';
 import { signInWithEmailAndPassword, signOut } from 'firebase/auth';
-import { doc, updateDoc, getDoc } from 'firebase/firestore';
+import { collection, doc, updateDoc, getDoc, getDocs, or, query, where } from 'firebase/firestore';
 
 // Refuse to run against any real Firebase project or remotely hosted emulator.
 if (process.env.FIRESTORE_EMULATOR_HOST !== '127.0.0.1:8185' || process.env.FIREBASE_AUTH_EMULATOR_HOST !== '127.0.0.1:9195') {
@@ -508,4 +508,28 @@ test('owner proposal changes language and public contact only after administrati
   assert.equal(approved.event.descriptionAr, '');
   assert.deepEqual((await database.doc(`events/${event.id}`).get()).get('contact'), contact);
   assert.equal((await database.doc(`ad_submissions/${id}`).get()).get('contentLangMode'), 'en');
+});
+
+test('notification rules restrict guests to public announcements and members to their own inbox', async () => {
+  const fixtures = database.collection('notifications');
+  await Promise.all([
+    fixtures.doc('qa-public').set({ publicAnnouncement: true }),
+    fixtures.doc('qa-private').set({ userId: accounts.owner.uid }),
+    fixtures.doc('qa-legacy-internal').set({ type: 'system' }),
+  ]);
+  await signOut(sdk.auth);
+  const notifications = collection(sdk.db, 'notifications');
+  const publicScope = where('publicAnnouncement', '==', true);
+  assert.deepEqual((await getDocs(query(notifications, publicScope))).docs.map(item => item.id), ['qa-public']);
+  await assert.rejects(getDocs(notifications), { code: 'permission-denied' });
+  await assert.rejects(getDoc(doc(notifications, 'qa-legacy-internal')), { code: 'permission-denied' });
+  await assert.rejects(getDoc(doc(notifications, 'qa-private')), { code: 'permission-denied' });
+  await login('owner');
+  const ownerScope = where('userId', '==', accounts.owner.uid);
+  const inbox = await getDocs(query(notifications, or(publicScope, ownerScope)));
+  assert.deepEqual(inbox.docs.map(item => item.id).sort(), ['qa-private', 'qa-public']);
+  await login('other');
+  await assert.rejects(getDoc(doc(notifications, 'qa-private')), { code: 'permission-denied' });
+  await login('admin');
+  assert.equal((await getDocs(notifications)).size, 3);
 });

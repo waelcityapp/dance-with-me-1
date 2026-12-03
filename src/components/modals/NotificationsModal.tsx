@@ -15,7 +15,7 @@ export const NotificationsModal: React.FC<NotificationsModalProps> = ({ isOpen, 
   const { lang, notifications, markAllNotificationsAsRead, pushEnabled, togglePushNotifications, user } = useApp();
   const [testingChime, setTestingChime] = useState(false);
   
-  const visibleNotifications = notifications.filter(n => isNotificationForUser(n, user?.id, lang));
+  const visibleNotifications = notifications.filter(n => isNotificationForUser(n, user?.id, lang, user?.isAdmin));
 
   if (!isOpen) return null;
 

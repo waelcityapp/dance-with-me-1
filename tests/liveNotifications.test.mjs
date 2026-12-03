@@ -20,7 +20,7 @@ test('loading, deleting, modifying or restoring approval history does not replay
 test('a genuine new approval or broadcast is delivered only after server confirmation', () => {
   const track = createLiveNotificationTracker();
   const approval = notification('new-approval', { userId: 'advertiser' });
-  const broadcast = notification('new-event');
+  const broadcast = notification('new-event', { publicAnnouncement: true });
   assert.deepEqual(track([], false), []);
   assert.deepEqual(track([stored(approval, true)], false), []);
   assert.equal(track([stored(approval), stored(broadcast)], true), null);
@@ -38,4 +38,11 @@ test('a pending read update during initial sync never becomes a new alert', () =
   const approval = notification('old-approval');
   assert.deepEqual(track([stored({ ...approval, read: true }, true)], false), []);
   assert.deepEqual(track([stored(approval)], false), []);
+});
+
+test('untagged historical alerts are visible only to admins or the named recipient', () => {
+  const historical = notification('admin-invoice');
+  assert.equal(isNotificationForUser(historical), false);
+  assert.equal(isNotificationForUser(historical, 'member', 'ar'), false);
+  assert.equal(isNotificationForUser(historical, 'admin', 'ar', true), true);
 });

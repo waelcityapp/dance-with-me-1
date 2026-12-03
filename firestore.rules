@@ -174,8 +174,16 @@ service cloud.firestore {
     }
 
     match /notifications/{notificationId} {
-      allow read: if true;
-      allow write: if isAdmin();
+      function isValidNotification(data) {
+        return data.get('publicAnnouncement', false) is bool
+          && (!data.get('publicAnnouncement', false) || !data.keys().hasAny(['userId']));
+      }
+
+      allow read: if resource.data.get('publicAnnouncement', false) == true
+        || (isSignedIn() && resource.data.get('userId', '') == request.auth.uid)
+        || isAdmin();
+      allow create, update: if isAdmin() && isValidNotification(request.resource.data);
+      allow delete: if isAdmin();
     }
 
     // Analytics intentionally accepts public counter writes from the PWA.

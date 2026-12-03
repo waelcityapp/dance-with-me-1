@@ -387,21 +387,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   });
 
   // Notifications
-  const [notifications, setNotifications] = useState<NotificationItem[]>(() => {
-    try {
-      const saved = localStorage.getItem(STORAGE_KEYS.NOTIFICATIONS);
-      if (saved) return JSON.parse(saved);
-    } catch (e) {}
-    return [];
-  });
-
+  const [notifications, setNotifications] = useState<NotificationItem[]>([]);
+  const [notificationAuthUid, setNotificationAuthUid] = useState(auth.currentUser?.uid);
   const [activePushToast, setActivePushToast] = useState<NotificationItem | null>(null);
-  const notificationViewer = useRef({ userId: user?.id, lang });
+  const notificationViewer = useRef({ userId: user?.id, lang, isAdmin: user?.isAdmin === true });
 
   useEffect(() => {
-    notificationViewer.current = { userId: user?.id, lang };
-    setActivePushToast(current => current && isNotificationForUser(current, user?.id, lang) ? current : null);
-  }, [user?.id, lang]);
+    notificationViewer.current = { userId: user?.id, lang, isAdmin: user?.isAdmin === true };
+    setActivePushToast(current => current && isNotificationForUser(current, user?.id, lang, user?.isAdmin) ? current : null);
+  }, [user?.id, user?.isAdmin, lang]);
 
   const triggerPushToast = (item: NotificationItem) => {
     playNotificationChime();
@@ -542,9 +536,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   useEffect(() => {
     try {
-      localStorage.setItem(STORAGE_KEYS.NOTIFICATIONS, JSON.stringify(notifications));
+      localStorage.removeItem(STORAGE_KEYS.NOTIFICATIONS);
     } catch (e) {}
-  }, [notifications]);
+  }, []);
 
   useEffect(() => {
     try {
@@ -634,20 +628,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     
 
-    // 3. Subscribe to live notifications collection
-    const unsubNotifs = subscribeToNotifications((currentList, newNotifications) => {
-      setNotifications(currentList);
-      setActivePushToast(current => current && currentList.some(item => item.id === current.id) ? current : null);
-
-      const viewer = notificationViewer.current;
-      const incoming = newNotifications.filter(item => isNotificationForUser(item, viewer.userId, viewer.lang));
-      if (!incoming.length) return;
-      triggerPushToast(incoming[0]);
-      if ('Notification' in window && Notification.permission === 'granted') {
-        for (const item of incoming) void showNotificationItem(item, viewer.lang);
-      }
-    });
-
     // 4. Subscribe to live support messages collection
     const unsubSupport = subscribeToSupportMessages((liveMsgs) => {
       setSupportMessages(liveMsgs || []);
@@ -655,6 +635,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     // 5. Listen to Firebase Auth state changes for session persistence across reloads
     const unsubAuth = onAuthStateChanged(auth, async (firebaseUser) => {
+      setNotificationAuthUid(firebaseUser?.uid);
       if (firebaseUser && firebaseUser.email) {
         const adminEmail = ((import.meta as any).env.VITE_ADMIN_EMAIL?.trim().toLowerCase()) || 'waelvts@gmail.com';
         const isUserAdmin = firebaseUser.email.trim().toLowerCase() === adminEmail;
@@ -706,11 +687,29 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       clearTimeout(loadingTimeout);
       unsubEvents();
       unsubAssets();
-      unsubNotifs();
       unsubSupport();
       unsubAuth();
     };
   }, []);
+
+  useEffect(() => {
+    const viewerId = notificationAuthUid === user?.id ? user?.id : undefined;
+    setNotifications([]);
+    setActivePushToast(null);
+    const unsubNotifs = subscribeToNotifications((currentList, newNotifications) => {
+      setNotifications(currentList);
+      setActivePushToast(current => current && currentList.some(item => item.id === current.id) ? current : null);
+
+      const viewer = notificationViewer.current;
+      const incoming = newNotifications.filter(item => isNotificationForUser(item, viewer.userId, viewer.lang, viewer.isAdmin));
+      if (!incoming.length) return;
+      triggerPushToast(incoming[0]);
+      if ('Notification' in window && Notification.permission === 'granted') {
+        for (const item of incoming) void showNotificationItem(item, viewer.lang);
+      }
+    }, viewerId, viewerId !== undefined && user?.isAdmin === true);
+    return unsubNotifs;
+  }, [notificationAuthUid, user?.id, user?.isAdmin]);
 
   // Update HTML direction and language
   useEffect(() => {
@@ -834,7 +833,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const cleanUpDuplicateAds = countImagelessAds;
 
-  const unreadCount = notifications.filter(n => !n.read && isNotificationForUser(n, user?.id, lang)).length;
+  const unreadCount = notifications.filter(n => !n.read && isNotificationForUser(n, user?.id, lang, user?.isAdmin)).length;
 
   // Actions
   const loginUser = async (name: string, email: string, avatar?: string, customId?: string, password?: string, accountTier?: AccountTier) => {
@@ -1350,6 +1349,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const english = eventSupportsLanguage(createdEvent, 'en');
     const notification: NotificationItem = {
       id: `notif-new-${createdEvent.id}`,
+      publicAnnouncement: true,
       contentLangMode: resolveEventLanguage(createdEvent).mode ?? undefined,
       titleAr: arabic ? `🔥 إعلان جديد: ${createdEvent.titleAr}` : '',
       titleEn: english ? `🔥 New ad: ${createdEvent.titleEn}` : '',
@@ -1409,7 +1409,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const markAllNotificationsAsRead = () => {
-    const unreadIds = new Set(notifications.filter(n => !n.read && isNotificationForUser(n, user?.id, lang)).map(n => n.id));
+    const unreadIds = new Set(notifications.filter(n => !n.read && isNotificationForUser(n, user?.id, lang, user?.isAdmin)).map(n => n.id));
     setNotifications(prev => prev.map(n => unreadIds.has(n.id) ? { ...n, read: true } : n));
     for (const id of unreadIds) void markNotificationAsReadInFirestore(id);
   };

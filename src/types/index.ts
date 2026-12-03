@@ -196,6 +196,7 @@ export interface UserProfile {
 
 export interface NotificationItem {
   id: string;
+  publicAnnouncement?: boolean;
   contentLangMode?: AdContentLanguage;
   userId?: string;
   titleAr: string;
