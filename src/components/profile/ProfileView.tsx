@@ -919,6 +919,15 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
           <div className="space-y-4">
             {myUserAdSubmissions.map((sub) => {
               const linkedEvent = findLinkedEvent(sub);
+              const adType: unknown = sub.adType ?? sub.eventData?.adType ?? linkedEvent?.adType;
+              const typeLabels = lang === 'ar'
+                ? { free: 'إعلان مجاني', standard: 'إعلان عادي', vip: 'إعلان مميز VIP' }
+                : { free: 'Free ad', standard: 'Standard ad', vip: 'VIP ad' };
+              const adTypeLabel = adType === 'free' || adType === 'standard' || adType === 'vip'
+                ? typeLabels[adType]
+                : (lang === 'ar' ? 'نوع الإعلان غير مسجل' : 'Ad type not recorded');
+              const duration = sub.pricing?.days ?? linkedEvent?.adDurationDays ?? sub.eventData?.adDurationDays;
+              const cost = adType === 'free' ? 0 : sub.pricing?.total ?? sub.amount;
               const expiresAt = verifiedAdExpiry(linkedEvent, linkedEvent?.id, sub, sub.id);
               const renewal = getAdLifecycle(expiresAt, renewalNow);
               const state = getAdSubmissionState(sub, linkedEvent, renewalNow);
@@ -992,6 +1001,9 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                           state === 'pending' || state === 'paused' || state === 'unknown' ? 'bg-amber-400 text-neutral-950' : 'bg-red-500 text-slate-900 dark:text-white'
                         }`}>
                           {statusText}
+                        </span>
+                        <span className="rounded-full bg-slate-100 px-2 py-0.5 font-bold text-slate-800 dark:bg-neutral-800 dark:text-neutral-100">
+                          {adTypeLabel}
                         </span>
                         {eventReference && (
                           <span className="text-[#7d2332] dark:text-[#f4d58d] font-mono font-bold">
@@ -1408,11 +1420,23 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                         <span className="text-slate-400 dark:text-neutral-500 block">{lang === 'ar' ? 'عنوان الإعلان' : 'Ad Title'}</span>
                         <span className="text-slate-900 dark:text-white font-bold text-sm">{lang === 'ar' ? (sub.titleAr || sub.titleEn) : (sub.titleEn || sub.titleAr)}</span>
                       </div>
-                      <div>
-                        <span className="text-slate-400 dark:text-neutral-500 block">{lang === 'ar' ? 'الباقة والمدة' : 'Package & Duration'}</span>
-                        <span className="text-[#7d2332] dark:text-[#f4d58d] font-bold font-mono">
-                          {sub.pricing?.days || 3} {lang === 'ar' ? 'أيام' : 'Days'} • ({sub.pricing?.total || 250} {lang === 'ar' ? 'جنيه' : 'EGP'})
-                        </span>
+                      <div className="space-y-2">
+                        <div>
+                          <span className="block text-slate-500 dark:text-neutral-400">{lang === 'ar' ? 'مدة الإعلان' : 'Ad duration'}</span>
+                          <span className="font-semibold text-slate-900 dark:text-white">
+                            {typeof duration === 'number' && Number.isFinite(duration) && duration > 0
+                              ? (lang === 'ar' ? `${duration} أيام` : `${duration} days`)
+                              : (lang === 'ar' ? 'المدة غير مسجلة' : 'Duration not recorded')}
+                          </span>
+                        </div>
+                        <div>
+                          <span className="block text-slate-500 dark:text-neutral-400">{lang === 'ar' ? 'تكلفة الإعلان' : 'Ad cost'}</span>
+                          <span className="font-semibold text-[#7d2332] dark:text-[#f4d58d]">
+                            {typeof cost === 'number' && Number.isFinite(cost) && cost >= 0
+                              ? `${cost} ${lang === 'ar' ? 'جنيه' : 'EGP'}`
+                              : (lang === 'ar' ? 'التكلفة غير مسجلة' : 'Cost not recorded')}
+                          </span>
+                        </div>
                       </div>
                       <div>
                         <span className="text-slate-400 dark:text-neutral-500 block">{lang === 'ar' ? 'انتهاء عرض الإعلان' : 'Ad display ends'}</span>
