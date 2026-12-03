@@ -1,5 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 
+const adInputClass = "block h-12 w-full min-w-0 rounded-xl border border-neutral-300 bg-white px-3 text-base text-neutral-900 outline-none transition-colors focus:border-[#78101F] focus:ring-2 focus:ring-[#78101F]/15 dark:border-neutral-700 dark:bg-neutral-950 dark:text-white dark:focus:border-amber-400 dark:focus:ring-amber-400/20";
+const adLabelClass = "block min-w-0 space-y-2 text-sm font-semibold leading-relaxed text-neutral-800 dark:text-neutral-200";
+
 const displayDate = (value: string) => /^\d{4}-\d{2}-\d{2}$/.test(value) ? value.split('-').reverse().join('/') : '';
 
 export function DayMonthYearField({ lang, value, onChange, required = false, label }: {
@@ -17,7 +20,7 @@ export function DayMonthYearField({ lang, value, onChange, required = false, lab
   }, [value]);
   const invalidMessage = lang === 'ar' ? 'اكتب تاريخ صحيح: يوم / شهر / سنة.' : 'Enter a valid date: day / month / year.';
   return (
-    <label className="block space-y-2 text-xs font-semibold text-neutral-800 dark:text-neutral-300">
+    <label className={adLabelClass}>
       <span>{label}</span>
       <input ref={field} data-ad-date type="text" dir="ltr" inputMode="numeric" autoComplete="off"
         placeholder="DD/MM/YYYY" required={required} value={text}
@@ -37,26 +40,26 @@ export function DayMonthYearField({ lang, value, onChange, required = false, lab
           lastValue.current = iso;
           onChange(iso);
         }}
-        className="w-full min-w-0 rounded-xl border border-neutral-300 bg-white px-3 py-3 text-sm font-mono text-neutral-900 dark:border-neutral-800 dark:bg-neutral-950 dark:text-white focus:outline-none focus:border-[#78101F] dark:focus:border-amber-400" />
-      <span className="block font-normal text-neutral-500 dark:text-neutral-400">{lang === 'ar' ? 'يوم / شهر / سنة' : 'Day / month / year'}</span>
+        className={adInputClass + " tabular-nums text-center"} />
     </label>
   );
 }
 
-export function EventStartTimeField({ lang, value, onChange }: {
+export function EventStartTimeField({ lang, value, onChange, adCreation = false }: {
   lang: 'ar' | 'en';
   value: string;
   onChange: (value: string) => void;
+  adCreation?: boolean;
 }) {
   return (
-    <label className="block space-y-2 self-start text-xs font-semibold">
-      <span>{lang === 'ar' ? 'وقت البداية بتوقيت القاهرة (اختياري)' : 'Start time in Cairo (optional)'}</span>
+    <label className={adCreation ? adLabelClass : "block space-y-2 self-start text-xs font-semibold"}>
+      <span>{adCreation ? (lang === 'ar' ? 'وقت البداية (اختياري)' : 'Start time (optional)') : (lang === 'ar' ? 'وقت البداية بتوقيت القاهرة (اختياري)' : 'Start time in Cairo (optional)')}</span>
       <input
         type="time"
         dir="ltr"
         value={value}
         onChange={event => onChange(event.target.value)}
-        className="w-full rounded-xl border border-neutral-300 bg-neutral-50 px-4 py-3 text-sm text-neutral-900 dark:border-neutral-800 dark:bg-neutral-950 dark:text-white"
+        className={adCreation ? adInputClass + " tabular-nums" : "w-full rounded-xl border border-neutral-300 bg-neutral-50 px-4 py-3 text-sm text-neutral-900 dark:border-neutral-800 dark:bg-neutral-950 dark:text-white"}
       />
     </label>
   );
@@ -67,7 +70,7 @@ export function EventEndFields({ lang, date, time, onDateChange, onTimeChange, r
   onDateChange: (value: string) => void; onTimeChange: (value: string) => void;
 }) {
   const input = 'w-full rounded-xl border border-neutral-300 bg-neutral-50 px-4 py-3 text-sm text-neutral-900 dark:border-neutral-800 dark:bg-neutral-950 dark:text-white';
-  return <div className="grid gap-3 sm:grid-cols-2">
+  return <div className={dayMonthYear ? "grid grid-cols-1 gap-4 sm:grid-cols-2 sm:col-span-2" : "grid gap-3 sm:grid-cols-2"}>
     {dayMonthYear ? <DayMonthYearField lang={lang} value={date} onChange={onDateChange} required={required}
       label={required ? (lang === 'ar' ? 'تاريخ النهاية (مطلوب)' : 'End date (required)')
         : (lang === 'ar' ? 'تاريخ النهاية (لو مختلف عن البداية)' : 'End date (if different from the start date)')} /> : (
@@ -77,9 +80,9 @@ export function EventEndFields({ lang, date, time, onDateChange, onTimeChange, r
       <input type="date" dir="ltr" required={required} value={date} onChange={event => onDateChange(event.target.value)} className={input} />
     </label>
     )}
-    <label className="block space-y-2 text-xs font-semibold">
-      <span>{lang === 'ar' ? 'وقت النهاية بتوقيت القاهرة (اختياري)' : 'End time in Cairo (optional)'}</span>
-      <input type="time" dir="ltr" value={time} onChange={event => onTimeChange(event.target.value)} className={input} />
+    <label className={dayMonthYear ? adLabelClass : "block space-y-2 text-xs font-semibold"}>
+      <span>{dayMonthYear ? (lang === 'ar' ? 'وقت النهاية (اختياري)' : 'End time (optional)') : (lang === 'ar' ? 'وقت النهاية بتوقيت القاهرة (اختياري)' : 'End time in Cairo (optional)')}</span>
+      <input type="time" dir="ltr" value={time} onChange={event => onTimeChange(event.target.value)} className={dayMonthYear ? adInputClass + " tabular-nums" : input} />
     </label>
   </div>;
 }
