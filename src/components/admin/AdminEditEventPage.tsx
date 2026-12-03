@@ -525,7 +525,6 @@ export const AdminEditEventPage: React.FC<AdminEditEventPageProps> = ({ onComple
                 {lang === 'ar' ? 'تاريخ الفعالية' : 'Event Date'}
               </label>
               <input
-                required
                 type="date"
                 value={eventDate}
                 onChange={e => setEventDate(e.target.value)}
@@ -829,7 +828,6 @@ export const AdminEditEventPage: React.FC<AdminEditEventPageProps> = ({ onComple
                 {lang === 'ar' ? 'اسم المكان (عربي)' : 'Venue Name (Ar)'}
               </label>
               <input
-                required
                 type="text"
                 value={locationNameAr}
                 onChange={e => setLocationNameAr(e.target.value)}
@@ -841,7 +839,6 @@ export const AdminEditEventPage: React.FC<AdminEditEventPageProps> = ({ onComple
                 {lang === 'ar' ? 'اسم المكان (إنجليزي)' : 'Venue Name (En)'}
               </label>
               <input
-                required
                 type="text"
                 value={locationNameEn}
                 onChange={e => setLocationNameEn(e.target.value)}
@@ -857,7 +854,6 @@ export const AdminEditEventPage: React.FC<AdminEditEventPageProps> = ({ onComple
                 {lang === 'ar' ? 'العنوان (عربي)' : 'Address (Ar)'}
               </label>
               <input
-                required
                 type="text"
                 value={addressAr}
                 onChange={e => setAddressAr(e.target.value)}
@@ -869,7 +865,6 @@ export const AdminEditEventPage: React.FC<AdminEditEventPageProps> = ({ onComple
                 {lang === 'ar' ? 'العنوان (إنجليزي)' : 'Address (En)'}
               </label>
               <input
-                required
                 type="text"
                 value={addressEn}
                 onChange={e => setAddressEn(e.target.value)}
@@ -940,7 +935,6 @@ export const AdminEditEventPage: React.FC<AdminEditEventPageProps> = ({ onComple
               {lang === 'ar' ? 'رابط خرائط جوجل' : 'Google Maps URL'}
             </label>
             <input
-              required
               type="url"
               value={googleMapsUrl}
               onChange={e => setGoogleMapsUrl(e.target.value)}
@@ -955,7 +949,6 @@ export const AdminEditEventPage: React.FC<AdminEditEventPageProps> = ({ onComple
                 {lang === 'ar' ? 'المنظم' : 'Organizer'}
               </label>
               <input
-                required
                 type="text"
                 value={organizerName}
                 onChange={e => setOrganizerName(e.target.value)}
@@ -967,7 +960,6 @@ export const AdminEditEventPage: React.FC<AdminEditEventPageProps> = ({ onComple
                 {lang === 'ar' ? 'الهاتف' : 'Phone'}
               </label>
               <input
-                required
                 type="tel"
                 value={phone}
                 onChange={e => setPhone(e.target.value)}
@@ -980,7 +972,6 @@ export const AdminEditEventPage: React.FC<AdminEditEventPageProps> = ({ onComple
                 {lang === 'ar' ? 'واتساب' : 'WhatsApp'}
               </label>
               <input
-                required
                 type="tel"
                 value={whatsapp}
                 onChange={e => setWhatsapp(e.target.value)}
@@ -1032,9 +1023,14 @@ export const AdminEditEventPage: React.FC<AdminEditEventPageProps> = ({ onComple
 
         {/* Actions */}
         <div className="pt-6">
+          {!mediaUrl.trim() && (
+            <p className="mb-2 text-sm text-neutral-500">
+              {lang === 'ar' ? 'أضف صورة أو فيديو لتتمكن من نشر التعديلات.' : 'Add an image or video to publish the edits.'}
+            </p>
+          )}
           <button
             type="submit"
-            disabled={isSubmitting || isUploading || !mediaUrl || selectedStyles.length === 0}
+            disabled={isSubmitting || isUploading || !mediaUrl.trim()}
             className="w-full py-4 rounded-xl font-black text-lg bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-white shadow-xl shadow-blue-900/20 disabled:opacity-50 disabled:cursor-not-allowed transition-all cursor-pointer flex items-center justify-center gap-2"
           >
             {isSubmitting ? (

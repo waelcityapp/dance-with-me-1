@@ -417,8 +417,9 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
     setEditEventEndTime(sub.eventData?.eventEndTime ?? '');
     setEditLocationAr(sub.eventData?.location?.nameAr || '');
     setEditLocationEn(sub.eventData?.location?.nameEn || '');
-    setEditContactPhone(sub.eventData?.contact?.phone || sub.phone || '');
-    setEditContactWhatsapp(sub.eventData?.contact?.whatsapp || sub.phone || '');
+    const publishedContact = findLinkedEvent(sub)?.contact;
+    setEditContactPhone(sub.eventData?.contact?.phone ?? publishedContact?.phone ?? '');
+    setEditContactWhatsapp(sub.eventData?.contact?.whatsapp ?? publishedContact?.whatsapp ?? '');
     setEditOrganizerName(sub.eventData?.contact?.organizerName || sub.advertiserName || '');
     setEditMediaUrl(sub.eventData?.mediaUrl || sub.mediaUrl || '');
     setEditMediaType(sub.eventData?.mediaType || sub.mediaType || 'image');
@@ -528,8 +529,8 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
           contact: {
             ...eventData.contact,
             organizerName: finalOrganizerName,
-            phone: editContactPhone || eventData.contact?.phone || '',
-            whatsapp: editContactWhatsapp || eventData.contact?.whatsapp || '',
+            phone: editContactPhone.trim(),
+            whatsapp: editContactWhatsapp.trim(),
           },
           mediaUrl: mediaChanged ? editMediaUrl : eventData.mediaUrl,
           mediaType: editMediaType
