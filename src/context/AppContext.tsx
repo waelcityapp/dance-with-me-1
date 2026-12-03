@@ -51,6 +51,9 @@ import {
   showNotificationItem, 
   playNotificationChime,
   sendBroadcastPushNotification,
+  deviceAlertsEnabled,
+  pushPreferenceKey,
+  pushPreferenceChanged,
   syncPushLanguage
 } from '../lib/pushNotifications';
 
@@ -170,7 +173,6 @@ const STORAGE_KEYS = {
   USER: 'dwm_user_v1',
   NOTIFICATIONS: 'dwm_notifs_v1',
   LANG: 'dwm_lang_v1',
-  PUSH: 'dwm_push_v1',
   THEME: 'dwm_theme_v1',
   SUPPORT_MESSAGES: 'dwm_support_msgs_v1',
   FEED_VIEW_MODE: 'cityeve_feed_view_mode_v1'
@@ -236,7 +238,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const [selectedCategory, setSelectedCategory] = useState<DanceCategory>('all');
   const [pushEnabled, setPushEnabled] = useState<boolean>(() => {
-    return localStorage.getItem(STORAGE_KEYS.PUSH) === 'true';
+    return localStorage.getItem(pushPreferenceKey) === 'true';
   });
 
   const [guestAlertState, setGuestAlertState] = useState<{ isOpen: boolean; reason: GuestAlertReason }>({
@@ -548,6 +550,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   }, [supportMessages]);
 
   useEffect(() => {
+    const refresh = () => setPushEnabled(localStorage.getItem(pushPreferenceKey) === 'true');
+    window.addEventListener(pushPreferenceChanged, refresh);
+    window.addEventListener('storage', refresh);
+    return () => {
+      window.removeEventListener(pushPreferenceChanged, refresh);
+      window.removeEventListener('storage', refresh);
+    };
+  }, []);
+
+  useEffect(() => {
     syncPushLanguage(preferredLang).catch(error => console.warn('Push language sync failed:', error));
   }, [preferredLang]);
 
@@ -705,7 +717,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const incoming = newNotifications.filter(item => isNotificationForUser(item, viewer.userId, viewer.lang, viewer.isAdmin));
       if (!incoming.length) return;
       triggerPushToast(incoming[0]);
-      if ('Notification' in window && Notification.permission === 'granted') {
+      if (deviceAlertsEnabled()) {
         for (const item of incoming) void showNotificationItem(item, viewer.lang);
       }
     }, viewerId, viewerId !== undefined && user?.isAdmin === true);
@@ -1387,25 +1399,22 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     for (const id of unreadIds) void markNotificationAsReadInFirestore(id);
   };
 
+  const updatingPushPreference = useRef(false);
   const togglePushNotifications = async () => {
-    const nextVal = !pushEnabled;
-    setPushEnabled(nextVal);
-    localStorage.setItem(STORAGE_KEYS.PUSH, nextVal ? 'true' : 'false');
-    if (nextVal) {
-      try {
-        const res = await subscribeUserToPush(preferredLang);
-        if (res.success) {
-          showTestNotification(lang);
-        } else if (res.message) {
-          triggerAlert(res.message);
+    if (updatingPushPreference.current) return;
+    updatingPushPreference.current = true;
+    try {
+      if (localStorage.getItem(pushPreferenceKey) === 'true') {
+        if (!await unsubscribeUserFromPush()) {
+          triggerAlert(lang === 'ar' ? 'تعذّر إيقاف إشعارات الجهاز. حاول مرة أخرى.' : 'Could not turn off device alerts. Please try again.');
         }
-      } catch (e) {
-        console.warn('Push subscription failed:', e);
+      } else {
+        const result = await subscribeUserToPush(preferredLang);
+        if (result.success) void showTestNotification(lang).catch(error => console.warn('Test alert failed:', error));
+        else if (result.message) triggerAlert(result.message);
       }
-    } else {
-      try {
-        await unsubscribeUserFromPush();
-      } catch (e) {}
+    } finally {
+      updatingPushPreference.current = false;
     }
   };
 

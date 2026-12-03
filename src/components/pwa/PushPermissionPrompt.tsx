@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { useApp } from '../../context/AppContext';
 import { BellRing, X, ShieldCheck, Smartphone } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
-import { subscribeUserToPush } from '../../lib/pushNotifications';
+import { pushPreferenceKey, subscribeUserToPush } from '../../lib/pushNotifications';
 
 const PUSH_PERM_STATUS_KEY = 'cityeve_push_permission_status';
 const PUSH_DISMISS_COUNT_KEY = 'cityeve_push_dismiss_visit_count';
@@ -15,7 +15,7 @@ export const PushPermissionPrompt: React.FC = () => {
 
   useEffect(() => {
     // Only check in browser
-    if (typeof window === 'undefined') return;
+    if (typeof window === 'undefined' || localStorage.getItem(pushPreferenceKey) === 'false') return;
 
     // 1. Check if user already allowed/denied system browser permission, or marked as granted/allowed in localStorage
     const isBrowserGranted = typeof Notification !== 'undefined' && (Notification.permission === 'granted' || Notification.permission === 'denied');
@@ -42,21 +42,18 @@ export const PushPermissionPrompt: React.FC = () => {
 
   const handleEnable = async () => {
     setIsSubscribing(true);
-    // Mark permanently in localStorage immediately so it never shows up again on next reload
-    localStorage.setItem(PUSH_PERM_STATUS_KEY, 'granted');
-    localStorage.setItem('cityeve_push_user_allowed', 'true');
-    localStorage.removeItem(PUSH_DISMISS_COUNT_KEY);
-
     try {
-      if (typeof Notification !== 'undefined' && Notification.permission !== 'granted' && Notification.permission !== 'denied') {
-        await Notification.requestPermission();
+      const result = await subscribeUserToPush(undefined, true);
+      if (!result.success) {
+        if (result.message) alert(result.message);
+        return;
       }
-      await subscribeUserToPush(undefined, true);
-    } catch (err) {
-      console.warn('Push subscribe prompt note:', err);
+      localStorage.setItem(PUSH_PERM_STATUS_KEY, 'granted');
+      localStorage.setItem('cityeve_push_user_allowed', 'true');
+      localStorage.removeItem(PUSH_DISMISS_COUNT_KEY);
+      setIsVisible(false);
     } finally {
       setIsSubscribing(false);
-      setIsVisible(false);
     }
   };
 

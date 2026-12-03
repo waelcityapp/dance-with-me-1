@@ -95,3 +95,68 @@ test('service worker displays the same publication alert once from live and back
   await dispatch('notificationclick', { action: 'open', notification: { close() {}, data: shown[0].options.data } });
   assert.deepEqual(visited, ['https://cityeve.online/e/ad-en?lang=en']);
 });
+
+test('device preference follows confirmed subscription and unsubscription', async () => {
+  const { transformSync } = await import('esbuild');
+  const source = await readFile(new URL('../src/lib/pushNotifications.ts', import.meta.url), 'utf8');
+  const { code } = transformSync(source, { loader: 'ts', format: 'cjs' });
+  const stored = new Map();
+  const module = { exports: {} };
+  let permission = 'default';
+  let vapidKey = null;
+  let serverAccepts = false;
+  let browserUnsubscribes = false;
+  let localSubscription = null;
+  const data = subscription('qa-test-device');
+  const endpoints = [];
+  const browserSubscription = {
+    toJSON: () => data,
+    unsubscribe: async () => {
+      if (browserUnsubscribes) localSubscription = null;
+      return browserUnsubscribes;
+    },
+  };
+  const registration = { pushManager: {
+    getSubscription: async () => localSubscription,
+    subscribe: async () => (localSubscription = browserSubscription),
+  } };
+  vm.runInNewContext(code, {
+    module,
+    require: name => name === './localQa' ? { isLocalQa: false } : {},
+    window: { atob, Notification: {}, dispatchEvent() {} },
+    navigator: { serviceWorker: { getRegistration: async () => registration, ready: Promise.resolve(registration) } },
+    Notification: { requestPermission: async () => permission, get permission() { return permission; } },
+    localStorage: { getItem: key => stored.get(key) ?? null, setItem: (key, value) => stored.set(key, value) },
+    console: { warn() {} }, Event, Uint8Array,
+    fetch: async (path) => {
+      endpoints.push(path);
+      if (path === '/api/push-vapid-key') return { ok: true, json: async () => ({ publicKey: vapidKey }) };
+      return { ok: serverAccepts };
+    },
+  });
+  const { subscribeUserToPush, unsubscribeUserFromPush, syncPushLanguage, pushPreferenceKey, deviceAlertsEnabled } = module.exports;
+  assert.equal((await subscribeUserToPush('en')).success, false);
+  assert.equal(endpoints.length, 0);
+  permission = 'granted';
+  assert.equal((await subscribeUserToPush('en')).success, false);
+  vapidKey = 'YQ';
+  assert.equal((await subscribeUserToPush('en')).success, false);
+  assert.equal(stored.get(pushPreferenceKey), undefined);
+  serverAccepts = true;
+  assert.equal((await subscribeUserToPush('en')).success, true);
+  assert.equal(stored.get(pushPreferenceKey), 'true');
+  assert.equal(deviceAlertsEnabled(), true);
+  serverAccepts = false;
+  assert.equal(await unsubscribeUserFromPush(), false);
+  assert.equal(stored.get(pushPreferenceKey), 'true');
+  serverAccepts = true;
+  assert.equal(await unsubscribeUserFromPush(), true);
+  assert.equal(stored.get(pushPreferenceKey), 'false');
+  assert.equal(deviceAlertsEnabled(), false);
+  const count = endpoints.length;
+  await syncPushLanguage('ar');
+  assert.equal(endpoints.length, count);
+  browserUnsubscribes = true;
+  serverAccepts = false;
+  assert.equal(await unsubscribeUserFromPush(), true);
+});
