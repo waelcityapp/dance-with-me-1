@@ -556,10 +556,10 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
   if (!user) {
     return (
       <div className="py-16 px-4 text-center max-w-md mx-auto">
-        <div className="flex h-20 w-20 items-center justify-center rounded-3xl bg-amber-500/10 text-amber-400 mx-auto mb-4 border border-amber-500/20 shadow-lg gold-glow">
+        <div className="flex h-20 w-20 items-center justify-center rounded-3xl bg-amber-500/10 text-[#7d2332] dark:text-[#f4d58d] mx-auto mb-4 border border-amber-500/20 shadow-lg gold-glow">
           <User className="h-10 w-10" />
         </div>
-        <h2 className="text-xl font-bold text-white mb-2">
+        <h2 className="text-xl font-bold text-[#7d2332] dark:text-[#f4d58d] mb-2">
           {lang === 'ar' ? 'إنشاء حساب أو دخول إلى الحساب' : 'Create Account or Login'}
         </h2>
         <p className="text-sm text-neutral-400 mb-6 leading-relaxed">
@@ -569,7 +569,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
         </p>
         <button
           onClick={onOpenAuth}
-          className="w-full rounded-2xl bg-gradient-to-r from-amber-500 to-amber-600 py-3.5 px-6 text-sm font-bold text-neutral-950 hover:from-amber-400 hover:to-amber-500 shadow-xl gold-glow transition-all flex items-center justify-center gap-2"
+ className="w-full rounded-2xl bg-gradient-to-r from-[#5b1220] to-[#8a2636] py-3.5 px-6 text-sm font-bold text-[#f4d58d] hover:from-[#741523] hover:to-[#9a3040] transition-all flex items-center justify-center gap-2"
         >
           <Sparkles className="h-4 w-4 fill-current" />
           <span>{lang === 'ar' ? 'إنشاء حساب أو دخول إلى الحساب' : 'Create Account or Login'}</span>
@@ -608,9 +608,9 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
       <motion.div
         initial={{ opacity: 0, y: 15 }}
         animate={{ opacity: 1, y: 0 }}
-        className="relative overflow-hidden rounded-2xl border border-slate-200 bg-white p-4 shadow-sm dark:border-white/10 dark:bg-neutral-900 sm:p-5"
+        className="relative overflow-hidden rounded-2xl border border-[#d4af67]/45 bg-[#fffaf0] dark:border-[#d4af67]/25 dark:bg-neutral-900 p-4 shadow-sm sm:p-5"
       >
-        <div className="absolute -top-20 -right-20 w-40 h-40 bg-amber-500/10 blur-3xl rounded-full pointer-events-none" />
+        <div className="absolute -top-20 end-0 w-40 h-40 bg-[#d4af67]/15 blur-3xl rounded-full pointer-events-none" />
         
         <div className="relative flex flex-col items-center gap-4 sm:flex-row sm:items-start">
           <div className="flex shrink-0 flex-col items-center gap-2">
@@ -632,7 +632,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
             {!isAdminView && (
               <button 
                 onClick={() => setShowAvatarPicker(!showAvatarPicker)}
-                className="text-xs font-semibold text-amber-500 hover:text-amber-400 underline-offset-4 hover:underline transition-all"
+                className="text-xs font-semibold text-[#7d2332] dark:text-[#f4d58d] underline-offset-4 hover:underline transition-all"
               >
                 {lang === 'ar' ? 'تغيير الصورة' : 'Change Photo'}
               </button>
@@ -641,7 +641,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
 
           <div className="flex w-full flex-1 flex-col items-center text-center sm:items-start sm:text-start">
             <div className="mb-1 flex flex-col items-center gap-2 sm:flex-row sm:items-start sm:gap-3">
-              <h2 className="text-2xl font-extrabold tracking-tight text-slate-900 dark:text-white sm:text-3xl">{user.name}</h2>
+              <h2 className="text-2xl font-extrabold tracking-tight text-[#7d2332] dark:text-[#f4d58d] sm:text-3xl break-words max-w-full">{user.name}</h2>
               {user.isAdmin ? (
                 <span className="rounded-full border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px] font-bold text-slate-600 dark:border-white/10 dark:bg-neutral-800 dark:text-neutral-300">
                   {lang === 'ar' ? 'مدير المنصة (Admin)' : 'PLATFORM ADMIN'}
@@ -664,7 +664,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
               )}
 
               {user.requestedTier && user.requestedTier !== user.accountTier && (
-                <span className="rounded-lg bg-amber-500/10 px-2.5 py-1 text-[11px] font-bold text-amber-300 border border-amber-500/30 flex items-center gap-1.5 animate-pulse">
+                <span className="rounded-lg bg-amber-500/10 px-2.5 py-1 text-[11px] font-bold text-[#7d2332] dark:text-[#f4d58d] border border-amber-500/30 flex items-center gap-1.5 animate-pulse">
                   <span>⏳</span>
                   <span>
                     {lang === 'ar' 
@@ -699,18 +699,8 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                 >
                   {!isAdminView && (
                     <button
-                      onClick={() => onOpenCreateModal()}
-                  className="flex flex-1 items-center justify-center gap-2 rounded-xl bg-amber-500 px-4 py-2.5 text-sm font-bold text-neutral-950 shadow-sm transition-all hover:bg-amber-400 sm:flex-none"
-                    >
-                      <PlusCircle className="h-4 w-4" />
-                      <span>{lang === 'ar' ? 'إضافة إعلان' : 'Post Ad'}</span>
-                    </button>
-                  )}
-
-                  {!isAdminView && (
-                    <button
                       onClick={handleOpenEditProfile}
-                      className="flex flex-1 items-center justify-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-bold text-slate-700 transition-all hover:bg-slate-50 dark:border-white/10 dark:bg-neutral-800 dark:text-neutral-200 dark:hover:bg-neutral-700 sm:flex-none"
+                      className="flex flex-1 min-h-11 items-center justify-center gap-2 rounded-xl border border-[#b08d57]/40 bg-white/80 text-[#6b101c] hover:bg-[#FBF3E2] dark:border-[#d4af67]/30 dark:bg-neutral-900 dark:text-[#f4d58d] dark:hover:bg-[#42030A] px-4 py-2.5 text-sm font-bold transition-all sm:flex-none"
                     >
                       <Edit3 className="h-4 w-4" />
                       <span>{lang === 'ar' ? 'تعديل البيانات' : 'Edit Profile'}</span>
@@ -720,7 +710,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                   {!isAdminView && (
                     <button
                       onClick={logoutUser}
-                      className="w-full sm:w-auto mt-2 sm:mt-0 sm:ms-auto flex items-center justify-center gap-2 rounded-xl bg-red-500/10 border border-red-500/20 px-5 py-2.5 text-sm font-bold text-red-400 hover:bg-red-500/20 hover:text-red-300 transition-all"
+                      className="w-full sm:w-auto mt-2 sm:mt-0 sm:ms-auto flex items-center justify-center gap-2 rounded-xl bg-red-500/10 border border-red-500/20 px-5 py-2.5 text-sm font-bold text-red-700 dark:text-red-400 hover:bg-red-500/20 hover:text-red-800 dark:hover:text-red-300 transition-all"
                     >
                       <LogOut className="h-4 w-4" />
                       <span>{lang === 'ar' ? 'تسجيل الخروج' : 'Logout'}</span>
@@ -736,8 +726,8 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                   className="w-full border-t border-slate-200 dark:border-white/10 pt-5 flex flex-col items-center sm:items-start gap-3 overflow-hidden"
                 >
                   <div className="flex items-center justify-between w-full mb-2">
-                    <span className="text-xs font-mono text-amber-300 font-bold flex items-center gap-1.5">
-                      <Sparkles className="h-3.5 w-3.5 text-amber-400" />
+                    <span className="text-xs font-mono text-[#7d2332] dark:text-[#f4d58d] font-bold flex items-center gap-1.5">
+                      <Sparkles className="h-3.5 w-3.5 text-[#7d2332] dark:text-[#f4d58d]" />
                       {lang === 'ar' ? 'اختر أيقونة لملفك الشخصي:' : 'Select a Profile Avatar:'}
                     </span>
                     <button onClick={() => setShowAvatarPicker(false)} className="text-xs text-slate-500 dark:text-neutral-400 hover:text-white px-2 py-1 rounded-md bg-slate-100 dark:bg-neutral-800 border border-slate-200 dark:border-white/10">✕ {lang === 'ar' ? 'إغلاق' : 'Close'}</button>
@@ -765,9 +755,9 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                 <div className="w-full flex items-center justify-between bg-white dark:bg-neutral-950 p-3 rounded-2xl border border-slate-200 dark:border-white/10">
                   <div className="flex items-center gap-2">
                     {uploadingImage ? (
-                      <Loader2 className="h-4 w-4 text-amber-400 animate-spin" />
+                      <Loader2 className="h-4 w-4 text-[#7d2332] dark:text-[#f4d58d] animate-spin" />
                     ) : (
-                      <Camera className="h-4 w-4 text-amber-400" />
+                      <Camera className="h-4 w-4 text-[#7d2332] dark:text-[#f4d58d]" />
                     )}
                     <span className="text-xs text-slate-600 dark:text-neutral-300 font-mono">
                       {uploadingImage 
@@ -775,7 +765,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                         : (lang === 'ar' ? 'أو ارفع صورة من الجهاز/الكاميرا:' : 'Or upload from device/camera:')}
                     </span>
                   </div>
-                  <label className={`cursor-pointer rounded-xl px-3.5 py-1.5 text-xs font-bold transition-all flex items-center gap-1.5 ${uploadingImage ? 'bg-slate-100 dark:bg-neutral-800 text-slate-400 dark:text-neutral-500 border-neutral-700 pointer-events-none' : 'bg-gradient-to-r from-amber-500/20 to-amber-600/20 text-amber-300 hover:bg-amber-500/30 border border-amber-500/40'}`}>
+                  <label className={`cursor-pointer rounded-xl px-3.5 py-1.5 text-xs font-bold transition-all flex items-center gap-1.5 ${uploadingImage ? 'bg-slate-100 dark:bg-neutral-800 text-slate-400 dark:text-neutral-500 border-neutral-700 pointer-events-none' : 'bg-gradient-to-r from-amber-500/20 to-amber-600/20 text-[#7d2332] dark:text-[#f4d58d] hover:bg-amber-500/30 border border-amber-500/40'}`}>
                     <span>{lang === 'ar' ? 'اختر ملف / تصوير' : 'Choose File / Capture'}</span>
                     <input
                       type="file"
@@ -806,42 +796,42 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
 
 
       {/* Sticky Modern Tab Bar */}
-      <div className="sticky top-0 z-40 -mx-4 mb-6 border-y border-slate-200/80 bg-slate-50/95 px-4 py-3 backdrop-blur-md dark:border-white/5 dark:bg-neutral-950/90 sm:mx-0 sm:rounded-2xl sm:border sm:bg-white/95 sm:px-3 dark:sm:bg-neutral-900/90">
-        <div className="flex items-center gap-2 overflow-x-auto no-scrollbar pb-2 snap-x">
+      <div className="sticky top-0 z-40 mb-6 rounded-2xl border border-[#d4af67]/45 bg-[#fffaf0]/95 p-2 shadow-sm backdrop-blur-md dark:border-[#d4af67]/25 dark:bg-[#42030A]/95 sm:p-3">
+        <div className="grid grid-cols-2 gap-2 md:grid-cols-4">
           <button
             onClick={() => setActiveSection('booked')}
-                  className={`shrink-0 snap-start flex items-center gap-2 rounded-xl px-4 py-2.5 text-xs font-bold transition-all sm:text-sm ${activeSection === 'booked' || activeSection === 'overview' ? 'bg-amber-500 text-neutral-950 shadow-sm' : 'border border-slate-200 bg-white text-slate-500 hover:border-slate-300 hover:text-slate-900 dark:border-white/10 dark:bg-neutral-900 dark:text-neutral-400 dark:hover:text-white'}`}
+                  className={`min-w-0 flex min-h-11 items-center justify-center gap-1.5 rounded-xl px-2 py-2.5 text-xs font-bold transition-all sm:text-sm focus-visible:outline-2 focus-visible:outline-[#b08d57] ${activeSection === 'booked' || activeSection === 'overview' ? 'bg-[#5b1220] text-[#f4d58d] border border-[#b08d57] shadow-sm dark:bg-[#78101F]' : 'border border-[#b08d57]/40 bg-white/80 text-[#6b101c] hover:bg-[#FBF3E2] dark:border-[#d4af67]/30 dark:bg-neutral-900 dark:text-[#f4d58d] dark:hover:bg-[#42030A]'}`}
           >
             <Ticket className="h-4 w-4" />
             <span>{lang === 'ar' ? 'تذاكري وحجوزاتي' : 'Bookings'}</span>
-            <span className={`ml-1 rounded-full px-2 py-0.5 text-[10px] ${activeSection === 'booked' || activeSection === 'overview' ? 'bg-slate-100/80 dark:bg-neutral-950/20' : 'bg-slate-100 dark:bg-neutral-800'}`}>{activeBookings.length}</span>
+            <span className={`ms-0.5 shrink-0 rounded-full px-1.5 py-0.5 text-[10px] ${activeSection === 'booked' || activeSection === 'overview' ? 'bg-white/15 text-[#f4d58d]' : 'bg-[#d4af67]/15'}`}>{activeBookings.length}</span>
           </button>
           
           <button
             onClick={() => setActiveSection('liked')}
-            className={`shrink-0 snap-start flex items-center gap-2 rounded-xl px-4 py-2.5 text-xs font-bold transition-all sm:text-sm ${activeSection === 'liked' ? 'bg-amber-500 text-neutral-950 shadow-sm' : 'border border-slate-200 bg-white text-slate-500 hover:border-slate-300 hover:text-slate-900 dark:border-white/10 dark:bg-neutral-900 dark:text-neutral-400 dark:hover:text-white'}`}
+            className={`min-w-0 flex min-h-11 items-center justify-center gap-1.5 rounded-xl px-2 py-2.5 text-xs font-bold transition-all sm:text-sm focus-visible:outline-2 focus-visible:outline-[#b08d57] ${activeSection === 'liked' ? 'bg-[#5b1220] text-[#f4d58d] border border-[#b08d57] shadow-sm dark:bg-[#78101F]' : 'border border-[#b08d57]/40 bg-white/80 text-[#6b101c] hover:bg-[#FBF3E2] dark:border-[#d4af67]/30 dark:bg-neutral-900 dark:text-[#f4d58d] dark:hover:bg-[#42030A]'}`}
           >
             <Heart className="h-4 w-4" />
             <span>{lang === 'ar' ? 'المفضلة' : 'Favorites'}</span>
-            <span className={`ml-1 rounded-full px-2 py-0.5 text-[10px] ${activeSection === 'liked' ? 'bg-black/20' : 'bg-slate-100 dark:bg-neutral-800'}`}>{likedEvents.length}</span>
+            <span className={`ms-0.5 shrink-0 rounded-full px-1.5 py-0.5 text-[10px] ${activeSection === 'liked' ? 'bg-white/15 text-[#f4d58d]' : 'bg-[#d4af67]/15'}`}>{likedEvents.length}</span>
           </button>
           
           <button
             onClick={() => setActiveSection('ads')}
-            className={`shrink-0 snap-start flex items-center gap-2 rounded-xl px-4 py-2.5 text-xs font-bold transition-all sm:text-sm ${activeSection === 'ads' ? 'bg-amber-500 text-neutral-950 shadow-sm' : 'border border-slate-200 bg-white text-slate-500 hover:border-slate-300 hover:text-slate-900 dark:border-white/10 dark:bg-neutral-900 dark:text-neutral-400 dark:hover:text-white'}`}
+            className={`min-w-0 flex min-h-11 items-center justify-center gap-1.5 rounded-xl px-2 py-2.5 text-xs font-bold transition-all sm:text-sm focus-visible:outline-2 focus-visible:outline-[#b08d57] ${activeSection === 'ads' ? 'bg-[#5b1220] text-[#f4d58d] border border-[#b08d57] shadow-sm dark:bg-[#78101F]' : 'border border-[#b08d57]/40 bg-white/80 text-[#6b101c] hover:bg-[#FBF3E2] dark:border-[#d4af67]/30 dark:bg-neutral-900 dark:text-[#f4d58d] dark:hover:bg-[#42030A]'}`}
           >
             <FileText className="h-4 w-4" />
-            <span>{lang === 'ar' ? 'إعلاناتي VIP' : 'My Ads'}</span>
-            <span className={`ml-1 rounded-full px-2 py-0.5 text-[10px] ${activeSection === 'ads' ? 'bg-slate-100/80 dark:bg-neutral-950/20' : 'bg-slate-100 dark:bg-neutral-800'}`}>{myUserAdSubmissions.length}</span>
+            <span>{lang === 'ar' ? 'إعلاناتي' : 'My Ads'}</span>
+            <span className={`ms-0.5 shrink-0 rounded-full px-1.5 py-0.5 text-[10px] ${activeSection === 'ads' ? 'bg-white/15 text-[#f4d58d]' : 'bg-[#d4af67]/15'}`}>{myUserAdSubmissions.length}</span>
           </button>
 
           <button
             onClick={() => setActiveSection('support')}
-            className={`shrink-0 snap-start flex items-center gap-2 rounded-xl px-4 py-2.5 text-xs font-bold transition-all sm:text-sm ${activeSection === 'support' ? 'bg-amber-500 text-neutral-950 shadow-sm' : 'border border-slate-200 bg-white text-slate-500 hover:border-slate-300 hover:text-slate-900 dark:border-white/10 dark:bg-neutral-900 dark:text-neutral-400 dark:hover:text-white'}`}
+            className={`min-w-0 flex min-h-11 items-center justify-center gap-1.5 rounded-xl px-2 py-2.5 text-xs font-bold transition-all sm:text-sm focus-visible:outline-2 focus-visible:outline-[#b08d57] ${activeSection === 'support' ? 'bg-[#5b1220] text-[#f4d58d] border border-[#b08d57] shadow-sm dark:bg-[#78101F]' : 'border border-[#b08d57]/40 bg-white/80 text-[#6b101c] hover:bg-[#FBF3E2] dark:border-[#d4af67]/30 dark:bg-neutral-900 dark:text-[#f4d58d] dark:hover:bg-[#42030A]'}`}
           >
             <MessageSquare className="h-4 w-4" />
             <span>{lang === 'ar' ? 'الدعم الفني' : 'Support'}</span>
-            <span className={`ml-1 rounded-full px-2 py-0.5 text-[10px] ${activeSection === 'support' ? 'bg-black/20' : 'bg-slate-100 dark:bg-neutral-800'}`}>{mySupportMessages.length}</span>
+            <span className={`ms-0.5 shrink-0 rounded-full px-1.5 py-0.5 text-[10px] ${activeSection === 'support' ? 'bg-white/15 text-[#f4d58d]' : 'bg-[#d4af67]/15'}`}>{mySupportMessages.length}</span>
           </button>
 
         </div>
@@ -850,16 +840,16 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
       <div className="space-y-6">
 
       {activeSection === 'ads' && (
-      <div className="rounded-3xl border-2 border-amber-500/40 bg-slate-50 dark:bg-neutral-900 dark:bg-gradient-to-br dark:from-neutral-900 dark:via-neutral-900/95 dark:to-amber-950/20 p-6 sm:p-8 shadow-2xl gold-glow space-y-6">
+      <div className="rounded-2xl border border-[#d4af67]/45 bg-[#fffaf0] dark:border-[#d4af67]/25 dark:bg-neutral-900 p-4 sm:p-6 shadow-sm space-y-5">
         <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 border-b border-slate-200 dark:border-white/10 pb-4">
           <div className="flex items-center gap-3">
-            <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-gradient-to-tr from-amber-500 to-amber-300 text-neutral-950 shadow-lg gold-glow shrink-0">
+            <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-[#5b1220] text-[#f4d58d] border border-[#b08d57]/60 shrink-0">
               <FileText className="h-6 w-6 stroke-[2.5]" />
             </div>
             <div>
               <div className="flex items-center gap-2">
-                <h3 className="text-lg sm:text-xl font-extrabold text-slate-900 dark:text-white">
-                  {lang === 'ar' ? `إعلاناتي وفواتيري (${myUserAdSubmissions.length})` : `My Ads & Invoices (${myUserAdSubmissions.length})`}
+                <h3 className="text-lg sm:text-xl font-extrabold text-[#7d2332] dark:text-[#f4d58d]">
+                  {lang === 'ar' ? `إعلاناتي (${myUserAdSubmissions.length})` : `My Ads (${myUserAdSubmissions.length})`}
                 </h3>
               </div>
               <p className="text-xs text-slate-600 dark:text-neutral-300 mt-1 leading-relaxed">
@@ -870,20 +860,23 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
             </div>
           </div>
           
-          <div className="flex items-center gap-2 shrink-0 flex-wrap">
-            <button
-              onClick={handleCleanUpClutter}
-              className="flex items-center gap-2 rounded-xl bg-slate-100 dark:bg-neutral-800 border border-red-500/30 px-3 py-2.5 text-xs font-bold text-red-300 hover:bg-red-500/20 hover:border-red-500 transition-all cursor-pointer shadow-md"
-              title="حذف الإعلانات المكررة وبدون صور"
-            >
-              <Info className="h-4 w-4" />
-              <span>{lang === 'ar' ? 'فحص الطلبات بدون وسائط' : 'Check submissions without media'}</span>
-            </button>
+          <div className="flex w-full sm:w-auto items-center gap-2 flex-wrap">
+            {contextUser?.isAdmin && (
+              <button
+                type="button"
+                onClick={handleCleanUpClutter}
+                className="flex min-h-11 items-center gap-2 rounded-xl border border-[#b08d57]/40 bg-white/80 text-[#6b101c] hover:bg-[#FBF3E2] dark:border-[#d4af67]/30 dark:bg-neutral-900 dark:text-[#f4d58d] dark:hover:bg-[#42030A] px-3 py-2.5 text-xs font-bold transition-all cursor-pointer"
+                title={lang === 'ar' ? 'قراءة عدد الطلبات بدون وسائط فقط' : 'Read count of submissions without media'}
+              >
+                <Info className="h-4 w-4 shrink-0" />
+                <span>{lang === 'ar' ? 'فحص الطلبات بدون وسائط' : 'Check submissions without media'}</span>
+              </button>
+            )}
 
             {myUserAdSubmissions.length > 0 && (
               <button
                 onClick={handleDeleteAllAdSubmissions}
-                className="flex items-center gap-2 rounded-xl bg-red-600/10 border border-red-500/30 px-3 py-2.5 text-xs font-bold text-red-400 hover:bg-red-600 hover:text-white transition-all cursor-pointer shadow-md"
+                className="flex items-center gap-2 rounded-xl bg-red-600/10 border border-red-500/30 px-3 py-2.5 text-xs font-bold text-red-700 dark:text-red-400 hover:bg-red-600 hover:text-white transition-all cursor-pointer shadow-md"
                 title={lang === 'ar' ? 'حذف جميع الإعلانات والفواتير بشكل نهائي' : 'Delete all ads and invoices permanently'}
               >
                 <Trash2 className="h-4 w-4" />
@@ -891,19 +884,24 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
               </button>
             )}
 
-            <button
-              onClick={() => onOpenCreateModal('vip')}
-              className="flex items-center gap-2 rounded-xl bg-gradient-to-r from-amber-500 to-amber-600 px-4 py-2.5 text-xs font-extrabold text-neutral-950 hover:from-amber-400 hover:to-amber-500 shadow-md gold-glow transition-all shrink-0 cursor-pointer"
-            >
-              <PlusCircle className="h-4 w-4" />
-              <span>{lang === 'ar' ? '+ إعلان VIP جديد' : '+ New VIP Ad'}</span>
-            </button>
+            {!isAdminView && (
+              <button
+                type="button"
+                onClick={() => onOpenCreateModal()}
+ className="flex min-h-11 w-full sm:w-auto items-center justify-center gap-2 rounded-xl bg-gradient-to-r from-[#5b1220] to-[#8a2636] text-[#f4d58d] border border-[#b08d57]/60 hover:from-[#741523] hover:to-[#9a3040] px-4 py-2.5 text-sm font-extrabold shadow-sm transition-all cursor-pointer focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#b08d57]"
+              >
+                <PlusCircle className="h-5 w-5 shrink-0" />
+                <span>{lang === 'ar' ? 'إضافة إعلان' : 'Post an Ad'}</span>
+              </button>
+            )}
           </div>
         </div>
 
         {myUserAdSubmissions.length === 0 ? (
-          <div className="rounded-2xl border border-slate-200/80 dark:border-white/5 bg-white/90 dark:bg-neutral-900/50 p-8 text-center text-slate-400 dark:text-neutral-500 text-sm">
-            {lang === 'ar' ? 'لم تقم بإرسال أي إعلانات VIP بعد. اضغط على زر "إضافة إعلان" للبدء!' : 'No VIP ad submissions yet. Click "Post Ad" to start promoting!'}
+          <div className="rounded-2xl border border-[#d4af67]/35 bg-white/70 dark:bg-neutral-950/50 dark:border-[#d4af67]/20 p-6 sm:p-8 text-center">
+            <FileText className="mx-auto mb-3 h-9 w-9 text-[#7d2332] dark:text-[#f4d58d]" />
+            <p className="text-sm font-bold text-[#7d2332] dark:text-[#f4d58d]">{lang === 'ar' ? 'لا توجد إعلانات حتى الآن' : 'No ads yet'}</p>
+            {!isAdminView && <p className="mt-1 text-xs text-[#765c54] dark:text-neutral-300">{lang === 'ar' ? 'أضف إعلانك الأول وتابع حالته من هنا.' : 'Post your first ad and track its status here.'}</p>}
           </div>
         ) : (
           <div className="space-y-4">
@@ -973,7 +971,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                         {lang === 'ar' ? (sub.eventData?.titleAr || sub.titleAr) : (sub.eventData?.titleEn || sub.titleEn)}
                       </h3>
                       <div className="flex items-center gap-2 flex-wrap text-[10px] sm:text-xs">
-                        <span className="text-amber-400 font-mono font-bold">
+                        <span className="text-[#7d2332] dark:text-[#f4d58d] font-mono font-bold">
                           #{sub.invoiceNumber}
                         </span>
                         <span className={`px-2 py-0.5 rounded-full font-bold uppercase ${
@@ -984,7 +982,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                           {statusText}
                         </span>
                         {eventReference && (
-                          <span className="text-indigo-400 font-mono font-bold">
+                          <span className="text-[#7d2332] dark:text-[#f4d58d] font-mono font-bold">
                             {lang === 'ar' ? `المرجعي: ${eventReference}` : `Ref: ${eventReference}`}
                           </span>
                         )}
@@ -1008,7 +1006,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                       ? (lang === 'ar' ? 'المدة المتبقية قبل الحذف النهائي: ' : 'Time remaining before permanent deletion: ') + formatRenewalCountdown(rejectedDeadline, renewalNow, lang)
                       : (lang === 'ar' ? 'انتهت مهلة الإعلان المرفوض.' : 'The rejected ad deadline has passed.')}</p>}
                     {canResubmit && <button type="button" onClick={() => { setExpandedSubId(sub.id); handleStartEdit(sub); }}
-                      className="min-h-10 w-full rounded-lg bg-amber-600 px-4 py-2 font-semibold text-white sm:w-auto">{lang === 'ar' ? 'تعديل الإعلان وإعادة إرساله للمراجعة' : 'Edit and resubmit for review'}</button>}
+                      className="min-h-10 w-full rounded-lg bg-[#5b1220] hover:bg-[#8a2636] px-4 py-2 font-semibold text-white sm:w-auto">{lang === 'ar' ? 'تعديل الإعلان وإعادة إرساله للمراجعة' : 'Edit and resubmit for review'}</button>}
                   </section>}
                   <AnimatePresence>
                     {eventsVerified && isExpired && (
@@ -1030,7 +1028,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                           : (lang === 'ar' ? 'انتهت مهلة طلب التجديد.' : 'The renewal window has ended.')}</p>}
                         {canRenew && linkedEvent && <button type="button"
                           onClick={() => onOpenRenewal?.({ submission: sub, event: linkedEvent })}
-                          className="min-h-10 w-full rounded-lg bg-amber-600 px-4 py-2 font-bold text-white sm:w-auto">
+                          className="min-h-10 w-full rounded-lg bg-[#5b1220] hover:bg-[#8a2636] px-4 py-2 font-bold text-white sm:w-auto">
                           {renewalPending
                             ? (lang === 'ar' ? 'استكمال طلب التجديد' : 'Complete renewal request')
                             : (lang === 'ar' ? 'طلب تجديد الإعلان' : 'Request ad renewal')}
@@ -1049,11 +1047,11 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
 
                   <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 border-b border-slate-200 dark:border-white/10 pb-4 mb-4">
                     <div className="flex items-center gap-2.5 flex-wrap">
-                      <span className="px-3 py-1 rounded-xl bg-slate-100 dark:bg-neutral-800 text-amber-400 font-mono text-xs font-bold border border-slate-200 dark:border-white/10">
+                      <span className="px-3 py-1 rounded-xl bg-slate-100 dark:bg-neutral-800 text-[#7d2332] dark:text-[#f4d58d] font-mono text-xs font-bold border border-slate-200 dark:border-white/10">
                         {sub.invoiceNumber}
                       </span>
                       {eventReference && (
-                        <span className="px-3 py-1 rounded-xl bg-indigo-950/80 text-indigo-400 font-mono text-xs font-black border border-indigo-500/20">
+                        <span className="px-3 py-1 rounded-xl bg-[#FBF3E2] dark:bg-[#42030A]/50 text-[#7d2332] dark:text-[#f4d58d] font-mono text-xs font-black border border-[#d4af67]/40">
                           {lang === 'ar' ? `الرقم المرجعي: ${eventReference}` : `Ref No: ${eventReference}`}
                         </span>
                       )}
@@ -1087,7 +1085,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                     </div>
 
                     <div className="text-xs text-slate-500 dark:text-neutral-400 font-mono flex items-center gap-1.5">
-                      <Clock className="h-3.5 w-3.5 text-amber-400" />
+                      <Clock className="h-3.5 w-3.5 text-[#7d2332] dark:text-[#f4d58d]" />
                       <span>{submissionDate === undefined
                         ? (lang === 'ar' ? 'التاريخ غير متاح' : 'Date unavailable')
                         : new Date(submissionDate).toLocaleDateString(lang === 'ar' ? 'ar-EG' : 'en-US')}</span>
@@ -1097,21 +1095,21 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                   {/* Ad Details or Editing Form */}
                   {isEditing ? (
                     <div className="space-y-4 mb-5 p-4 rounded-2xl bg-white dark:bg-neutral-950 border border-amber-500/40">
-                      <h4 className="text-sm font-bold text-amber-400 flex items-center gap-2">
+                      <h4 className="text-sm font-bold text-[#7d2332] dark:text-[#f4d58d] flex items-center gap-2">
                         <Edit3 className="h-4 w-4" />
-                        <span>{lang === 'ar' ? 'تعديل بيانات الإعلان الفاخر' : 'Edit VIP Ad Details'}</span>
+                        <span>{lang === 'ar' ? 'تعديل بيانات الإعلان' : 'Edit Ad Details'}</span>
                       </h4>
 
                       {sub.eventRef && (
-                        <div className="mb-2 p-3 rounded-xl border border-indigo-500/20 bg-indigo-500/5">
-                          <label className="text-xs font-bold text-indigo-400 block mb-1">
+                        <div className="mb-2 p-3 rounded-xl border border-[#d4af67]/40 bg-[#d4af67]/10">
+                          <label className="text-xs font-bold text-[#7d2332] dark:text-[#f4d58d] block mb-1">
                             {lang === 'ar' ? 'كود الحدث (الرقم المرجعي)' : 'Event Code (Reference)'}
                           </label>
                           <input
                             disabled
                             type="text"
                             value={sub.eventRef}
-                            className="w-full rounded-xl bg-white/90 dark:bg-neutral-900/50 border border-indigo-500/30 px-3.5 py-2 text-indigo-300 font-mono font-bold select-all focus:outline-none opacity-80 cursor-not-allowed"
+                            className="w-full rounded-xl bg-white/90 dark:bg-neutral-900/50 border border-[#d4af67]/40 px-3.5 py-2 text-[#7d2332] dark:text-[#f4d58d] font-mono font-bold select-all focus:outline-none opacity-80 cursor-not-allowed"
                           />
                         </div>
                       )}
@@ -1124,7 +1122,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                           spellCheck={false}
                           value={editTitleAr}
                           onChange={e => setEditTitleAr(e.target.value)}
-                          className="w-full rounded-xl bg-slate-50 dark:bg-neutral-900 border border-slate-200 dark:border-white/10 px-3.5 py-2 text-sm text-slate-900 dark:text-white focus:border-amber-500 focus:outline-none"
+                          className="w-full rounded-xl bg-slate-50 dark:bg-neutral-900 border border-slate-200 dark:border-white/10 px-3.5 py-2 text-sm text-slate-900 dark:text-white focus:border-[#b08d57] focus:outline-none"
                         />
                       </div>
                       <div>
@@ -1136,7 +1134,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                           spellCheck={false}
                           value={editTitleEn}
                           onChange={e => setEditTitleEn(e.target.value)}
-                          className="w-full rounded-xl bg-slate-50 dark:bg-neutral-900 border border-slate-200 dark:border-white/10 px-3.5 py-2 text-sm text-slate-900 dark:text-white focus:border-amber-500 focus:outline-none"
+                          className="w-full rounded-xl bg-slate-50 dark:bg-neutral-900 border border-slate-200 dark:border-white/10 px-3.5 py-2 text-sm text-slate-900 dark:text-white focus:border-[#b08d57] focus:outline-none"
                         />
                       </div>
                       
@@ -1152,7 +1150,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                           }}
                           maxLength={500}
                           rows={3}
-                          className="w-full rounded-xl bg-slate-50 dark:bg-neutral-900 border border-slate-200 dark:border-white/10 px-3.5 py-2 text-sm text-slate-900 dark:text-white focus:border-amber-500 focus:outline-none resize-none"
+                          className="w-full rounded-xl bg-slate-50 dark:bg-neutral-900 border border-slate-200 dark:border-white/10 px-3.5 py-2 text-sm text-slate-900 dark:text-white focus:border-[#b08d57] focus:outline-none resize-none"
                         />
                         <div className="flex justify-between items-center mt-1 px-1">
                           <span className={`text-[11px] transition-colors duration-200 ${500 - editDescAr.length <= 50 ? 'text-red-500 font-bold' : 'text-blue-400 font-medium'}`}>
@@ -1178,7 +1176,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                           }}
                           maxLength={500}
                           rows={3}
-                          className="w-full rounded-xl bg-slate-50 dark:bg-neutral-900 border border-slate-200 dark:border-white/10 px-3.5 py-2 text-sm text-slate-900 dark:text-white focus:border-amber-500 focus:outline-none resize-none text-left"
+                          className="w-full rounded-xl bg-slate-50 dark:bg-neutral-900 border border-slate-200 dark:border-white/10 px-3.5 py-2 text-sm text-slate-900 dark:text-white focus:border-[#b08d57] focus:outline-none resize-none text-left"
                           dir="ltr"
                         />
                         <div className="flex justify-between items-center mt-1 px-1">
@@ -1203,7 +1201,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                             type="text"
                             value={editPriceAr}
                             onChange={e => setEditPriceAr(e.target.value)}
-                            className="w-full rounded-xl bg-slate-50 dark:bg-neutral-900 border border-slate-200 dark:border-white/10 px-3.5 py-2 text-sm text-slate-900 dark:text-white focus:border-amber-500 focus:outline-none"
+                            className="w-full rounded-xl bg-slate-50 dark:bg-neutral-900 border border-slate-200 dark:border-white/10 px-3.5 py-2 text-sm text-slate-900 dark:text-white focus:border-[#b08d57] focus:outline-none"
                             placeholder="مثال: ١٠٠ درهم"
                           />
                         </div>
@@ -1213,7 +1211,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                             type="text"
                             value={editPriceEn}
                             onChange={e => setEditPriceEn(e.target.value)}
-                            className="w-full rounded-xl bg-slate-50 dark:bg-neutral-900 border border-slate-200 dark:border-white/10 px-3.5 py-2 text-sm text-slate-900 dark:text-white focus:border-amber-500 focus:outline-none text-left"
+                            className="w-full rounded-xl bg-slate-50 dark:bg-neutral-900 border border-slate-200 dark:border-white/10 px-3.5 py-2 text-sm text-slate-900 dark:text-white focus:border-[#b08d57] focus:outline-none text-left"
                             dir="ltr"
                             placeholder="e.g. 100 AED"
                           />
@@ -1227,7 +1225,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                           type="date"
                           value={editEventDate}
                           onChange={e => setEditEventDate(e.target.value)}
-                          className="w-full rounded-xl bg-slate-50 dark:bg-neutral-900 border border-slate-200 dark:border-white/10 px-3.5 py-2 text-sm text-slate-900 dark:text-white focus:border-amber-500 focus:outline-none text-left"
+                          className="w-full rounded-xl bg-slate-50 dark:bg-neutral-900 border border-slate-200 dark:border-white/10 px-3.5 py-2 text-sm text-slate-900 dark:text-white focus:border-[#b08d57] focus:outline-none text-left"
                           dir="ltr"
                         />
                       </div>
@@ -1244,7 +1242,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                             type="text"
                             value={editLocationAr}
                             onChange={e => setEditLocationAr(e.target.value)}
-                            className="w-full rounded-xl bg-slate-50 dark:bg-neutral-900 border border-slate-200 dark:border-white/10 px-3.5 py-2 text-sm text-slate-900 dark:text-white focus:border-amber-500 focus:outline-none"
+                            className="w-full rounded-xl bg-slate-50 dark:bg-neutral-900 border border-slate-200 dark:border-white/10 px-3.5 py-2 text-sm text-slate-900 dark:text-white focus:border-[#b08d57] focus:outline-none"
                             placeholder="مثال: دبي مارينا"
                           />
                         </div>
@@ -1254,7 +1252,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                             type="text"
                             value={editLocationEn}
                             onChange={e => setEditLocationEn(e.target.value)}
-                            className="w-full rounded-xl bg-slate-50 dark:bg-neutral-900 border border-slate-200 dark:border-white/10 px-3.5 py-2 text-sm text-slate-900 dark:text-white focus:border-amber-500 focus:outline-none text-left"
+                            className="w-full rounded-xl bg-slate-50 dark:bg-neutral-900 border border-slate-200 dark:border-white/10 px-3.5 py-2 text-sm text-slate-900 dark:text-white focus:border-[#b08d57] focus:outline-none text-left"
                             dir="ltr"
                             placeholder="e.g. Dubai Marina"
                           />
@@ -1271,7 +1269,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                             type="text"
                             value={editOrganizerName}
                             onChange={e => setEditOrganizerName(e.target.value)}
-                            className="w-full rounded-xl bg-slate-50 dark:bg-neutral-900 border border-slate-200 dark:border-white/10 px-3.5 py-2 text-sm text-slate-900 dark:text-white focus:border-amber-500 focus:outline-none"
+                            className="w-full rounded-xl bg-slate-50 dark:bg-neutral-900 border border-slate-200 dark:border-white/10 px-3.5 py-2 text-sm text-slate-900 dark:text-white focus:border-[#b08d57] focus:outline-none"
                             placeholder={lang === 'ar' ? 'اسم المنظم أو الأكاديمية...' : 'Organizer or academy name...'}
                           />
                         </div>
@@ -1283,7 +1281,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                               type="tel"
                               value={editContactPhone}
                               onChange={e => setEditContactPhone(e.target.value)}
-                              className="w-full rounded-xl bg-slate-50 dark:bg-neutral-900 border border-slate-200 dark:border-white/10 px-3.5 py-2 text-sm text-slate-900 dark:text-white focus:border-amber-500 focus:outline-none text-left"
+                              className="w-full rounded-xl bg-slate-50 dark:bg-neutral-900 border border-slate-200 dark:border-white/10 px-3.5 py-2 text-sm text-slate-900 dark:text-white focus:border-[#b08d57] focus:outline-none text-left"
                               dir="ltr"
                               placeholder="971..."
                             />
@@ -1294,7 +1292,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                               type="tel"
                               value={editContactWhatsapp}
                               onChange={e => setEditContactWhatsapp(e.target.value)}
-                              className="w-full rounded-xl bg-slate-50 dark:bg-neutral-900 border border-slate-200 dark:border-white/10 px-3.5 py-2 text-sm text-slate-900 dark:text-white focus:border-amber-500 focus:outline-none text-left"
+                              className="w-full rounded-xl bg-slate-50 dark:bg-neutral-900 border border-slate-200 dark:border-white/10 px-3.5 py-2 text-sm text-slate-900 dark:text-white focus:border-[#b08d57] focus:outline-none text-left"
                               dir="ltr"
                               placeholder="971..."
                             />
@@ -1311,14 +1309,14 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                           <button
                             type="button"
                             onClick={() => setEditMediaType('image')}
-                            className={`flex-1 py-1.5 text-xs font-bold rounded-lg transition-colors ${editMediaType === 'image' ? 'bg-indigo-600 text-slate-900 dark:text-white' : 'bg-slate-100 dark:bg-neutral-800 text-slate-500 dark:text-neutral-400'}`}
+                            className={`flex-1 py-1.5 text-xs font-bold rounded-lg transition-colors ${editMediaType === 'image' ? 'bg-[#5b1220] text-[#f4d58d]' : 'bg-slate-100 dark:bg-neutral-800 text-slate-500 dark:text-neutral-400'}`}
                           >
                             Image
                           </button>
                           <button
                             type="button"
                             onClick={() => setEditMediaType('video')}
-                            className={`flex-1 py-1.5 text-xs font-bold rounded-lg transition-colors ${editMediaType === 'video' ? 'bg-indigo-600 text-slate-900 dark:text-white' : 'bg-slate-100 dark:bg-neutral-800 text-slate-500 dark:text-neutral-400'}`}
+                            className={`flex-1 py-1.5 text-xs font-bold rounded-lg transition-colors ${editMediaType === 'video' ? 'bg-[#5b1220] text-[#f4d58d]' : 'bg-slate-100 dark:bg-neutral-800 text-slate-500 dark:text-neutral-400'}`}
                           >
                             Video
                           </button>
@@ -1330,7 +1328,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                             value={editMediaUrl}
                             onChange={(e) => setEditMediaUrl(e.target.value)}
                             placeholder="https://..."
-                            className="flex-1 rounded-xl bg-slate-50 dark:bg-neutral-900 border border-slate-200 dark:border-white/10 px-3.5 py-2 text-sm text-slate-900 dark:text-white focus:border-amber-500 focus:outline-none"
+                            className="flex-1 rounded-xl bg-slate-50 dark:bg-neutral-900 border border-slate-200 dark:border-white/10 px-3.5 py-2 text-sm text-slate-900 dark:text-white focus:border-[#b08d57] focus:outline-none"
                           />
                           <label className="flex items-center justify-center px-4 py-2 rounded-xl bg-slate-100 dark:bg-neutral-800 hover:bg-neutral-700 text-slate-900 dark:text-white cursor-pointer transition-all border border-neutral-700 disabled:opacity-50">
                             {isUploadingMedia ? (
@@ -1389,7 +1387,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                       </div>
                       <div>
                         <span className="text-slate-400 dark:text-neutral-500 block">{lang === 'ar' ? 'الباقة والمدة' : 'Package & Duration'}</span>
-                        <span className="text-amber-400 font-bold font-mono">
+                        <span className="text-[#7d2332] dark:text-[#f4d58d] font-bold font-mono">
                           {sub.pricing?.days || 3} {lang === 'ar' ? 'أيام' : 'Days'} • ({sub.pricing?.total || 250} {lang === 'ar' ? 'جنيه' : 'EGP'})
                         </span>
                       </div>
@@ -1414,9 +1412,9 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                       const totalRevenue = eventBookings.reduce((sum, b) => sum + (Number(b.totalAmount) || 0), 0);
 
                       return (
-                        <div className="mt-4 p-4 rounded-2xl bg-indigo-950/30 border border-indigo-500/30 text-xs space-y-3 mb-4 shadow-md">
+                        <div className="mt-4 p-4 rounded-2xl bg-[#FBF3E2] dark:bg-[#42030A]/50 border border-[#d4af67]/40 text-xs space-y-3 mb-4 shadow-md">
                           <div className="flex items-center justify-between flex-wrap gap-2">
-                            <h5 className="font-bold text-indigo-400 flex items-center gap-1.5 uppercase tracking-wider text-[11px]">
+                            <h5 className="font-bold text-[#7d2332] dark:text-[#f4d58d] flex items-center gap-1.5 uppercase tracking-wider text-[11px]">
                               <Sparkles className="h-3.5 w-3.5" />
                               <span>{user?.isAdmin ? (lang === 'ar' ? '📊 إحصائيات وحجوزات الفعالية' : '📊 Real Event Stats & Bookings') : (lang === 'ar' ? '📊 إحصائيات الحضور الفعلي' : '📊 Actual Attendance Stats')}</span>
                             </h5>
@@ -1439,7 +1437,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                             <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 pt-1">
                               <div className="bg-white/95 dark:bg-neutral-900/80 p-3 rounded-xl border border-slate-200/80 dark:border-white/5">
                                 <span className="text-slate-500 dark:text-neutral-400 text-[10px] block font-bold mb-0.5">{lang === 'ar' ? 'إجمالي الحجوزات' : 'Total Booked'}</span>
-                                <span className="text-amber-400 font-black text-sm font-mono block">
+                                <span className="text-[#7d2332] dark:text-[#f4d58d] font-black text-sm font-mono block">
                                   {totalBookedPax} <span className="text-[10px] font-sans font-normal text-slate-600 dark:text-neutral-300">{lang === 'ar' ? 'أفراد' : 'pax'}</span>
                                 </span>
                                 <span className="text-[10px] text-slate-400 dark:text-neutral-500 block font-mono">({totalBookedCount} {lang === 'ar' ? 'حجز' : 'bkgs'})</span>
@@ -1455,7 +1453,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
 
                               <div className="bg-white/95 dark:bg-neutral-900/80 p-3 rounded-xl border border-slate-200/80 dark:border-white/5 col-span-2 sm:col-span-1">
                                 <span className="text-slate-500 dark:text-neutral-400 text-[10px] block font-bold mb-0.5">{lang === 'ar' ? 'إجمالي التحصيل' : 'Total Price'}</span>
-                                <span className="text-amber-300 font-black text-sm font-mono block">
+                                <span className="text-[#7d2332] dark:text-[#f4d58d] font-black text-sm font-mono block">
                                   {totalRevenue.toLocaleString()} <span className="text-[10px] font-sans font-normal text-slate-600 dark:text-neutral-300">{lang === 'ar' ? 'ج.م' : 'EGP'}</span>
                                 </span>
                                 <span className="text-[10px] text-slate-400 dark:text-neutral-500 block">{lang === 'ar' ? 'قيمة الحجوزات' : 'Total revenue'}</span>
@@ -1473,7 +1471,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
 
                               <div className="bg-white/95 dark:bg-neutral-900/80 p-3 rounded-xl border border-slate-200/80 dark:border-white/5">
                                 <span className="text-slate-500 dark:text-neutral-400 text-[10px] block font-bold mb-0.5">{lang === 'ar' ? 'عمليات الدخول' : 'Check-ins Count'}</span>
-                                <span className="text-indigo-400 font-black text-sm font-mono block">
+                                <span className="text-[#7d2332] dark:text-[#f4d58d] font-black text-sm font-mono block">
                                   {attendedBookingsList.length} <span className="text-[10px] font-sans font-normal text-slate-600 dark:text-neutral-300">{lang === 'ar' ? 'عملية' : 'entries'}</span>
                                 </span>
                                 <span className="text-[10px] text-slate-400 dark:text-neutral-500 block">{lang === 'ar' ? 'حضور مؤكد' : 'Verified entries'}</span>
@@ -1492,7 +1490,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                         onClick={() => handleStartEdit(sub)}
                         className="flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-slate-100 dark:bg-neutral-800 text-slate-600 dark:text-neutral-300 hover:text-white font-bold text-xs hover:bg-neutral-700 transition-all border border-slate-200 dark:border-white/10 cursor-pointer"
                       >
-                        <Edit3 className="h-4 w-4 text-amber-400" />
+                        <Edit3 className="h-4 w-4 text-[#7d2332] dark:text-[#f4d58d]" />
                         <span>{lang === 'ar' ? '✏️ تعديل البيانات' : '✏️ Edit Details'}</span>
                       </button>}
 
@@ -1500,9 +1498,9 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                         <div className="flex items-center gap-2 flex-wrap">
                           <button
                             onClick={() => setManageStaffSub(sub)}
-                            className="flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-indigo-600/20 text-indigo-300 hover:bg-indigo-600/30 font-bold text-xs transition-all border border-indigo-500/30 cursor-pointer shadow"
+                            className="flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-[#d4af67]/15 text-[#7d2332] dark:text-[#f4d58d] hover:bg-[#d4af67]/25 font-bold text-xs transition-all border border-[#d4af67]/40 cursor-pointer shadow"
                           >
-                            <ShieldCheck className="h-4 w-4 text-indigo-400" />
+                            <ShieldCheck className="h-4 w-4 text-[#7d2332] dark:text-[#f4d58d]" />
                             <span>{lang === 'ar' ? '👮 تعيين موظفي مسح التذاكر' : '👮 Gate Security Staff'}</span>
                           </button>
 
@@ -1519,7 +1517,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                               );
                             } else {
                               return (
-                                <span className="px-2.5 py-1.5 rounded-xl bg-amber-500/15 text-amber-300 text-xs font-extrabold border border-amber-500/30 flex items-center gap-1 shadow-sm">
+                                <span className="px-2.5 py-1.5 rounded-xl bg-amber-500/15 text-[#7d2332] dark:text-[#f4d58d] text-xs font-extrabold border border-amber-500/30 flex items-center gap-1 shadow-sm">
                                   ⚠️ {lang === 'ar' ? 'لم يتم تعيين موظفين' : 'No staff assigned'}
                                 </span>
                               );
@@ -1540,7 +1538,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                       {canDiscard && <button
                         onClick={() => handleDiscardUnpublishedAd(sub.id)}
                         disabled={Boolean(actionLoading)}
-                        className="flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl border border-red-500/20 bg-red-500/5 hover:bg-red-500/15 text-red-400 hover:text-red-300 font-bold text-xs transition-all cursor-pointer"
+                        className="flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl border border-red-500/20 bg-red-500/5 hover:bg-red-500/15 text-red-700 dark:text-red-400 hover:text-red-300 font-bold text-xs transition-all cursor-pointer"
                         title={lang === 'ar' ? 'حذف هذا الإعلان' : 'Delete this ad'}
                       >
                         <Trash2 className="h-4 w-4 text-red-500" />
@@ -1567,10 +1565,10 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
       <div>
         <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 mb-4">
           <div className="flex items-center gap-2">
-            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-emerald-500/10 text-emerald-400">
+            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-[#d4af67]/20 text-[#7d2332] dark:text-[#f4d58d]">
               <MessageSquare className="h-4 w-4" />
             </div>
-            <h3 className="text-lg font-bold text-slate-900 dark:text-white">
+            <h3 className="text-lg font-bold text-[#7d2332] dark:text-[#f4d58d]">
               {lang === 'ar' ? `رسائلي وإشعارات الدعم الفني (${mySupportMessages.length})` : `My Support Inquiries & Replies (${mySupportMessages.length})`}
             </h3>
           </div>
@@ -1578,7 +1576,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
             {mySupportMessages.length > 0 && (
               <button
                 onClick={handleDeleteAllSupportMessages}
-                className="flex items-center gap-1.5 rounded-xl border border-red-500/30 hover:border-red-500/60 bg-red-500/5 hover:bg-red-500/15 px-3 py-2 text-xs font-bold text-red-400 transition-all cursor-pointer"
+                className="flex items-center gap-1.5 rounded-xl border border-red-500/30 hover:border-red-500/60 bg-red-500/5 hover:bg-red-500/15 px-3 py-2 text-xs font-bold text-red-700 dark:text-red-400 transition-all cursor-pointer"
                 title={lang === 'ar' ? 'حذف جميع رسائل الدعم بشكل نهائي' : 'Delete all support messages permanently'}
               >
                 <Trash2 className="h-3.5 w-3.5" />
@@ -1587,7 +1585,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
             )}
             <button
               onClick={openSupportModal}
-              className="flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-amber-500 to-amber-600 px-4 py-2 text-xs font-bold text-black hover:from-amber-400 hover:to-amber-500 transition-all shadow-md cursor-pointer"
+ className="flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-[#5b1220] to-[#8a2636] px-4 py-2 text-xs font-bold text-[#f4d58d] hover:from-[#741523] hover:to-[#9a3040] transition-all cursor-pointer"
             >
               <PlusCircle className="h-4 w-4" />
               <span>{lang === 'ar' ? 'إرسال استفسار أو مقترح جديد' : 'New Inquiry'}</span>
@@ -1596,7 +1594,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
         </div>
 
         {mySupportMessages.length === 0 ? (
-          <div className="rounded-2xl border border-slate-200/80 dark:border-white/5 bg-white/90 dark:bg-neutral-900/50 p-8 text-center text-slate-400 dark:text-neutral-500 text-sm">
+          <div className="rounded-2xl border border-[#d4af67]/45 bg-[#fffaf0] dark:border-[#d4af67]/25 dark:bg-neutral-900 p-8 text-center text-[#765c54] dark:text-neutral-300 text-sm">
             {lang === 'ar'
               ? 'لم تقم بإرسال أي رسائل دعم أو شكاوى حتى الآن. يمكنك التواصل معنا في أي وقت!'
               : 'No support inquiries submitted yet. Feel free to contact us anytime!'}
@@ -1608,11 +1606,11 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                 key={msg.id}
                 initial={{ opacity: 0, y: 5 }}
                 animate={{ opacity: 1, y: 0 }}
-                className="rounded-3xl border border-neutral-800 bg-white/95 dark:bg-neutral-900/80 p-5 space-y-4"
+                className="rounded-2xl border border-[#d4af67]/45 bg-[#fffaf0] dark:border-[#d4af67]/25 dark:bg-neutral-900 p-5 space-y-4"
               >
                 <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-neutral-800">
                   <div className="flex items-center gap-2">
-                    <span className="px-3 py-1 rounded-full bg-amber-500/20 border border-amber-500/30 text-amber-400 font-mono text-xs font-bold">
+                    <span className="px-3 py-1 rounded-full bg-amber-500/20 border border-amber-500/30 text-[#7d2332] dark:text-[#f4d58d] font-mono text-xs font-bold">
                       {msg.refNumber}
                     </span>
                     <span className="text-xs text-slate-500 dark:text-neutral-400 font-mono">
@@ -1622,7 +1620,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
 
                   <div className="flex items-center gap-2">
                     {msg.status === 'pending' ? (
-                      <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-500/10 text-amber-400 text-xs font-bold border border-amber-500/30">
+                      <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-500/10 text-[#7d2332] dark:text-[#f4d58d] text-xs font-bold border border-amber-500/30">
                         <Clock className="h-3.5 w-3.5" />
                         {lang === 'ar' ? 'قيد مراجعة الإدارة' : 'Pending Reply'}
                       </span>
@@ -1697,17 +1695,17 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
       <div>
         <div className="mb-4 flex items-center justify-between gap-4">
           <div className="flex items-center gap-2">
-            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-emerald-500/10 text-emerald-400">
+            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-[#d4af67]/20 text-[#7d2332] dark:text-[#f4d58d]">
               <Ticket className="h-4 w-4" />
             </div>
-            <h3 className="text-lg font-bold text-slate-900 dark:text-white font-sans">
+            <h3 className="text-lg font-bold text-[#7d2332] dark:text-[#f4d58d] font-sans">
               {lang === 'ar' ? `حجوزاتي الحالية (${activeBookings.length})` : `My Current Bookings (${activeBookings.length})`}
             </h3>
           </div>
           {activeBookings.length > 0 && (
             <button
               onClick={() => setConfirmDeleteAll(true)}
-              className="px-3 py-1.5 rounded-xl border border-red-500/30 hover:border-red-500/60 bg-red-500/5 hover:bg-red-500/15 text-xs font-bold text-red-400 transition-all cursor-pointer flex items-center gap-1.5"
+              className="px-3 py-1.5 rounded-xl border border-red-500/30 hover:border-red-500/60 bg-red-500/5 hover:bg-red-500/15 text-xs font-bold text-red-700 dark:text-red-400 transition-all cursor-pointer flex items-center gap-1.5"
             >
               <Trash2 className="h-3.5 w-3.5" />
               <span>{lang === 'ar' ? 'حذف الكل' : 'Delete All'}</span>
@@ -1716,9 +1714,9 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
         </div>
 
         {activeBookings.length === 0 ? (
-          <div className="rounded-3xl border border-slate-200/80 dark:border-white/5 bg-white/90 dark:bg-neutral-900/50 p-12 text-center text-slate-500 dark:text-neutral-400 max-w-lg mx-auto">
+          <div className="rounded-2xl border border-[#d4af67]/45 bg-[#fffaf0] dark:border-[#d4af67]/25 dark:bg-neutral-900 p-8 sm:p-12 text-center text-[#765c54] dark:text-neutral-300 max-w-lg mx-auto">
             <Ticket className="w-12 h-12 text-zinc-600 mx-auto mb-4 stroke-[1.5]" />
-            <p className="text-sm font-semibold mb-2 text-zinc-300">
+            <p className="text-sm font-semibold mb-2 text-[#7d2332] dark:text-[#f4d58d]">
               {lang === 'ar' ? 'لا توجد حجوزات نشطة حالياً' : 'No bookings found'}
             </p>
             <p className="text-xs text-slate-400 dark:text-neutral-500 max-w-xs mx-auto leading-relaxed">
@@ -1754,7 +1752,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                       </h4>
                       <div className="flex items-center gap-2 mt-2">
                         {b.status === 'pending' ? (
-                          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-amber-500/10 text-amber-400 text-[10px] font-bold border border-amber-500/20">
+                          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-amber-500/10 text-[#7d2332] dark:text-[#f4d58d] text-[10px] font-bold border border-amber-500/20">
                             <Clock className="w-3 h-3" />
                             {isArabic ? 'قيد المراجعة' : 'Pending Review'}
                           </span>
@@ -1769,7 +1767,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                             {isArabic ? 'ملغي ومسترجع' : 'Cancelled & Refunded'}
                           </span>
                         ) : (
-                          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-red-500/25 text-red-400 text-[10px] font-bold border border-red-500/20">
+                          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-red-500/25 text-red-700 dark:text-red-400 text-[10px] font-bold border border-red-500/20">
                             <X className="w-3 h-3" />
                             {isArabic ? 'مرفوض' : 'Rejected'}
                           </span>
@@ -1814,7 +1812,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                       </div>
                       <div className="flex items-center gap-2">
                         {b.status === 'pending' ? (
-                          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-amber-500/10 text-amber-400 text-[10px] font-bold border border-amber-500/20">
+                          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-amber-500/10 text-[#7d2332] dark:text-[#f4d58d] text-[10px] font-bold border border-amber-500/20">
                             <Clock className="w-3 h-3" />
                             {isArabic ? 'قيد المراجعة' : 'Pending Review'}
                           </span>
@@ -1829,7 +1827,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                             {isArabic ? 'ملغي ومسترجع' : 'Cancelled & Refunded'}
                           </span>
                         ) : (
-                          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-red-500/25 text-red-400 text-[10px] font-bold border border-red-500/20">
+                          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-red-500/25 text-red-700 dark:text-red-400 text-[10px] font-bold border border-red-500/20">
                             <X className="w-3 h-3" />
                             {isArabic ? 'مرفوض' : 'Rejected'}
                           </span>
@@ -1910,11 +1908,11 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                       <div>
                         {isArabic ? (
                           <span>
-                            <strong>تنبيه هام جداً:</strong> لخصوصيتك وتوفير مساحة بقاعدة البيانات، <span className="text-amber-400 font-semibold">سيتم حذف صورة الإيصال تلقائياً بعد مرور 24 ساعة من تاريخ الحفلة.</span> يرجى أخذ لقطة شاشة (Screenshot) للتذكرة وبيانات الدخول للتحفظ بها.
+                            <strong>تنبيه هام جداً:</strong> لخصوصيتك وتوفير مساحة بقاعدة البيانات، <span className="text-[#7d2332] dark:text-[#f4d58d] font-semibold">سيتم حذف صورة الإيصال تلقائياً بعد مرور 24 ساعة من تاريخ الحفلة.</span> يرجى أخذ لقطة شاشة (Screenshot) للتذكرة وبيانات الدخول للتحفظ بها.
                           </span>
                         ) : (
                           <span>
-                            <strong>Important Notice:</strong> For privacy and database performance, <span className="text-amber-400 font-semibold">your uploaded receipt image will be deleted 24 hours after the event date.</span> Please take a screenshot of this ticket to keep a permanent backup.
+                            <strong>Important Notice:</strong> For privacy and database performance, <span className="text-[#7d2332] dark:text-[#f4d58d] font-semibold">your uploaded receipt image will be deleted 24 hours after the event date.</span> Please take a screenshot of this ticket to keep a permanent backup.
                           </span>
                         )}
                       </div>
@@ -1930,7 +1928,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                   <div className="rounded-b-2xl bg-slate-50 p-4 dark:bg-neutral-950/30">
                     {b.status === 'pending' ? (
                       <div className="space-y-2.5">
-                        <div className="text-xs text-amber-400 bg-amber-500/5 p-2.5 rounded-xl border border-amber-500/10 flex gap-2">
+                        <div className="text-xs text-[#7d2332] dark:text-[#f4d58d] bg-amber-500/5 p-2.5 rounded-xl border border-amber-500/10 flex gap-2">
                           <Info className="w-4 h-4 shrink-0 mt-0.5" />
                           <p className="leading-relaxed">
                             {isArabic 
@@ -2004,7 +2002,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
 
                           return (
                             <div className="flex flex-col items-center justify-center bg-zinc-950 p-4 rounded-2xl border border-amber-500/30 space-y-3 text-center">
-                              <div className="flex items-center gap-2 text-amber-400 font-bold text-xs uppercase tracking-wider">
+                              <div className="flex items-center gap-2 text-[#f4d58d] font-bold text-xs uppercase tracking-wider">
                                 <CheckCircle className="w-4 h-4 text-emerald-400" />
                                 <span>{isArabic ? 'تذكرة دخول معتمدة ورسمية' : 'OFFICIAL APPROVED ENTRY PASS'}</span>
                               </div>
@@ -2025,7 +2023,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                                   />
                                 </div>
                                 <div className="absolute inset-0 bg-black/50 opacity-0 group-hover:opacity-100 transition-opacity rounded-2xl flex flex-col items-center justify-center text-slate-900 dark:text-white text-xs font-bold gap-1 p-2 backdrop-blur-[2px]">
-                                  <Sparkles className="w-5 h-5 text-amber-400" />
+                                  <Sparkles className="w-5 h-5 text-[#7d2332] dark:text-[#f4d58d]" />
                                   <span>{isArabic ? 'انقر لتكبير الكود' : 'Tap to enlarge'}</span>
                                 </div>
                               </div>
@@ -2034,7 +2032,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                                 <span className="text-[10px] text-zinc-400 font-bold uppercase tracking-wider block">
                                   {isArabic ? 'رمز الدخول الرقمي (Passcode)' : 'DIGITAL ACCESS CODE'}
                                 </span>
-                                <div className="py-1.5 px-4 bg-amber-500/10 border border-amber-500/30 rounded-xl text-amber-400 font-mono font-black text-lg tracking-widest inline-block shadow-inner">
+                                <div className="py-1.5 px-4 bg-amber-500/10 border border-amber-500/30 rounded-xl text-[#f4d58d] font-mono font-black text-lg tracking-widest inline-block shadow-inner">
                                   {b.accessCode || 'DWM-ACTIVE'}
                                 </div>
                                 <p className="text-xs text-emerald-400 font-semibold block pt-1 leading-relaxed">
@@ -2047,9 +2045,9 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                               <button
                                 type="button"
                                 onClick={() => setQrModalBooking(b)}
-                                className="mt-1 px-4 py-2 bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 rounded-xl text-xs font-bold text-amber-400 hover:text-amber-300 transition-all flex items-center gap-1.5 cursor-pointer"
+                                className="mt-1 px-4 py-2 bg-zinc-900 hover:bg-zinc-800 border border-zinc-700 rounded-xl text-xs font-bold text-[#f4d58d] hover:text-amber-300 transition-all flex items-center gap-1.5 cursor-pointer"
                               >
-                                <Sparkles className="w-3.5 h-3.5 text-amber-400" />
+                                <Sparkles className="w-3.5 h-3.5 text-[#7d2332] dark:text-[#f4d58d]" />
                                 <span>{isArabic ? 'عرض الباركود بالشاشة الكاملة' : 'View Full-Screen QR'}</span>
                               </button>
                             </div>
@@ -2058,7 +2056,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                       )
                     ) : (
                       <div className="p-3 bg-red-500/10 border border-red-500/20 rounded-xl space-y-1">
-                        <span className="text-[10px] font-bold text-red-400 block uppercase tracking-wider">
+                        <span className="text-[10px] font-bold text-red-700 dark:text-red-400 block uppercase tracking-wider">
                           {isArabic ? 'سبب الرفض' : 'REJECTION REASON'}
                         </span>
                         <p className="text-xs text-zinc-300 font-sans leading-relaxed">
@@ -2117,13 +2115,13 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                                   }
                                 }
                               }}
-                              className="w-full py-2 px-4 rounded-xl bg-red-500/10 hover:bg-red-500/20 text-red-400 border border-red-500/20 hover:border-red-500/30 text-xs font-bold transition-all cursor-pointer flex items-center justify-center gap-1.5"
+                              className="w-full py-2 px-4 rounded-xl bg-red-500/10 hover:bg-red-500/20 text-red-700 dark:text-red-400 border border-red-500/20 hover:border-red-500/30 text-xs font-bold transition-all cursor-pointer flex items-center justify-center gap-1.5"
                             >
                               <span>{isArabic ? 'إلغاء أو تراجع ↩️' : 'Cancel or Withdraw ↩️'}</span>
                             </button>
                           ) : (
                             <div className="text-center py-2 px-3 bg-red-950/25 border border-red-500/30 rounded-xl">
-                              <span className="text-[11px] text-red-400 font-extrabold block">
+                              <span className="text-[11px] text-red-700 dark:text-red-400 font-extrabold block">
                                 {remainingHoursText || (isArabic ? 'لا يمكنك الآن الإلغاء ⚠️' : 'You cannot cancel now ⚠️')}
                               </span>
                             </div>
@@ -2203,10 +2201,10 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
       <div>
         <div className="flex items-center justify-between gap-4 mb-4">
           <div className="flex items-center gap-2">
-            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-red-500/10 text-red-400">
+            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-[#d4af67]/20 text-[#7d2332] dark:text-[#f4d58d]">
               <Heart className="h-4 w-4 fill-current" />
             </div>
-            <h3 className="text-lg font-bold text-slate-900 dark:text-white">
+            <h3 className="text-lg font-bold text-[#7d2332] dark:text-[#f4d58d]">
               {lang === 'ar' ? `الفعاليات المفضلة (${likedEvents.length})` : `My Liked Events (${likedEvents.length})`}
             </h3>
           </div>
@@ -2218,7 +2216,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                   clearAllLikedEvents();
                 }
               }}
-              className="px-3 py-1.5 rounded-xl border border-red-500/30 hover:border-red-500/60 bg-red-500/5 hover:bg-red-500/15 text-xs font-bold text-red-400 transition-all cursor-pointer flex items-center gap-1.5"
+              className="px-3 py-1.5 rounded-xl border border-red-500/30 hover:border-red-500/60 bg-red-500/5 hover:bg-red-500/15 text-xs font-bold text-red-700 dark:text-red-400 transition-all cursor-pointer flex items-center gap-1.5"
             >
               <Trash2 className="h-3.5 w-3.5" />
               <span>{lang === 'ar' ? 'حذف الكل' : 'Delete All'}</span>
@@ -2227,7 +2225,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
         </div>
 
         {likedEvents.length === 0 ? (
-          <div className="rounded-2xl border border-slate-200/80 dark:border-white/5 bg-white/90 dark:bg-neutral-900/50 p-8 text-center text-slate-400 dark:text-neutral-500 text-sm">
+          <div className="rounded-2xl border border-[#d4af67]/45 bg-[#fffaf0] dark:border-[#d4af67]/25 dark:bg-neutral-900 p-8 text-center text-[#765c54] dark:text-neutral-300 text-sm">
             {lang === 'ar' ? 'لم تعجب بأي فعالية بعد. اضغط على زر القلب في الصفحة الرئيسية!' : 'No liked events yet. Click the heart icon on any party!'}
           </div>
         ) : (
@@ -2268,7 +2266,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
               className="relative w-full max-w-md overflow-hidden rounded-3xl border border-red-500/20 bg-slate-50 dark:bg-neutral-900 p-6 shadow-2xl text-center font-sans"
               dir={lang === 'ar' ? 'rtl' : 'ltr'}
             >
-              <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-red-500/10 text-red-400 mx-auto mb-4 border border-red-500/20">
+              <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-red-500/10 text-red-700 dark:text-red-400 mx-auto mb-4 border border-red-500/20">
                 <AlertTriangle className="h-6 w-6 stroke-[2]" />
               </div>
               <h3 className="text-lg font-black text-slate-900 dark:text-white mb-2">
@@ -2320,7 +2318,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
               className="relative w-full max-w-md overflow-hidden rounded-3xl border border-red-500/20 bg-slate-50 dark:bg-neutral-900 p-6 shadow-2xl text-center font-sans"
               dir={lang === 'ar' ? 'rtl' : 'ltr'}
             >
-              <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-red-500/10 text-red-400 mx-auto mb-4 border border-red-500/20">
+              <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-red-500/10 text-red-700 dark:text-red-400 mx-auto mb-4 border border-red-500/20">
                 <AlertTriangle className="h-6 w-6 stroke-[2]" />
               </div>
               <h3 className="text-lg font-black text-slate-900 dark:text-white mb-2">
@@ -2375,8 +2373,8 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
               initial={{ opacity: 0, scale: 0.95, y: 20 }}
               animate={{ opacity: 1, scale: 1, y: 0 }}
               exit={{ opacity: 0, scale: 0.95, y: 20 }}
-              className="relative w-full max-w-lg overflow-hidden rounded-3xl border border-amber-500/20 bg-slate-50 dark:bg-neutral-900 p-6 shadow-2xl text-right font-sans"
-              dir="rtl"
+              className="relative w-full max-w-lg max-h-[85vh] overflow-y-auto rounded-2xl border border-[#d4af67]/45 bg-[#fffaf0] dark:border-[#d4af67]/25 dark:bg-neutral-900 p-4 sm:p-6 shadow-xl text-start font-sans"
+              dir={lang === 'ar' ? 'rtl' : 'ltr'}
             >
               <div className="flex items-center justify-between border-b border-slate-200/80 dark:border-white/5 pb-4 mb-4">
                 <button
@@ -2386,7 +2384,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                   <X className="h-4 w-4" />
                 </button>
                 <h3 className="text-lg font-black text-slate-900 dark:text-white flex items-center gap-2">
-                  <Edit3 className="h-5 w-5 text-amber-400" />
+                  <Edit3 className="h-5 w-5 text-[#7d2332] dark:text-[#f4d58d]" />
                   <span>{lang === 'ar' ? 'تعديل بيانات الملف الشخصي' : 'Edit Profile Information'}</span>
                 </h3>
               </div>
@@ -2404,7 +2402,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                     spellCheck={false}
                     value={editName}
                     onChange={(e) => setEditName(e.target.value)}
-                    className="w-full rounded-2xl border border-slate-200 dark:border-white/10 bg-white dark:bg-neutral-950 py-3 px-4 text-sm font-semibold text-slate-900 dark:text-white focus:border-amber-500 focus:outline-none focus:ring-1 focus:ring-amber-500 transition-all text-right"
+                    className="w-full rounded-2xl border border-slate-200 dark:border-white/10 bg-white dark:bg-neutral-950 py-3 px-4 text-sm font-semibold text-slate-900 dark:text-white focus:border-[#b08d57] focus:outline-none focus:ring-1 focus:ring-[#b08d57] transition-all text-right"
                   />
                 </div>
 
@@ -2421,7 +2419,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                     value={editPhone}
                     onChange={(e) => setEditPhone(e.target.value)}
                     dir="ltr"
-                    className="w-full rounded-2xl border border-slate-200 dark:border-white/10 bg-white dark:bg-neutral-950 py-3 px-4 text-sm font-semibold text-slate-900 dark:text-white focus:border-amber-500 focus:outline-none focus:ring-1 focus:ring-amber-500 transition-all text-left"
+                    className="w-full rounded-2xl border border-slate-200 dark:border-white/10 bg-white dark:bg-neutral-950 py-3 px-4 text-sm font-semibold text-slate-900 dark:text-white focus:border-[#b08d57] focus:outline-none focus:ring-1 focus:ring-[#b08d57] transition-all text-left"
                     placeholder="e.g. 201015112185"
                   />
                 </div>
@@ -2446,12 +2444,12 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                           }}
                           className={`flex items-center justify-between p-2 rounded-xl border text-xs font-semibold transition-all ${
                             isSelected
-                              ? 'border-amber-400 bg-amber-500/10 text-amber-300'
+                              ? 'border-amber-400 bg-amber-500/10 text-[#7d2332] dark:text-[#f4d58d]'
                               : 'border-slate-200/80 dark:border-white/5 bg-slate-50 dark:bg-neutral-900 text-slate-500 dark:text-neutral-400 hover:border-white/25 hover:text-white'
                           }`}
                         >
                           {isSelected ? (
-                            <Check className="h-3 w-3 text-amber-400" />
+                            <Check className="h-3 w-3 text-[#7d2332] dark:text-[#f4d58d]" />
                           ) : (
                             <div className="h-3 w-3" />
                           )}
@@ -2508,12 +2506,12 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                       onClick={() => setEditAccountTier('vip')}
                       className={`p-2.5 rounded-2xl border text-center transition-all cursor-pointer ${
                         editAccountTier === 'vip'
-                          ? 'border-amber-400 bg-amber-500/15 text-amber-300 gold-glow ring-1 ring-amber-400'
+                          ? 'border-amber-400 bg-amber-500/15 text-[#7d2332] dark:text-[#f4d58d] gold-glow ring-1 ring-amber-400'
                           : 'border-neutral-700 bg-slate-50 dark:bg-neutral-900 text-slate-600 dark:text-neutral-300 hover:border-amber-400/50 hover:text-white'
                       }`}
                     >
                       <div className="text-xs font-bold mb-0.5 flex items-center justify-center gap-1">
-                        <Crown className="h-3.5 w-3.5 text-amber-400" />
+                        <Crown className="h-3.5 w-3.5 text-[#7d2332] dark:text-[#f4d58d]" />
                         {lang === 'ar' ? 'VIP' : 'VIP'}
                       </div>
                       <div className="text-[10px] text-slate-600 dark:text-neutral-300">{lang === 'ar' ? 'عضوية فاخرة' : 'Luxury VIP'}</div>
@@ -2529,7 +2527,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                     updateUserProfile(editName.trim(), editPhone.trim(), editStyles, editAccountTier);
                     setIsEditingProfile(false);
                   }}
-                  className="flex-1 rounded-2xl bg-gradient-to-r from-amber-500 to-amber-600 py-3 text-sm font-bold text-neutral-950 hover:from-amber-400 hover:to-amber-500 shadow-xl gold-glow transition-all"
+ className="flex-1 rounded-2xl bg-gradient-to-r from-[#5b1220] to-[#8a2636] py-3 text-sm font-bold text-[#f4d58d] hover:from-[#741523] hover:to-[#9a3040] transition-all"
                 >
                   {lang === 'ar' ? 'حفظ التغييرات' : 'Save Changes'}
                 </button>
@@ -2557,14 +2555,14 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
             </button>
 
             <div className="space-y-1 pt-2">
-              <span className="text-xs font-bold text-amber-400 uppercase tracking-wider block">
+              <span className="text-xs font-bold text-[#7d2332] dark:text-[#f4d58d] uppercase tracking-wider block">
                 {lang === 'ar' ? 'تذكرة دخول معتمدة ورسمية' : 'Official Entry Pass'}
               </span>
               <h3 className="text-base font-extrabold text-slate-900 dark:text-white line-clamp-1">
                 {lang === 'ar' ? (qrModalBooking.eventTitleAr || qrModalBooking.eventTitleEn) : (qrModalBooking.eventTitleEn || qrModalBooking.eventTitleAr)}
               </h3>
               <p className="text-xs text-zinc-400 font-mono">
-                REF: <span className="text-amber-400 font-bold">{qrModalBooking.refNumber}</span>
+                REF: <span className="text-[#7d2332] dark:text-[#f4d58d] font-bold">{qrModalBooking.refNumber}</span>
               </p>
             </div>
 
@@ -2580,7 +2578,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
             </div>
 
             <div className="space-y-2">
-              <div className="py-2 px-5 bg-amber-500/10 border border-amber-500/30 rounded-2xl text-amber-400 font-mono font-black text-xl tracking-widest inline-block shadow-inner">
+              <div className="py-2 px-5 bg-amber-500/10 border border-amber-500/30 rounded-2xl text-[#7d2332] dark:text-[#f4d58d] font-mono font-black text-xl tracking-widest inline-block shadow-inner">
                 {qrModalBooking.accessCode || 'DWM-ACTIVE'}
               </div>
               <p className="text-xs text-zinc-300 leading-relaxed font-medium">
