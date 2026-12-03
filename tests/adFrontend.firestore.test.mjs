@@ -326,6 +326,20 @@ test('the actual upload endpoint signs with separate keys and verifies video own
   } finally { process.env.CLOUDINARY_API_SECRET = mediaConfig.secret; }
 });
 
+test('new image uploads do not depend on historical media bindings', async () => {
+  process.env.MEDIA_OWNERSHIP_LEGACY_BINDINGS = 'invalid historical configuration';
+  try {
+    const adId = 'qa-new-image-with-invalid-legacy-settings';
+    const response = await realMedia({ action: 'sign-lifecycle-upload', scope: 'ad', adId, resourceType: 'image' });
+    assert.equal(response.status, 200, await response.clone().text());
+    const { fields } = await response.json();
+    const url = `https://res.cloudinary.com/${mediaConfig.cloudName}/image/upload/v123/${fields.public_id}.jpg`;
+    assert.equal((await realMedia({ action: 'validate-ad-media', adId, assets: [{ url, scope: 'ad' }] })).status, 200);
+  } finally {
+    process.env.MEDIA_OWNERSHIP_LEGACY_BINDINGS = '[]';
+  }
+});
+
 test('the actual legacy validator accepts only the approved exact historical binding', async () => {
   const adId = 'qa-historical-ad';
   const nonce = '12bd795f-df77-48fe-b11b-001122334455';
