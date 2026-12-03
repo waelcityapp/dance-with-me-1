@@ -362,12 +362,12 @@ export const EventPaymentCheckout: React.FC<EventPaymentCheckoutProps> = ({
   const displayTitle = (lang === 'ar' ? eventData?.titleAr || eventData?.titleEn : eventData?.titleEn || eventData?.titleAr) || '';
 
   return (
-    <div className="w-full max-w-3xl mx-auto pt-2 pb-36 sm:pb-44" dir={lang === 'ar' ? 'rtl' : 'ltr'}>
+    <div className="w-full max-w-3xl mx-auto pt-2 pb-[calc(6rem+env(safe-area-inset-bottom))] sm:pb-36" dir={lang === 'ar' ? 'rtl' : 'ltr'}>
       {submitError && <p role="alert" className="mb-4 rounded-xl border border-red-400 bg-red-50 p-3 text-sm text-red-900 dark:bg-red-950 dark:text-red-200">{submitError}</p>}
       {/* Final submission confirmation */}
       <AnimatePresence>
         {showSubmissionConfirmation && (
-          <div className="fixed inset-0 z-[60] flex items-center justify-center p-4 bg-black/80 backdrop-blur-md">
+          <div className="fixed inset-0 z-[110] flex items-center justify-center p-4 overflow-y-auto bg-black/80 backdrop-blur-md">
             <motion.div
               initial={{ opacity: 0, scale: 0.96, y: 12 }}
               animate={{ opacity: 1, scale: 1, y: 0 }}
@@ -410,7 +410,7 @@ export const EventPaymentCheckout: React.FC<EventPaymentCheckoutProps> = ({
       {/* Success Modal */}
       <AnimatePresence>
         {showSuccessModal && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md">
+          <div className="fixed inset-0 z-[110] flex items-center justify-center p-4 overflow-y-auto bg-black/80 backdrop-blur-md">
             <motion.div
               initial={{ opacity: 0, scale: 0.8, y: 20 }}
               animate={{ opacity: 1, scale: 1, y: 0 }}
@@ -444,7 +444,7 @@ export const EventPaymentCheckout: React.FC<EventPaymentCheckoutProps> = ({
 
               <div className="flex items-center justify-center gap-2 text-xs font-mono text-neutral-600 dark:text-neutral-400 mb-6 bg-neutral-100 dark:bg-neutral-900/80 py-2.5 px-4 rounded-xl border border-neutral-200 dark:border-white/5">
                 <Clock className="h-4 w-4 text-[#78101F] dark:text-amber-400 shrink-0" />
-                <span>{lang === 'ar' ? 'وقت المراجعة المتوقع: 1 - 24 ساعة' : 'Estimated review time: 1 - 24 hours'}</span>
+                <span>{lang === 'ar' ? 'سيتم مراجعة إعلانك ونشره فور الموافقة عليه.' : 'Your ad will be reviewed and published once approved.'}</span>
               </div>
 
               <motion.button
@@ -483,7 +483,7 @@ export const EventPaymentCheckout: React.FC<EventPaymentCheckoutProps> = ({
                 </span>
               </h3>
               <p className="text-xs text-[#78101F] dark:text-amber-400/90 font-bold mt-0.5">
-                {lang === 'ar' ? 'قم بمراجعة ملخص الفاتورة وإرفاق إيصال التحويل البنكي' : 'Review invoice summary and upload transfer receipt'}
+                {lang === 'ar' ? 'راجع التكلفة وارفع إيصال التحويل' : 'Check the cost and upload the transfer receipt'}
               </p>
             </div>
           </div>
