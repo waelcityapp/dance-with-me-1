@@ -796,7 +796,7 @@ export const AdminPanel: React.FC = () => {
           whatsapp: (adminWhatsapp || '').trim() || '201011223344',
           organizerName: (adminOrganizerName || '').trim() || 'الإدارة / Admin'
         },
-        likesCount: 15,
+        likesCount: 0,
         adType: adminIsFeatured || adminIsWeeklyPromo ? 'vip' : 'standard',
         isFeatured: !!adminIsFeatured,
         isWeeklyPromo: !!adminIsWeeklyPromo,
@@ -6693,7 +6693,7 @@ export const AdminPanel: React.FC = () => {
                               whatsapp: adminWhatsapp.trim() || '201011223344',
                               organizerName: adminOrganizerName.trim() || 'الإدارة'
                             },
-                            likesCount: 15,
+                            likesCount: 0,
                             adType: adminIsFeatured || adminIsWeeklyPromo ? 'vip' : 'standard',
                             isFeatured: adminIsFeatured,
                             isWeeklyPromo: adminIsWeeklyPromo,

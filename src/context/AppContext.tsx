@@ -17,6 +17,7 @@ import {
   subscribeToSupportMessages,
   saveEventToFirestore,
   saveUserToFirestore,
+  setEventFavorite,
   saveNotificationToFirestore,
   markNotificationAsReadInFirestore,
   saveSupportMessageToFirestore,
@@ -968,82 +969,54 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     saveUserToFirestore(updated);
   };
 
-  const toggleLikeEvent = (eventId: string, eventElement?: HTMLElement) => {
+  const pendingFavorites = useRef(new Set<string>());
+
+  const updateFavorite = async (userId: string, eventId: string, favorite: boolean) => {
+    const key = JSON.stringify([userId, eventId]);
+    if (pendingFavorites.current.has(key)) return false;
+    pendingFavorites.current.add(key);
+    try {
+      await setEventFavorite(userId, eventId, favorite);
+      setUser(current => current?.id === userId ? {
+        ...current,
+        likedEventIds: favorite
+          ? [...new Set([...current.likedEventIds, eventId])]
+          : current.likedEventIds.filter(id => id !== eventId),
+      } : current);
+      return true;
+    } catch (error) {
+      console.warn('Favorite update failed:', error);
+      return false;
+    } finally {
+      pendingFavorites.current.delete(key);
+    }
+  };
+
+  const toggleLikeEvent = async (eventId: string, eventElement?: HTMLElement) => {
     if (!user) {
       openGuestAlert('favorite');
       return;
     }
-    const isAlreadyLiked = user.likedEventIds.includes(eventId);
-    
-    // Fire celebratory confetti only if adding to favorites
-    if (!isAlreadyLiked) {
-      if (eventElement) {
-        const rect = eventElement.getBoundingClientRect();
-        const x = (rect.left + rect.width / 2) / window.innerWidth;
-        const y = (rect.top + rect.height / 2) / window.innerHeight;
-        try {
-          confetti({
-            particleCount: 35,
-            spread: 60,
-            origin: { x, y },
-            colors: ['#f59e0b', '#fbbf24', '#ef4444', '#ffffff']
-          });
-        } catch (e) {}
-      } else {
-        try {
-          confetti({
-            particleCount: 40,
-            spread: 70,
-            origin: { y: 0.6 },
-            colors: ['#f59e0b', '#fbbf24', '#ef4444']
-          });
-        } catch (e) {}
-      }
-    }
-
-    setEvents(prev => prev.map(ev => {
-      if (ev.id === eventId) {
-        const isLiked = user?.likedEventIds.includes(eventId);
-        const updatedEv = {
-          ...ev,
-          likesCount: isLiked ? Math.max(0, ev.likesCount - 1) : ev.likesCount + 1
-        };
-        saveEventToFirestore(updatedEv, { field: 'likesCount' });
-        return updatedEv;
-      }
-      return ev;
-    }));
-
-    if (user) {
-      const isLiked = user.likedEventIds.includes(eventId);
-      const updatedLikes = isLiked
-        ? user.likedEventIds.filter(id => id !== eventId)
-        : [...user.likedEventIds, eventId];
-      const updatedUser = { ...user, likedEventIds: updatedLikes };
-      setUser(updatedUser);
-      saveUserToFirestore(updatedUser);
-    }
+    const favorite = !user.likedEventIds.includes(eventId);
+    const changed = await updateFavorite(user.id, eventId, favorite);
+    if (!changed || !favorite) return;
+    const rect = eventElement?.getBoundingClientRect();
+    try {
+      confetti({
+        particleCount: rect ? 35 : 40,
+        spread: rect ? 60 : 70,
+        origin: rect ? {
+          x: (rect.left + rect.width / 2) / window.innerWidth,
+          y: (rect.top + rect.height / 2) / window.innerHeight,
+        } : { y: 0.6 },
+        colors: ['#f59e0b', '#fbbf24', '#ef4444', '#ffffff'],
+      });
+    } catch {}
   };
 
-  const clearAllLikedEvents = () => {
-    if (!user || !user.likedEventIds || user.likedEventIds.length === 0) return;
-    
-    // Decrement likesCount for all currently liked events
-    setEvents(prev => prev.map(ev => {
-      if (user.likedEventIds.includes(ev.id)) {
-        const updatedEv = {
-          ...ev,
-          likesCount: Math.max(0, (ev.likesCount || 0) - 1)
-        };
-        saveEventToFirestore(updatedEv, { field: 'likesCount' });
-        return updatedEv;
-      }
-      return ev;
-    }));
-
-    const updatedUser = { ...user, likedEventIds: [] };
-    setUser(updatedUser);
-    saveUserToFirestore(updatedUser);
+  const clearAllLikedEvents = async () => {
+    if (!user) return;
+    for (const eventId of user.likedEventIds) await updateFavorite(user.id, eventId, false);
   };
 
   const bookTicket = (eventId: string) => {
@@ -1322,7 +1295,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       adSubmissionId: submissionId,
       creatorId: user.id,
       eventRef,
-      likesCount: newEv.likesCount || 1,
+      likesCount: 0,
       viewsCount: newEv.viewsCount || 1,
       eventDate,
       lifecycleVersion: adLifecycleVersion,
