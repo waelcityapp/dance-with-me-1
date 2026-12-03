@@ -167,15 +167,13 @@ export const CreateEventPage: React.FC<CreateEventPageProps> = ({ onComplete, on
 
   const [adType, setAdType] = useState<'vip' | 'standard' | 'free' | null>(savedDraft?.adType || initialAdType || (editingEvent ? ((editingEvent.adType as any) || 'vip') : null));
   const isFreeAd = adType === 'free';
-  const isSingleLanguageFreeAd = isFreeAd && !editingEvent && !renewal;
+  const isNewFreeAd = isFreeAd && !editingEvent && !renewal;
   const isFreeAdRef = useRef(isFreeAd);
   isFreeAdRef.current = isFreeAd;
   const [isEditingAdType, setIsEditingAdType] = useState(false);
-  const [contentLangMode, setContentLangMode] = useState<'both' | 'ar' | 'en' | null>(() => {
-    const freeAdSelected = savedDraft?.adType === 'free' || initialAdType === 'free';
-    const savedMode = savedDraft?.contentLangMode || (editingEvent ? 'both' : null);
-    return freeAdSelected && !editingEvent && !renewal && savedMode === 'both' ? 'ar' : savedMode;
-  });
+  const [contentLangMode, setContentLangMode] = useState<'both' | 'ar' | 'en' | null>(
+    () => savedDraft?.contentLangMode || (editingEvent ? 'both' : null)
+  );
   const [isEditingLangMode, setIsEditingLangMode] = useState(false);
   const [isLoadingPricing, setIsLoadingPricing] = useState(false);
   const [step, setStep] = useState<'form' | 'payment'>(savedDraft?.step === 'payment' ? 'payment' : 'form');
@@ -259,22 +257,17 @@ export const CreateEventPage: React.FC<CreateEventPageProps> = ({ onComplete, on
   const [pendingFile, setPendingFile] = useState<File | null>(null);
   
   const [createTab, setCreateTab] = useState<'form' | 'preview'>(savedDraft?.createTab === 'preview' ? 'preview' : 'form');
-  const [previewLang, setPreviewLang] = useState<'ar' | 'en'>(() => isSingleLanguageFreeAd ? (contentLangMode === 'en' ? 'en' : 'ar') : (savedDraft?.previewLang === 'en' ? 'en' : 'ar'));
+  const [previewLang, setPreviewLang] = useState<'ar' | 'en'>(() =>
+    isNewFreeAd && (contentLangMode === 'ar' || contentLangMode === 'en') ? contentLangMode : (savedDraft?.previewLang === 'en' ? 'en' : 'ar')
+  );
   useEffect(() => {
     if (renewal && (contentLangMode === 'ar' || contentLangMode === 'en')) setPreviewLang(contentLangMode);
   }, [renewal, contentLangMode]);
   const [previewAlert, setPreviewAlert] = useState<string | null>(null);
   const [classificationError, setClassificationError] = useState<string | null>(null);
   useEffect(() => {
-    if (!isSingleLanguageFreeAd) return;
-    if (!contentLangMode || contentLangMode === 'both') {
-      setContentLangMode('ar');
-      setPreviewLang('ar');
-      setIsEditingLangMode(false);
-    } else if (previewLang !== contentLangMode) {
-      setPreviewLang(contentLangMode);
-    }
-  }, [isSingleLanguageFreeAd, contentLangMode, previewLang]);
+    if (isNewFreeAd && (contentLangMode === 'ar' || contentLangMode === 'en')) setPreviewLang(contentLangMode);
+  }, [isNewFreeAd, contentLangMode]);
 
   const adTitleAr = contentLangMode === 'en' ? '' : titleAr;
   const adTitleEn = contentLangMode === 'ar' ? '' : titleEn;
@@ -597,6 +590,12 @@ export const CreateEventPage: React.FC<CreateEventPageProps> = ({ onComplete, on
         alert(lang === 'ar' ? 'اختر صورة أو فيديو للإعلان.' : 'Choose an image or video for the ad.');
         return;
       }
+    } else if (isNewFreeAd) {
+      if (!contentLangMode || (contentLangMode !== 'en' && !titleAr.trim()) || (contentLangMode !== 'ar' && !titleEn.trim())) {
+        alert(lang === 'ar' ? 'اكتب عنوان الإعلان بكل لغة اخترتها.' : 'Enter the ad title in each selected language.');
+        setCreateTab('form');
+        return;
+      }
     } else {
       if (!titleAr) setTitleAr(lang === 'ar' ? 'سهرة سالسا وباتشاتا ملكية جديدة' : 'Royal Salsa & Bachata Night');
       if (!titleEn) setTitleEn('Royal Salsa & Bachata Night');
@@ -722,10 +721,10 @@ export const CreateEventPage: React.FC<CreateEventPageProps> = ({ onComplete, on
           adSubmissionId: mediaAdId,
           seoIndexable: true,
           createdSource: 'admin',
-          titleAr: adTitleAr || ((renewal || isSingleLanguageFreeAd) ? '' : 'سهرة سالسا وباتشاتا ملكية جديدة'),
-          titleEn: adTitleEn || ((renewal || isSingleLanguageFreeAd) ? '' : 'Royal Salsa & Bachata Night'),
-          descriptionAr: adDescriptionAr || ((renewal || isSingleLanguageFreeAd) ? '' : 'انضموا إلينا في سهرة لاتينية فاخرة بمشاركة نخبة المدربين والمحترفين في الوطن العربي.'),
-          descriptionEn: adDescriptionEn || ((renewal || isSingleLanguageFreeAd) ? '' : 'Join us for an exclusive Latin night with top instructors and professionals from across the region.'),
+          titleAr: adTitleAr || ((renewal || isNewFreeAd) ? '' : 'سهرة سالسا وباتشاتا ملكية جديدة'),
+          titleEn: adTitleEn || ((renewal || isNewFreeAd) ? '' : 'Royal Salsa & Bachata Night'),
+          descriptionAr: adDescriptionAr || ((renewal || isNewFreeAd) ? '' : 'انضموا إلينا في سهرة لاتينية فاخرة بمشاركة نخبة المدربين والمحترفين في الوطن العربي.'),
+          descriptionEn: adDescriptionEn || ((renewal || isNewFreeAd) ? '' : 'Join us for an exclusive Latin night with top instructors and professionals from across the region.'),
           category: category as AdCategory,
           subcategory,
           styles: selectedStyles,
@@ -761,6 +760,7 @@ export const CreateEventPage: React.FC<CreateEventPageProps> = ({ onComplete, on
           position: position !== undefined ? (Number(position) || 0) : 0,
           adNumber: adNumber || `ADM-${Date.now()}`,
           adType: adType || undefined,
+           ...(isNewFreeAd && contentLangMode ? { contentLangMode } : {}),
           showViewsCount,
           createdByAdmin: user?.isAdmin || false,
           creatorId: user?.id,
@@ -820,10 +820,10 @@ export const CreateEventPage: React.FC<CreateEventPageProps> = ({ onComplete, on
         adType={adType as 'vip' | 'standard' | 'free'}
         contentLangMode={contentLangMode}
         eventData={{
-          titleAr: adTitleAr || ((renewal || isSingleLanguageFreeAd) ? '' : 'سهرة سالسا وباتشاتا ملكية جديدة'),
-          titleEn: adTitleEn || ((renewal || isSingleLanguageFreeAd) ? '' : 'Royal Salsa & Bachata Night'),
-          descriptionAr: adDescriptionAr || ((renewal || isSingleLanguageFreeAd) ? '' : 'انضموا إلينا في سهرة لاتينية فاخرة بمشاركة نخبة المدربين والمحترفين في الوطن العربي.'),
-          descriptionEn: adDescriptionEn || ((renewal || isSingleLanguageFreeAd) ? '' : 'Join us for an exclusive Latin night with top instructors and professionals from across the region.'),
+          titleAr: adTitleAr || ((renewal || isNewFreeAd) ? '' : 'سهرة سالسا وباتشاتا ملكية جديدة'),
+          titleEn: adTitleEn || ((renewal || isNewFreeAd) ? '' : 'Royal Salsa & Bachata Night'),
+          descriptionAr: adDescriptionAr || ((renewal || isNewFreeAd) ? '' : 'انضموا إلينا في سهرة لاتينية فاخرة بمشاركة نخبة المدربين والمحترفين في الوطن العربي.'),
+          descriptionEn: adDescriptionEn || ((renewal || isNewFreeAd) ? '' : 'Join us for an exclusive Latin night with top instructors and professionals from across the region.'),
           category: category as AdCategory,
           subcategory,
           styles: selectedStyles,
@@ -896,11 +896,11 @@ export const CreateEventPage: React.FC<CreateEventPageProps> = ({ onComplete, on
                 <span className="text-amber-300 border-b-2 border-amber-300/40 pb-0.5">{user?.name || (lang === 'ar' ? 'عضو النادي' : 'Club Member')}</span>
                 <span>✨</span>
               </h2>
-              <p className="text-xs sm:text-sm text-amber-100/90 dark:text-neutral-300 mt-1.5 leading-relaxed max-w-xl font-medium">
-                {renewal
-                  ? (lang === 'ar' ? 'راجع بيانات الإعلان وعدّلها قبل إرسال التجديد إلى الإدارة.' : 'Review and edit your previous ad before sending the renewal for approval.')
-                  : (lang === 'ar' ? 'أدخل بيانات إعلانك لإرساله إلى الإدارة.' : 'Enter your ad details to submit it for review.')}
-              </p>
+              {renewal && (
+                <p className="text-xs sm:text-sm text-amber-100/90 dark:text-neutral-300 mt-1.5 leading-relaxed max-w-xl font-medium">
+                  {lang === 'ar' ? 'راجع بيانات الإعلان وعدّلها قبل إرسال التجديد إلى الإدارة.' : 'Review and edit your previous ad before sending the renewal for approval.'}
+                </p>
+              )}
             </div>
           </div>
 
@@ -1133,13 +1133,13 @@ export const CreateEventPage: React.FC<CreateEventPageProps> = ({ onComplete, on
             <div className="block sm:hidden w-full h-px bg-amber-100 dark:bg-neutral-800" />
 
             {/* 2. Content Language Selector or Chosen Language Display on the EXACT SAME ROW */}
-            <div className={`flex items-center justify-between sm:justify-end gap-1.5 sm:gap-2 flex-1 min-w-0 ${isSingleLanguageFreeAd ? 'flex-wrap' : ''}`}>
+            <div className={`flex items-center justify-between sm:justify-end gap-1.5 sm:gap-2 flex-1 min-w-0 ${isNewFreeAd ? 'flex-wrap' : ''}`}>
               <div className="flex items-center gap-1.5 min-w-0">
                 <span className="text-xs font-bold text-neutral-700 dark:text-neutral-300 shrink-0">
                   {lang === 'ar' ? 'لغة المحتوى:' : 'Language:'}
                 </span>
 
-                {contentLangMode && !isEditingLangMode && !isSingleLanguageFreeAd ? (
+                {contentLangMode && !isEditingLangMode && !isNewFreeAd ? (
                   <div className="flex items-center gap-1 px-2 py-1 rounded-lg border border-amber-200 dark:border-neutral-700 bg-white dark:bg-neutral-800 text-xs font-black text-neutral-900 dark:text-white shadow-xs">
                     <span>{contentLangMode === 'ar' ? '🇸🇦' : contentLangMode === 'en' ? '🇬🇧' : '🌐'}</span>
                     <span className="truncate">
@@ -1189,7 +1189,7 @@ export const CreateEventPage: React.FC<CreateEventPageProps> = ({ onComplete, on
                       <span className="xs:hidden">{lang === 'ar' ? 'إنجليزي' : 'EN'}</span>
                     </button>
 
-                    {!isSingleLanguageFreeAd && <button
+                    <button
                       type="button"
                       onClick={() => {
                         setContentLangMode('both');
@@ -1204,20 +1204,12 @@ export const CreateEventPage: React.FC<CreateEventPageProps> = ({ onComplete, on
                       <span>🌐</span>
                       <span className="hidden xs:inline">{lang === 'ar' ? 'عربي وإنجليزي' : 'Both'}</span>
                       <span className="xs:hidden">{lang === 'ar' ? 'كلاهما' : 'Both'}</span>
-                    </button>}
+                    </button>
                   </div>
                 )}
               </div>
 
-              {isSingleLanguageFreeAd && (
-                <p className="basis-full text-[11px] leading-relaxed text-amber-800 dark:text-amber-300 sm:text-right" role="note">
-                  {lang === 'ar'
-                    ? 'الإعلان المجاني بلغة واحدة فقط. الإعلان باللغتين متاح في الإعلان المدفوع.'
-                    : 'Free ads can use one language only. Bilingual ads are available with a paid ad.'}
-                </p>
-              )}
-
-              {contentLangMode && !isEditingLangMode && !isSingleLanguageFreeAd && (
+              {contentLangMode && !isEditingLangMode && !isNewFreeAd && (
                 <button
                   type="button"
                   onClick={() => setIsEditingLangMode(true)}
@@ -1241,9 +1233,7 @@ export const CreateEventPage: React.FC<CreateEventPageProps> = ({ onComplete, on
             {lang === 'ar' ? 'يرجى اختيار لغة محتوى الإعلان' : 'Please Select Ad Content Language'}
           </h4>
           <p className="text-xs sm:text-sm text-neutral-600 dark:text-neutral-300 max-w-md mx-auto">
-            {isSingleLanguageFreeAd
-              ? (lang === 'ar' ? 'الإعلان المجاني بلغة واحدة فقط. الإعلان باللغتين متاح في الإعلان المدفوع.' : 'Free ads can use one language only. Bilingual ads are available with a paid ad.')
-              : (lang === 'ar' ? 'اختر لغة الإعلان من الشريط أعلاه (عربي فقط، إنجليزي فقط، أو كلاهما) لفتح حقول النموذج المخصصة.' : 'Choose the ad language from the bar above (Arabic Only, English Only, or Both) to open the tailored form.')}
+            {lang === 'ar' ? 'اختر لغة الإعلان: عربي فقط، إنجليزي فقط، أو كلاهما.' : 'Choose Arabic, English, or both for your ad.'}
           </p>
         </div>
       ) : adType && contentLangMode ? (
@@ -1275,7 +1265,7 @@ export const CreateEventPage: React.FC<CreateEventPageProps> = ({ onComplete, on
                 <span className="text-[10px] font-black text-neutral-500 uppercase tracking-wider px-2 font-mono">
                   {lang === 'ar' ? 'لغة المعاينة:' : 'Preview Lang:'}
                 </span>
-                {((!isSingleLanguageFreeAd && !renewal) || contentLangMode !== 'en') && <button
+                {((!isNewFreeAd && !renewal) || contentLangMode !== 'en') && <button
                   type="button"
                   onClick={() => {
                     setPreviewLang('ar');
@@ -1289,7 +1279,7 @@ export const CreateEventPage: React.FC<CreateEventPageProps> = ({ onComplete, on
                 >
                   العربية (AR)
                 </button>}
-                {((!isSingleLanguageFreeAd && !renewal) || contentLangMode !== 'ar') && <button
+                {((!isNewFreeAd && !renewal) || contentLangMode !== 'ar') && <button
                   type="button"
                   onClick={() => {
                     setPreviewLang('en');
@@ -1345,10 +1335,10 @@ export const CreateEventPage: React.FC<CreateEventPageProps> = ({ onComplete, on
                     isAdPreview
                     event={{
                       id: 'user-preview-id',
-                      titleAr: adTitleAr.trim() || (isSingleLanguageFreeAd ? '' : (lang === 'ar' ? 'سهرة سالسا فخمة في الزمالك' : 'Luxury Salsa Night in Zamalek')),
-                      titleEn: adTitleEn.trim() || (isSingleLanguageFreeAd ? '' : 'Luxury Salsa Night in Zamalek'),
-                      descriptionAr: adDescriptionAr.trim() || (isSingleLanguageFreeAd ? '' : (lang === 'ar' ? 'اكتب تفاصيل الفعالية، المدربين، نوع الموسيقى، شروط الحضور...' : 'Event details and description goes here...')),
-                      descriptionEn: adDescriptionEn.trim() || (isSingleLanguageFreeAd ? '' : 'Event details and description goes here...'),
+                      titleAr: adTitleAr.trim() || (isNewFreeAd ? '' : (lang === 'ar' ? 'سهرة سالسا فخمة في الزمالك' : 'Luxury Salsa Night in Zamalek')),
+                      titleEn: adTitleEn.trim() || (isNewFreeAd ? '' : 'Luxury Salsa Night in Zamalek'),
+                      descriptionAr: adDescriptionAr.trim() || (isNewFreeAd ? '' : (lang === 'ar' ? 'اكتب تفاصيل الفعالية، المدربين، نوع الموسيقى، شروط الحضور...' : 'Event details and description goes here...')),
+                      descriptionEn: adDescriptionEn.trim() || (isNewFreeAd ? '' : 'Event details and description goes here...'),
                       category: category as AdCategory,
                       styles: selectedStyles,
 

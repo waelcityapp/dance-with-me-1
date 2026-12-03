@@ -292,7 +292,7 @@ const AppContent: React.FC = () => {
   if (authPageMode) {
     if (user) return null;
     return (
-      <div className="min-h-screen bg-slate-50 font-sans text-neutral-900 transition-colors duration-200 dark:bg-neutral-950 dark:text-neutral-100">
+      <div className="min-h-screen bg-[#fdfdfd] font-sans text-neutral-900 transition-colors duration-200 dark:bg-neutral-950 dark:text-neutral-100">
         <Header onOpenNotifications={() => window.location.assign('/')} onOpenAuth={openLoginPage} onOpenInstallModal={() => window.location.assign('/?install=1')} onOpenAboutUs={() => window.location.assign('/')} />
         <AuthPage mode={authPageMode} onClose={() => window.location.assign('/')} />
       </div>
@@ -300,7 +300,7 @@ const AppContent: React.FC = () => {
   }
 
   return (
-    <div className="min-h-screen bg-slate-50 dark:bg-neutral-950 text-neutral-900 dark:text-neutral-100 flex flex-col font-sans selection:bg-amber-500/30 selection:text-amber-600 dark:selection:text-amber-300 transition-colors duration-200">
+    <div className="min-h-screen bg-[#fdfdfd] dark:bg-neutral-950 text-neutral-900 dark:text-neutral-100 flex flex-col font-sans selection:bg-amber-500/30 selection:text-amber-600 dark:selection:text-amber-300 transition-colors duration-200">
       {/* Sticky Luxury Header */}
       <Header
         onOpenNotifications={() => setIsNotifOpen(true)}
