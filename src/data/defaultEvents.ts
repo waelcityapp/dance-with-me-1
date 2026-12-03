@@ -18,7 +18,7 @@ export const MODERN_FEATURED_EVENTS: DanceEvent[] = [
     adType: 'vip',
     position: 1,
     viewsCount: 1840,
-    likesCount: 342,
+    likesCount: 0,
     location: {
       nameAr: 'رويال كلوب - الزمالك، القاهرة',
       nameEn: 'Royal Club - Zamalek, Cairo',
@@ -52,7 +52,7 @@ export const MODERN_FEATURED_EVENTS: DanceEvent[] = [
     adType: 'vip',
     position: 2,
     viewsCount: 1250,
-    likesCount: 215,
+    likesCount: 0,
     location: {
       nameAr: 'سكاي فيو روف بار - كورنيش المعادي',
       nameEn: 'Sky View Rooftop - Maadi Corniche',
@@ -86,7 +86,7 @@ export const MODERN_FEATURED_EVENTS: DanceEvent[] = [
     adType: 'vip',
     position: 3,
     viewsCount: 2400,
-    likesCount: 410,
+    likesCount: 0,
     location: {
       nameAr: 'مركز المنارة للمؤتمرات الدولية - التجمع الخامس',
       nameEn: 'Al Manara International Center - New Cairo',
@@ -120,7 +120,7 @@ export const MODERN_FEATURED_EVENTS: DanceEvent[] = [
     adType: 'vip',
     position: 4,
     viewsCount: 890,
-    likesCount: 180,
+    likesCount: 0,
     location: {
       nameAr: 'أكاديمية موشن دانس - مدينة نصر',
       nameEn: 'Motion Dance Academy - Nasr City',
@@ -154,7 +154,7 @@ export const MODERN_FEATURED_EVENTS: DanceEvent[] = [
     adType: 'vip',
     position: 5,
     viewsCount: 3100,
-    likesCount: 580,
+    likesCount: 0,
     location: {
       nameAr: 'مارينا الجونة - البحر الأحمر',
       nameEn: 'El Gouna Marina - Red Sea',
@@ -188,7 +188,7 @@ export const MODERN_FEATURED_EVENTS: DanceEvent[] = [
     adType: 'standard',
     position: 6,
     viewsCount: 940,
-    likesCount: 160,
+    likesCount: 0,
     location: {
       nameAr: 'شاطئ ستانلي - الإسكندرية',
       nameEn: 'Stanley Beach - Alexandria',

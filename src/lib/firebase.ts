@@ -21,6 +21,8 @@ import {
   or,
   limit,
   increment,
+  arrayUnion,
+  arrayRemove,
   runTransaction
 } from 'firebase/firestore';
 import { 
@@ -256,7 +258,7 @@ export async function saveEventToFirestore(event: DanceEvent, options: {
   submission?: AdSubmission;
   editSchedule?: boolean;
   expectedEvent?: DanceEvent;
-  field?: 'likesCount' | 'isPaused' | 'position' | 'staffSettings';
+  field?: 'isPaused' | 'position' | 'staffSettings';
 } = {}): Promise<boolean> {
   const { publish = false, submission, editSchedule = false, expectedEvent, field } = options;
   try {
@@ -309,7 +311,7 @@ export async function saveEventToFirestore(event: DanceEvent, options: {
         if (contentChanged && current.renewalRequestId) throw new Error('AD_RENEWAL_PENDING');
         const content = contentChanged ? normalizeAdContent(event.contentLangMode, event) : {};
         const patch = sanitizeForFirestore({ ...editable, ...schedule, ...content, id: eventId,
-          likesCount: editSchedule ? undefined : editable.likesCount, viewsCount: undefined,
+          likesCount: undefined, viewsCount: undefined,
           ...(changed && current.lifecycleVersion === adLifecycleVersion ? { lifecycleDueAt: new Date(adRenewalDeadline(expiry)).toISOString() } : {}),
         });
         // Administrative content edits must update the verified request in the same transaction.
@@ -401,6 +403,27 @@ export function subscribeToUser(
 /**
  * Save user profile to Firestore
  */
+export async function setEventFavorite(
+  userId: string, eventId: string, favorite: boolean,
+): Promise<void> {
+  if (auth.currentUser?.uid !== userId) throw new Error('UNAUTHENTICATED');
+  const profileRef = doc(db, COLLECTIONS.USERS, userId);
+  const eventRef = doc(db, COLLECTIONS.EVENTS, eventId);
+  await runTransaction(db, async transaction => {
+    const [profile, event] = await Promise.all([transaction.get(profileRef), transaction.get(eventRef)]);
+    if (!profile.exists()) throw new Error('PROFILE_NOT_FOUND');
+    const alreadyFavorite = (profile.get('likedEventIds') || []).includes(eventId);
+    if (alreadyFavorite === favorite) return;
+    if (favorite && !event.exists()) throw new Error('AD_UNAVAILABLE');
+    transaction.update(profileRef, { likedEventIds: favorite ? arrayUnion(eventId) : arrayRemove(eventId) });
+    if (event.exists()) {
+      const storedCount = event.get('likesCount');
+      const count = Number.isSafeInteger(storedCount) && storedCount > 0 ? storedCount : 0;
+      transaction.update(eventRef, { likesCount: Math.max(0, count + (favorite ? 1 : -1)) });
+    }
+  });
+}
+
 export async function saveUserToFirestore(user: UserProfile): Promise<boolean> {
   try {
     if (!user || !user.id) {
@@ -409,7 +432,7 @@ export async function saveUserToFirestore(user: UserProfile): Promise<boolean> {
     }
     const userId = String(user.id).trim();
     const docRef = doc(db, COLLECTIONS.USERS, userId);
-    const { password: _discardedPassword, ...userWithoutPassword } = user;
+    const { password: _discardedPassword, likedEventIds: _serverFavorites, ...userWithoutPassword } = user;
     const safeUser = sanitizeForFirestore({
       ...userWithoutPassword,
       id: userId,
@@ -417,7 +440,6 @@ export async function saveUserToFirestore(user: UserProfile): Promise<boolean> {
       avatar: user.avatar || '',
       name: user.name || '',
       favoriteStyles: user.favoriteStyles || [],
-      likedEventIds: user.likedEventIds || [],
       bookedEventIds: user.bookedEventIds || []
     });
     await setDoc(docRef, safeUser, { merge: true });

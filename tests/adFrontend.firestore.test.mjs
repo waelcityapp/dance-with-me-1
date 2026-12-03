@@ -533,3 +533,29 @@ test('notification rules restrict guests to public announcements and members to 
   await login('admin');
   assert.equal((await getDocs(notifications)).size, 3);
 });
+
+test('new ads start at zero and favorite updates keep the counter and account in sync', async () => {
+  const request = submission('qa-real-favorite-count', 'free', 'image', 'ar');
+  await login('owner');
+  assert.equal(await sdk.saveAdSubmissionToFirestore(request), true);
+  await login('admin');
+  const { event } = await review.reviewAdSubmission(request.id, 'approve', {
+    kind: 'new', submittedAt: request.submittedAt,
+  }, { defaultPosition: 100 });
+  assert.equal(event.likesCount, 0);
+
+  await login('owner');
+  const ownerId = accounts.owner.uid;
+  const profile = database.doc(`users/${ownerId}`);
+  const published = database.doc(`events/${event.id}`);
+  await Promise.all([
+    sdk.setEventFavorite(ownerId, event.id, true),
+    sdk.setEventFavorite(ownerId, event.id, true),
+  ]);
+  assert.equal((await published.get()).get('likesCount'), 1);
+  assert.ok((await profile.get()).get('likedEventIds').includes(event.id));
+  await sdk.setEventFavorite(ownerId, event.id, false);
+  await sdk.setEventFavorite(ownerId, event.id, false);
+  assert.equal((await published.get()).get('likesCount'), 0);
+  assert.ok(!(await profile.get()).get('likedEventIds').includes(event.id));
+});

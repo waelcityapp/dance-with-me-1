@@ -95,7 +95,7 @@ function buildPublishedAd(request: AdSubmission, eventId: string, eventRef: numb
       organizerName: request.advertiserName || 'المعلن', phone: request.phone || '', whatsapp: request.phone || '',
     },
     eventRef,
-    likesCount: 15,
+    likesCount: 0,
     viewsCount: 1,
     isFeatured: request.adType === 'vip' || fields?.adType === 'vip',
     isWeeklyPromo: position === 1,
