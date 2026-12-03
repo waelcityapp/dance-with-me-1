@@ -265,8 +265,8 @@ export const EventPaymentCheckout: React.FC<EventPaymentCheckoutProps> = ({
       advertiserId: user?.id,
       advertiserName: advName,
       phone,
-      titleAr: renewalTargetId ? eventData?.titleAr || '' : titleAr || 'سهرة سالسا وباتشاتا ملكية',
-      titleEn: renewalTargetId ? eventData?.titleEn || '' : titleEn || 'Royal Salsa & Bachata Night',
+      titleAr: renewalTargetId || adType === 'free' ? eventData?.titleAr || '' : titleAr || 'سهرة سالسا وباتشاتا ملكية',
+      titleEn: renewalTargetId || adType === 'free' ? eventData?.titleEn || '' : titleEn || 'Royal Salsa & Bachata Night',
       category: category || 'party',
       subcategory,
       styles,
@@ -351,7 +351,9 @@ export const EventPaymentCheckout: React.FC<EventPaymentCheckoutProps> = ({
   };
 
   const advertiserName = user?.name || (lang === 'ar' ? 'معلن DWM VIP' : 'DWM VIP Advertiser');
-  const displayTitle = lang === 'ar' ? (titleAr || 'سهرة رقص لاتينية') : (titleEn || 'Latin Dance Event');
+  const displayTitle = adType === 'free'
+    ? (lang === 'ar' ? eventData?.titleAr || eventData?.titleEn : eventData?.titleEn || eventData?.titleAr) || ''
+    : lang === 'ar' ? (titleAr || 'سهرة رقص لاتينية') : (titleEn || 'Latin Dance Event');
 
   return (
     <div className="w-full max-w-3xl mx-auto pt-2 pb-36 sm:pb-44" dir={lang === 'ar' ? 'rtl' : 'ltr'}>
