@@ -1,3 +1,4 @@
+import { adAppearanceOption, adAppearancePrompt } from './AdLanguageSelect';
 import { useAdTranslation } from './useAdTranslation';
 import { adContentLanguages, normalizeAdContent, resolveEventLanguage } from '../../../shared/adLanguage.js';
 import { cairoEventStart } from '../../../shared/eventStartTime.js';
@@ -241,6 +242,11 @@ export const CreateEventPage: React.FC<CreateEventPageProps> = ({ onComplete, on
   const [selectedPreviewLang, setPreviewLang] = useState<'ar' | 'en'>(() =>
     savedDraft?.previewLang === 'en' ? 'en' : 'ar'
   );
+  const fieldLabel = (fieldLang: 'ar' | 'en', arabic: string, english: string) => {
+    const label = lang === 'ar' ? arabic : english;
+    if (contentLangMode !== 'both' || fieldLang === lang) return label;
+    return `${label} (${fieldLang === 'en' ? 'English' : 'Arabic'})`;
+  };
   const previewLang = contentLangMode === 'ar' || contentLangMode === 'en' ? contentLangMode : selectedPreviewLang;
   const [previewAlert, setPreviewAlert] = useState<string | null>(null);
   const [classificationError, setClassificationError] = useState<string | null>(null);
@@ -1113,18 +1119,14 @@ export const CreateEventPage: React.FC<CreateEventPageProps> = ({ onComplete, on
             <div className={`flex flex-wrap items-center justify-between sm:justify-end gap-1.5 sm:gap-2 flex-1 min-w-0`}>
               <div className="flex flex-wrap items-center gap-1.5 min-w-0">
                 <span className="text-xs font-bold text-neutral-700 dark:text-neutral-300 shrink-0">
-                  {lang === 'ar' ? 'لغة الإعلان:' : 'Ad language:'}
+                  {adAppearancePrompt(lang)}
                 </span>
 
                 {contentLangMode && !isEditingLangMode && !isNewFreeAd ? (
                   <div className="flex items-center gap-1 px-2 py-1 rounded-lg border border-amber-200 dark:border-neutral-700 bg-white dark:bg-neutral-800 text-xs font-black text-neutral-900 dark:text-white shadow-xs">
                     
                     <span className="truncate">
-                      {contentLangMode === 'ar' 
-                        ? (lang === 'ar' ? 'عربي' : 'Arabic') 
-                        : contentLangMode === 'en' 
-                        ? (lang === 'ar' ? 'English' : 'English') 
-                        : (lang === 'ar' ? 'اللغتان' : 'Both')}
+                      {adAppearanceOption(lang, contentLangMode)}
                     </span>
                   </div>
                 ) : (
@@ -1132,6 +1134,7 @@ export const CreateEventPage: React.FC<CreateEventPageProps> = ({ onComplete, on
                   <div className="flex flex-wrap items-center gap-1">
                     <button
                       type="button"
+                      aria-pressed={contentLangMode === 'ar'}
                       onClick={() => {
                         setContentLangMode('ar');
                         setPreviewLang('ar');
@@ -1144,11 +1147,12 @@ export const CreateEventPage: React.FC<CreateEventPageProps> = ({ onComplete, on
                       }`}
                     >
                       
-                      <span>{lang === 'ar' ? 'عربي' : 'Arabic'}</span>
+                      <span>{adAppearanceOption(lang, 'ar')}</span>
                     </button>
 
                     <button
                       type="button"
+                      aria-pressed={contentLangMode === 'en'}
                       onClick={() => {
                         setContentLangMode('en');
                         setPreviewLang('en');
@@ -1161,11 +1165,12 @@ export const CreateEventPage: React.FC<CreateEventPageProps> = ({ onComplete, on
                       }`}
                     >
                       
-                      <span>English</span>
+                      <span>{adAppearanceOption(lang, 'en')}</span>
                     </button>
 
                     <button
                       type="button"
+                      aria-pressed={contentLangMode === 'both'}
                       onClick={() => {
                         setContentLangMode('both');
                         setIsEditingLangMode(false);
@@ -1177,7 +1182,7 @@ export const CreateEventPage: React.FC<CreateEventPageProps> = ({ onComplete, on
                       }`}
                     >
                       
-                      <span>{lang === 'ar' ? 'اللغتان' : 'Both'}</span>
+                      <span>{adAppearanceOption(lang, 'both')}</span>
                     </button>
                   </div>
                 )}
@@ -1204,10 +1209,10 @@ export const CreateEventPage: React.FC<CreateEventPageProps> = ({ onComplete, on
             🌐
           </div>
           <h4 className="text-base sm:text-lg font-bold text-neutral-900 dark:text-white">
-            {lang === 'ar' ? 'اختار لغة إعلانك' : 'Choose your ad language'}
+            {adAppearancePrompt(lang)}
           </h4>
           <p className="text-xs sm:text-sm text-neutral-600 dark:text-neutral-300 max-w-md mx-auto">
-            {lang === 'ar' ? 'عربي، English، أو اللغتان.' : 'Arabic, English or both.'}
+            {adContentLanguages.map(mode => adAppearanceOption(lang, mode)).join(lang === 'ar' ? '، ' : ', ')}
           </p>
         </div>
       ) : adType && contentLangMode ? (
@@ -1540,7 +1545,7 @@ export const CreateEventPage: React.FC<CreateEventPageProps> = ({ onComplete, on
                 <div>
                   <div className="flex items-center justify-between mb-1.5">
                     <label className="block text-sm font-semibold leading-relaxed text-neutral-800 dark:text-neutral-200">
-                      {lang === 'ar' ? 'اسم الإعلان' : 'Title'} <span className="text-amber-500">*</span>
+                      {fieldLabel('ar', 'اسم الإعلان', 'Title')} <span className="text-amber-500">*</span>
                     </label>
                     {contentLangMode === 'both' && (
                       <button
@@ -1568,7 +1573,7 @@ export const CreateEventPage: React.FC<CreateEventPageProps> = ({ onComplete, on
                 <div>
                   <div className="flex items-center justify-between mb-1.5">
                     <label className="block text-sm font-semibold leading-relaxed text-neutral-800 dark:text-neutral-200">
-                      {lang === 'ar' ? 'اسم الإعلان' : 'Title'} <span className="text-amber-500">*</span>
+                      {fieldLabel('en', 'اسم الإعلان', 'Title')} <span className="text-amber-500">*</span>
                     </label>
                     {contentLangMode === 'both' && (
                       <button
@@ -1606,7 +1611,7 @@ export const CreateEventPage: React.FC<CreateEventPageProps> = ({ onComplete, on
                 <div>
                   <div className="flex items-center justify-between mb-1.5">
                     <label className="block text-sm font-semibold leading-relaxed text-neutral-800 dark:text-neutral-200">
-                      {lang === 'ar' ? 'اكتب تفاصيل إعلانك' : 'Ad details'}
+                      {fieldLabel('ar', 'تفاصيل الإعلان', 'Ad details')}
                     </label>
                     {contentLangMode === 'both' && (
                       <button
@@ -1650,7 +1655,7 @@ export const CreateEventPage: React.FC<CreateEventPageProps> = ({ onComplete, on
                 <div>
                   <div className="flex items-center justify-between mb-1.5">
                     <label className="block text-sm font-semibold leading-relaxed text-neutral-800 dark:text-neutral-200">
-                      {lang === 'ar' ? 'اكتب تفاصيل إعلانك' : 'Ad details'}
+                      {fieldLabel('en', 'تفاصيل الإعلان', 'Ad details')}
                     </label>
                     {contentLangMode === 'both' && (
                       <button
@@ -2026,20 +2031,26 @@ export const CreateEventPage: React.FC<CreateEventPageProps> = ({ onComplete, on
                 </label>
                 {contentLangMode === 'both' ? (
                   <div className="grid grid-cols-2 gap-2">
-                    <input
-                      type="text"
-                      value={priceAr}
-                      onChange={e => setPriceAr(e.target.value)}
-                      placeholder={lang === 'ar' ? 'سيبه فاضي لو مفيش سعر' : 'Leave blank if no price'}
-                      className="placeholder-neutral-400 dark:placeholder-neutral-600 w-full rounded-xl border border-neutral-200 bg-white text-neutral-900 focus:border-[#78101F] dark:border-neutral-800 dark:bg-neutral-950 dark:text-white dark:focus:border-amber-500 py-3 px-3 text-base sm:text-sm outline-none"
-                    />
-                    <input
-                      type="text"
-                      value={priceEn}
-                      onChange={e => setPriceEn(e.target.value)}
-                      placeholder={lang === 'ar' ? 'سيبه فاضي لو مفيش سعر' : 'Leave blank if no price'}
-                      className="placeholder-neutral-400 dark:placeholder-neutral-600 w-full rounded-xl border border-neutral-200 bg-white text-neutral-900 focus:border-[#78101F] dark:border-neutral-800 dark:bg-neutral-950 dark:text-white dark:focus:border-amber-500 py-3 px-3 text-base sm:text-sm outline-none"
-                    />
+                    <label className="block space-y-1">
+                      <span className="text-xs font-semibold">{fieldLabel('ar', 'السعر', 'Price')}</span>
+                      <input
+                        type="text"
+                        value={priceAr}
+                        onChange={e => setPriceAr(e.target.value)}
+                        placeholder={lang === 'ar' ? 'سيبه فاضي لو مفيش سعر' : 'Leave blank if no price'}
+                        className="placeholder-neutral-400 dark:placeholder-neutral-600 w-full rounded-xl border border-neutral-200 bg-white text-neutral-900 focus:border-[#78101F] dark:border-neutral-800 dark:bg-neutral-950 dark:text-white dark:focus:border-amber-500 py-3 px-3 text-base sm:text-sm outline-none"
+                      />
+                    </label>
+                    <label className="block space-y-1">
+                      <span className="text-xs font-semibold">{fieldLabel('en', 'السعر', 'Price')}</span>
+                      <input
+                        type="text"
+                        value={priceEn}
+                        onChange={e => setPriceEn(e.target.value)}
+                        placeholder={lang === 'ar' ? 'سيبه فاضي لو مفيش سعر' : 'Leave blank if no price'}
+                        className="placeholder-neutral-400 dark:placeholder-neutral-600 w-full rounded-xl border border-neutral-200 bg-white text-neutral-900 focus:border-[#78101F] dark:border-neutral-800 dark:bg-neutral-950 dark:text-white dark:focus:border-amber-500 py-3 px-3 text-base sm:text-sm outline-none"
+                      />
+                    </label>
                   </div>
                 ) : contentLangMode === 'ar' ? (
                   <input
@@ -2078,7 +2089,7 @@ export const CreateEventPage: React.FC<CreateEventPageProps> = ({ onComplete, on
                 <div>
                   <label className="block text-sm font-semibold leading-relaxed text-neutral-800 dark:text-neutral-200 mb-1.5 flex items-center gap-1.5">
                     <MapPin className="h-3.5 w-3.5 text-[#78101F] dark:text-amber-400" />
-                    <span>{lang === 'ar' ? 'اسم المكان' : 'Venue name'}</span>
+                    <span>{fieldLabel('ar', 'اسم المكان', 'Venue name')}</span>
                   </label>
                   <input
                     type="text"
@@ -2093,7 +2104,7 @@ export const CreateEventPage: React.FC<CreateEventPageProps> = ({ onComplete, on
                 <div>
                   <label className="block text-sm font-semibold leading-relaxed text-neutral-800 dark:text-neutral-200 mb-1.5 flex items-center gap-1.5">
                     <MapPin className="h-3.5 w-3.5 text-[#78101F] dark:text-amber-400" />
-                    <span>{lang === 'ar' ? 'اسم المكان' : 'Venue name'}</span>
+                    <span>{fieldLabel('en', 'اسم المكان', 'Venue name')}</span>
                   </label>
                   <input
                     type="text"
@@ -2111,7 +2122,7 @@ export const CreateEventPage: React.FC<CreateEventPageProps> = ({ onComplete, on
                 <div>
                   <label className="block text-sm font-semibold leading-relaxed text-neutral-800 dark:text-neutral-200 mb-1.5 flex items-center gap-1.5">
                     <MapPin className="h-3.5 w-3.5 text-[#78101F] dark:text-amber-400" />
-                    <span>{lang === 'ar' ? 'العنوان' : 'Address'}</span>
+                    <span>{fieldLabel('ar', 'العنوان', 'Address')}</span>
                   </label>
                   <input
                     type="text"
@@ -2126,7 +2137,7 @@ export const CreateEventPage: React.FC<CreateEventPageProps> = ({ onComplete, on
                 <div>
                   <label className="block text-sm font-semibold leading-relaxed text-neutral-800 dark:text-neutral-200 mb-1.5 flex items-center gap-1.5">
                     <MapPin className="h-3.5 w-3.5 text-[#78101F] dark:text-amber-400" />
-                    <span>{lang === 'ar' ? 'العنوان' : 'Address'}</span>
+                    <span>{fieldLabel('en', 'العنوان', 'Address')}</span>
                   </label>
                   <input
                     type="text"
@@ -2144,7 +2155,7 @@ export const CreateEventPage: React.FC<CreateEventPageProps> = ({ onComplete, on
                 <div>
                   <label className="block text-sm font-semibold leading-relaxed text-[#78101F] dark:text-amber-300 mb-1.5 flex items-center gap-1.5">
                     <MapPin className="h-3.5 w-3.5 text-[#78101F] dark:text-amber-400" />
-                    <span>{lang === 'ar' ? 'المحافظة' : 'Governorate'}</span>
+                    <span>{fieldLabel('ar', 'المحافظة', 'Governorate')}</span>
                   </label>
                   <input
                     type="text"
@@ -2159,7 +2170,7 @@ export const CreateEventPage: React.FC<CreateEventPageProps> = ({ onComplete, on
                 <div>
                   <label className="block text-sm font-semibold leading-relaxed text-[#78101F] dark:text-amber-300 mb-1.5 flex items-center gap-1.5">
                     <MapPin className="h-3.5 w-3.5 text-[#78101F] dark:text-amber-400" />
-                    <span>{lang === 'ar' ? 'المحافظة' : 'Governorate'}</span>
+                    <span>{fieldLabel('en', 'المحافظة', 'Governorate')}</span>
                   </label>
                   <input
                     type="text"
@@ -2177,7 +2188,7 @@ export const CreateEventPage: React.FC<CreateEventPageProps> = ({ onComplete, on
                 <div>
                   <label className="block text-sm font-semibold leading-relaxed text-[#78101F] dark:text-amber-300 mb-1.5 flex items-center gap-1.5">
                     <MapPin className="h-3.5 w-3.5 text-[#78101F] dark:text-amber-400" />
-                    <span>{lang === 'ar' ? 'المنطقة / الحي' : 'Area / district'}</span>
+                    <span>{fieldLabel('ar', 'المنطقة / الحي', 'Area / district')}</span>
                   </label>
                   <input
                     type="text"
@@ -2192,7 +2203,7 @@ export const CreateEventPage: React.FC<CreateEventPageProps> = ({ onComplete, on
                 <div>
                   <label className="block text-sm font-semibold leading-relaxed text-[#78101F] dark:text-amber-300 mb-1.5 flex items-center gap-1.5">
                     <MapPin className="h-3.5 w-3.5 text-[#78101F] dark:text-amber-400" />
-                    <span>{lang === 'ar' ? 'المنطقة / الحي' : 'Area / district'}</span>
+                    <span>{fieldLabel('en', 'المنطقة / الحي', 'Area / district')}</span>
                   </label>
                   <input
                     type="text"
