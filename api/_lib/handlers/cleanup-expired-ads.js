@@ -1,3 +1,4 @@
+import { inspectMediaAudit } from '../mediaOwnershipAudit.js';
 import { rejectionDeadline } from '../../../shared/adRejection.js';
 import { randomUUID } from 'node:crypto';
 import { admin, getAdminDb, verifyRequestUser } from '../firebaseAdmin.js';
@@ -873,6 +874,14 @@ export function createAdCleanupHandler({
       if (req.method !== 'POST') return res.status(405).json({ success: false, error: 'Method not allowed' });
       const actor = await verifyUser(req);
       const db = getDb();
+      if (req.body?.action === 'audit-media-ownership') {
+        if (process.env.VERCEL_ENV !== 'preview') return res.status(404).json({ error: 'PREVIEW_ONLY' });
+        const owner = String(process.env.ADMIN_EMAIL || '').toLowerCase();
+        if (!owner || actor.email_verified !== true || String(actor.email).toLowerCase() !== owner) {
+          return res.status(403).json({ error: 'OWNER_REQUIRED' });
+        }
+        return res.status(200).json(await inspectMediaAudit(db, getMediaConfig()));
+      }
       if (req.body?.action === 'set-advertiser-pause') {
         const { submissionId, paused } = req.body;
         if (!validEventId(submissionId) || typeof paused !== 'boolean') return res.status(400).json({ error: 'INVALID_AD_ACTION' });

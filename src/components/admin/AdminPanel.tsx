@@ -90,7 +90,7 @@ import {
 
 import { compressImage, uploadToCloudinary, deleteFromCloudinary } from '../../utils/cloudinary';
 import { sendBroadcastPushNotification, getPushSubscribersCount, playNotificationChime } from '../../lib/pushNotifications';
-import { loadAdChangeRequests, reviewAdChangeRequest, loadAdLifecycleInventory, reserveAdReference, auditAdReference, scanAdLifecyclePage } from '../../lib/adChangeRequests';
+import { loadAdChangeRequests, reviewAdChangeRequest, loadAdLifecycleInventory, reserveAdReference, auditAdReference, scanAdLifecyclePage, auditMediaOwnership } from '../../lib/adChangeRequests';
 import { getAdSubmissionReviewKind, reviewAdSubmission } from '../../lib/reviewAdSubmission';
 
 type AdLanguageResolution = ReturnType<typeof resolveSubmissionLanguage>;
@@ -154,6 +154,7 @@ export const AdminPanel: React.FC = () => {
   const [adminSection, setAdminSection] = useState<'submissions' | 'database' | 'support' | 'users' | 'security' | 'branding' | 'pricing' | 'analytics' | 'create_ad_admin' | 'bookings' | 'send_notifications' | null>(null);
   const [dbSubTab, setDbSubTab] = useState<'events' | 'submissions' | 'notifications' | 'schema'>('events');
   const [auditReference, setAuditReference] = useState('');
+  const [mediaAuditBusy, setMediaAuditBusy] = useState(false);
   const [fullAdScan, setFullAdScan] = useState<number | null>(null);
   const [selectedJsonDoc, setSelectedJsonDoc] = useState<{ id: string; title: string; data: any } | null>(null);
   const [qrEventDoc, setQrEventDoc] = useState<{ id: string; title: string; bookingOccurrenceId?: string } | null>(null);
@@ -1399,6 +1400,18 @@ export const AdminPanel: React.FC = () => {
     }
   };
 
+  const openMediaAudit = async () => {
+    if (mediaAuditBusy) return;
+    setMediaAuditBusy(true);
+    try {
+      const data = await auditMediaOwnership();
+      if (data.readOnly !== true) throw new Error('INVALID_AUDIT_RESPONSE');
+      setSelectedJsonDoc({ id: 'media-ownership-audit', title: lang === 'ar' ? 'فحص ملكية الوسائط — قراءة فقط' : 'Media ownership audit — read only', data });
+    } catch (cause) {
+      alert((lang === 'ar' ? 'تعذر فحص الوسائط: ' : 'Media audit unavailable: ') + (cause instanceof Error ? cause.message : 'AUDIT_FAILED'));
+    } finally { setMediaAuditBusy(false); }
+  };
+
   const openFullAdScan = async () => {
     if (fullAdScan !== null) return;
     setFullAdScan(0);
@@ -1734,6 +1747,14 @@ export const AdminPanel: React.FC = () => {
                   <XCircle className="h-5 w-5" />
                 </button>
               </div>
+              {selectedJsonDoc.id === 'media-ownership-audit' && (
+                <div dir={lang === 'ar' ? 'rtl' : 'ltr'} className="rounded-xl border border-amber-500/40 p-3 mt-3 text-sm text-white">
+                  <p className="font-bold">{lang === 'ar' ? 'عدد الملفات: ' : 'Assets: '}{selectedJsonDoc.data.assetCount}</p>
+                  <p>{lang === 'ar' ? 'لا يتم اعتماد أي ملف أو حذفه من هذا الفحص.' : 'No asset is approved or deleted by this audit.'}</p>
+                  {selectedJsonDoc.data.providerStatus === 'CREDENTIALS_UNAVAILABLE' && <p className="text-amber-300">{lang === 'ar' ? 'تم حصر الروابط فقط؛ إعدادات قراءة Cloudinary غير متاحة في المعاينة.' : 'Links inventoried; Cloudinary read credentials are unavailable in preview.'}</p>}
+                  {selectedJsonDoc.data.complete !== true && <p className="text-amber-300">{lang === 'ar' ? 'الحصر غير مكتمل بسبب حد السجلات.' : 'Inventory incomplete: record limit reached.'}</p>}
+                </div>
+              )}
               {selectedJsonDoc.id === 'ad-full-scan' ? (
                 <div className="flex-1 min-h-0 overflow-auto my-3 px-1">
                   <AdScanReport report={selectedJsonDoc.data} lang={lang} />
@@ -3784,6 +3805,12 @@ export const AdminPanel: React.FC = () => {
             {fullAdScan !== null ? (lang === 'ar' ? `جاري الفحص: ${fullAdScan}` : `Scanning: ${fullAdScan}`)
               : (lang === 'ar' ? 'فحص شامل لكل الإعلانات (قراءة فقط)' : 'Scan all ads (read only)')}
           </button>
+          {typeof window !== 'undefined' && window.location.hostname.endsWith('.vercel.app') && (
+            <button type="button" onClick={openMediaAudit} disabled={mediaAuditBusy}
+              className="rounded-lg border border-blue-400 px-3 py-2 text-sm font-semibold text-blue-700 dark:text-blue-300 disabled:opacity-50">
+              {mediaAuditBusy ? (lang === 'ar' ? 'جاري فحص الوسائط...' : 'Scanning media...') : (lang === 'ar' ? 'فحص ملكية الوسائط (قراءة فقط)' : 'Audit media ownership (read only)')}
+            </button>
+          )}
           <button type="button" onClick={() => openLifecycleInventory()}
             className="rounded-lg border border-slate-300 px-3 py-2 text-sm font-semibold dark:border-neutral-700">
             {lang === 'ar' ? 'جرد الاستحقاق (قراءة فقط)' : 'Eligibility inventory (read only)'}
