@@ -1531,7 +1531,7 @@ export const CreateEventPage: React.FC<CreateEventPageProps> = ({ onComplete, on
 
           {/* Title AR / EN */}
           <div className="space-y-4">
-            <h4 className="text-sm font-bold text-[#78101F] dark:text-amber-400 font-mono tracking-wider uppercase">
+            <h4 className="text-lg font-extrabold leading-relaxed text-[#78101F] dark:text-amber-300">
               {lang === 'ar' ? '1. اسم الإعلان' : '1. Ad title'}
             </h4>
             
@@ -1539,7 +1539,7 @@ export const CreateEventPage: React.FC<CreateEventPageProps> = ({ onComplete, on
               {(contentLangMode === 'ar' || contentLangMode === 'both') && (
                 <div>
                   <div className="flex items-center justify-between mb-1.5">
-                    <label className="block text-xs font-semibold text-neutral-800 dark:text-neutral-300">
+                    <label className="block text-sm font-semibold leading-relaxed text-neutral-800 dark:text-neutral-200">
                       {lang === 'ar' ? 'اسم الإعلان (عربي)' : 'Title (Arabic)'} <span className="text-amber-500">*</span>
                     </label>
                     {contentLangMode === 'both' && (
@@ -1560,14 +1560,14 @@ export const CreateEventPage: React.FC<CreateEventPageProps> = ({ onComplete, on
                     value={titleAr}
                     onChange={e => setTitleAr(e.target.value)}
                     placeholder={lang === 'ar' ? titlePlaceholder.ar : titlePlaceholder.en}
-                    className={`w-full rounded-xl border ${urlRegex.test(titleAr) ? 'border-red-500 bg-red-950/20 text-red-500' : 'border-neutral-200 bg-white text-neutral-900 focus:border-[#78101F] dark:border-neutral-800 dark:bg-neutral-950 dark:text-white dark:focus:border-amber-500'} py-3 px-4 text-xs sm:text-sm outline-none transition-colors shadow-inner`}
+                    className={`w-full rounded-xl border ${urlRegex.test(titleAr) ? 'border-red-500 bg-red-950/20 text-red-500' : 'border-neutral-200 bg-white text-neutral-900 focus:border-[#78101F] dark:border-neutral-800 dark:bg-neutral-950 dark:text-white dark:focus:border-amber-500'} py-3 px-4 text-base sm:text-sm outline-none transition-colors shadow-inner`}
                   />
                 </div>
               )}
               {(contentLangMode === 'en' || contentLangMode === 'both') && (
                 <div>
                   <div className="flex items-center justify-between mb-1.5">
-                    <label className="block text-xs font-semibold text-neutral-800 dark:text-neutral-300">
+                    <label className="block text-sm font-semibold leading-relaxed text-neutral-800 dark:text-neutral-200">
                       {lang === 'ar' ? 'اسم الإعلان (English)' : 'Title (English)'} <span className="text-amber-500">*</span>
                     </label>
                     {contentLangMode === 'both' && (
@@ -1588,7 +1588,7 @@ export const CreateEventPage: React.FC<CreateEventPageProps> = ({ onComplete, on
                     value={titleEn}
                     onChange={e => setTitleEn(e.target.value)}
                     placeholder="e.g. Royal Rooftop Salsa Social"
-                    className={`w-full rounded-xl border ${urlRegex.test(titleEn) ? 'border-red-500 bg-red-950/20 text-red-500' : 'border-neutral-200 bg-white text-neutral-900 focus:border-[#78101F] dark:border-neutral-800 dark:bg-neutral-950 dark:text-white dark:focus:border-amber-500'} py-3 px-4 text-xs sm:text-sm outline-none transition-colors shadow-inner`}
+                    className={`w-full rounded-xl border ${urlRegex.test(titleEn) ? 'border-red-500 bg-red-950/20 text-red-500' : 'border-neutral-200 bg-white text-neutral-900 focus:border-[#78101F] dark:border-neutral-800 dark:bg-neutral-950 dark:text-white dark:focus:border-amber-500'} py-3 px-4 text-base sm:text-sm outline-none transition-colors shadow-inner`}
                   />
                 </div>
               )}
@@ -1597,7 +1597,7 @@ export const CreateEventPage: React.FC<CreateEventPageProps> = ({ onComplete, on
 
           {/* Description AR / EN */}
           <div className="space-y-4 border-t border-amber-200/60 dark:border-white/10 pt-6">
-            <h4 className="text-sm font-bold text-[#78101F] dark:text-amber-400 font-mono tracking-wider uppercase">
+            <h4 className="text-lg font-extrabold leading-relaxed text-[#78101F] dark:text-amber-300">
               {lang === 'ar' ? '2. تفاصيل الإعلان' : '2. Ad details'}
             </h4>
             
@@ -1605,7 +1605,7 @@ export const CreateEventPage: React.FC<CreateEventPageProps> = ({ onComplete, on
               {(contentLangMode === 'ar' || contentLangMode === 'both') && (
                 <div>
                   <div className="flex items-center justify-between mb-1.5">
-                    <label className="block text-xs font-semibold text-neutral-800 dark:text-neutral-300">
+                    <label className="block text-sm font-semibold leading-relaxed text-neutral-800 dark:text-neutral-200">
                       {lang === 'ar' ? 'اكتب تفاصيل إعلانك (عربي)' : 'Ad details (Arabic)'}
                     </label>
                     {contentLangMode === 'both' && (
@@ -1630,7 +1630,7 @@ export const CreateEventPage: React.FC<CreateEventPageProps> = ({ onComplete, on
                     }}
                     maxLength={500}
                     placeholder={lang === 'ar' ? 'اكتب أهم التفاصيل اللي محتاج الناس تعرفها...' : 'Add the important details people need to know...'}
-                    className={`w-full rounded-xl border ${urlRegex.test(descAr) ? 'border-red-500 bg-red-950/20 text-red-500' : 'border-neutral-200 bg-white text-neutral-900 focus:border-[#78101F] dark:border-neutral-800 dark:bg-neutral-950 dark:text-white dark:focus:border-amber-500'} py-3 px-4 text-xs sm:text-sm outline-none transition-colors shadow-inner leading-relaxed`}
+                    className={`w-full rounded-xl border ${urlRegex.test(descAr) ? 'border-red-500 bg-red-950/20 text-red-500' : 'border-neutral-200 bg-white text-neutral-900 focus:border-[#78101F] dark:border-neutral-800 dark:bg-neutral-950 dark:text-white dark:focus:border-amber-500'} py-3 px-4 text-base sm:text-sm outline-none transition-colors shadow-inner leading-relaxed`}
                   />
                   <div className="flex justify-between items-center mt-1 px-1">
                     <span className={`text-[11px] transition-colors duration-200 ${500 - descAr.length <= 50 ? 'text-red-500 font-bold' : 'text-amber-700 dark:text-amber-400 font-medium'}`}>
@@ -1649,7 +1649,7 @@ export const CreateEventPage: React.FC<CreateEventPageProps> = ({ onComplete, on
               {(contentLangMode === 'en' || contentLangMode === 'both') && (
                 <div>
                   <div className="flex items-center justify-between mb-1.5">
-                    <label className="block text-xs font-semibold text-neutral-800 dark:text-neutral-300">
+                    <label className="block text-sm font-semibold leading-relaxed text-neutral-800 dark:text-neutral-200">
                       {lang === 'ar' ? 'اكتب تفاصيل إعلانك (English)' : 'Ad details (English)'}
                     </label>
                     {contentLangMode === 'both' && (
@@ -1674,7 +1674,7 @@ export const CreateEventPage: React.FC<CreateEventPageProps> = ({ onComplete, on
                     }}
                     maxLength={500}
                     placeholder="Add the important details people need to know..."
-                    className={`w-full rounded-xl border ${urlRegex.test(descEn) ? 'border-red-500 bg-red-950/20 text-red-500' : 'border-neutral-200 bg-white text-neutral-900 focus:border-[#78101F] dark:border-neutral-800 dark:bg-neutral-950 dark:text-white dark:focus:border-amber-500'} py-3 px-4 text-xs sm:text-sm outline-none transition-colors shadow-inner leading-relaxed`}
+                    className={`w-full rounded-xl border ${urlRegex.test(descEn) ? 'border-red-500 bg-red-950/20 text-red-500' : 'border-neutral-200 bg-white text-neutral-900 focus:border-[#78101F] dark:border-neutral-800 dark:bg-neutral-950 dark:text-white dark:focus:border-amber-500'} py-3 px-4 text-base sm:text-sm outline-none transition-colors shadow-inner leading-relaxed`}
                   />
                   <div className="flex justify-between items-center mt-1 px-1">
                     <span className={`text-[11px] transition-colors duration-200 ${500 - descEn.length <= 50 ? 'text-red-500 font-bold' : 'text-amber-700 dark:text-amber-400 font-medium'}`}>
@@ -1711,7 +1711,7 @@ export const CreateEventPage: React.FC<CreateEventPageProps> = ({ onComplete, on
                 value={searchKeywordsText}
                 onChange={e => setSearchKeywordsText(e.target.value)}
                 placeholder={lang === 'ar' ? 'مثال: اسم النشاط، المنطقة، نوع الفعالية' : 'Example: activity name, area, event type'}
-                className="mt-2 w-full rounded-xl border border-neutral-300 bg-white px-4 py-3 text-sm text-neutral-900 outline-none transition focus:border-pink-500 dark:border-neutral-700 dark:bg-neutral-900 dark:text-white"
+                className="mt-2 w-full rounded-xl border border-neutral-300 bg-white px-4 py-3 text-sm text-neutral-900 outline-none transition focus:border-[#78101F] dark:focus:border-amber-400 dark:border-neutral-700 dark:bg-neutral-900 dark:text-white"
               />
             </label>
             <p className="text-xs text-neutral-500 dark:text-neutral-400">
@@ -1721,7 +1721,7 @@ export const CreateEventPage: React.FC<CreateEventPageProps> = ({ onComplete, on
           )}
           {/* Section 3: Media Only */}
           <div className="space-y-4 border-t border-amber-200/60 dark:border-white/10 pt-6">
-            <h4 className="text-sm font-bold text-[#78101F] dark:text-amber-400 font-mono tracking-wider uppercase">
+            <h4 className="text-lg font-extrabold leading-relaxed text-[#78101F] dark:text-amber-300">
               {lang === 'ar' ? '3. الصورة أو الفيديو' : '3. Image or video'}
             </h4>
 
@@ -1731,7 +1731,7 @@ export const CreateEventPage: React.FC<CreateEventPageProps> = ({ onComplete, on
                   {lang === 'ar' ? 'صورة واحدة للإعلان المجاني' : 'One image for your free ad'}
                 </p>
               ) : (<>
-              <label className="block text-xs font-semibold text-neutral-800 dark:text-neutral-200 flex items-center justify-between">
+              <label className="block text-sm font-semibold leading-relaxed text-neutral-800 dark:text-neutral-200 flex items-center justify-between">
                 <span>{lang === 'ar' ? 'اختار صورة أو فيديو' : 'Choose image or video'}</span>
                 {mediaType === 'video' && (
                   <span className="text-[11px] font-mono bg-amber-500/15 text-[#78101F] dark:bg-amber-500/20 dark:text-amber-300 px-2 py-0.5 rounded-lg border border-amber-500/30">
@@ -1771,7 +1771,7 @@ export const CreateEventPage: React.FC<CreateEventPageProps> = ({ onComplete, on
               </>)}
               {/* Upload source options */}
               <div className="space-y-3 pt-1">
-                <label className="block text-xs font-semibold text-neutral-800 dark:text-neutral-300">
+                <label className="block text-sm font-semibold leading-relaxed text-neutral-800 dark:text-neutral-200">
                   {lang === 'ar'
                     ? `اختر مصدر تحميل ${mediaType === 'image' ? 'الصورة' : 'الفيديو'} الإعلاني:`
                     : `Select ${mediaType === 'image' ? 'Image' : 'Video'} Source:`}
@@ -1781,16 +1781,16 @@ export const CreateEventPage: React.FC<CreateEventPageProps> = ({ onComplete, on
                   <button
                     type="button"
                     onClick={() => cameraInputRef.current?.click()}
-                    className="flex items-center gap-3.5 p-3.5 rounded-2xl bg-amber-50/40 dark:bg-neutral-900/90 border border-neutral-200 dark:border-neutral-800 hover:border-amber-500 hover:bg-amber-50 dark:hover:bg-neutral-800 transition-all text-left group cursor-pointer shadow-sm"
+                    className="flex items-center gap-3.5 p-3.5 rounded-2xl bg-amber-50/40 dark:bg-neutral-900/90 border border-neutral-200 dark:border-neutral-800 hover:border-amber-500 hover:bg-amber-50 dark:hover:bg-neutral-800 transition-all text-start group cursor-pointer min-w-0 min-h-[76px]"
                   >
                     <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-amber-500/15 text-[#78101F] dark:bg-amber-500/15 dark:text-amber-400 border border-amber-500/30 group-hover:scale-110 transition-transform shadow">
                       <Camera className="h-5 w-5" />
                     </div>
                     <div>
-                      <span className="block text-xs sm:text-sm font-bold text-neutral-900 dark:text-white group-hover:text-[#78101F] dark:group-hover:text-amber-300 transition-colors">
+                      <span className="block text-sm font-bold leading-relaxed text-neutral-900 dark:text-white group-hover:text-[#78101F] dark:group-hover:text-amber-300 transition-colors">
                         {lang === 'ar' ? 'التقاط من الكاميرا' : 'Capture from Camera'}
                       </span>
-                      <span className="block text-[11px] text-neutral-500 dark:text-neutral-400 font-mono mt-0.5">
+                      <span className="block text-xs leading-relaxed text-neutral-600 dark:text-neutral-300 mt-1">
                         {lang === 'ar' ? 'صوّر دلوقتي' : 'Capture now'}
                       </span>
                     </div>
@@ -1800,16 +1800,16 @@ export const CreateEventPage: React.FC<CreateEventPageProps> = ({ onComplete, on
                   <button
                     type="button"
                     onClick={() => fileInputRef.current?.click()}
-                    className="flex items-center gap-3.5 p-3.5 rounded-2xl bg-amber-50/40 dark:bg-neutral-900/90 border border-neutral-200 dark:border-neutral-800 hover:border-amber-500 hover:bg-amber-50 dark:hover:bg-neutral-800 transition-all text-left group cursor-pointer shadow-sm"
+                    className="flex items-center gap-3.5 p-3.5 rounded-2xl bg-amber-50/40 dark:bg-neutral-900/90 border border-neutral-200 dark:border-neutral-800 hover:border-amber-500 hover:bg-amber-50 dark:hover:bg-neutral-800 transition-all text-start group cursor-pointer min-w-0 min-h-[76px]"
                   >
                     <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-amber-500/15 text-[#78101F] dark:bg-amber-500/15 dark:text-amber-400 border border-amber-500/30 group-hover:scale-110 transition-transform shadow">
                       <FolderOpen className="h-5 w-5" />
                     </div>
                     <div>
-                      <span className="block text-xs sm:text-sm font-bold text-neutral-900 dark:text-white group-hover:text-[#78101F] dark:group-hover:text-amber-300 transition-colors">
+                      <span className="block text-sm font-bold leading-relaxed text-neutral-900 dark:text-white group-hover:text-[#78101F] dark:group-hover:text-amber-300 transition-colors">
                         {lang === 'ar' ? 'ملف من الموبايل أو الكمبيوتر' : 'File from your device'}
                       </span>
-                      <span className="block text-[11px] text-neutral-500 dark:text-neutral-400 font-mono mt-0.5">
+                      <span className="block text-xs leading-relaxed text-neutral-600 dark:text-neutral-300 mt-1">
                         {lang === 'ar' ? 'اختر من الاستوديو أو الملفات' : 'Select gallery or folder'}
                       </span>
                     </div>
@@ -1907,10 +1907,10 @@ export const CreateEventPage: React.FC<CreateEventPageProps> = ({ onComplete, on
               </div>
 
               
-              <div className="mt-4 p-4 rounded-xl bg-red-50 dark:bg-red-950/20 border border-red-300 dark:border-red-500/30">
+              <div className="mt-4 p-3 sm:p-4 rounded-xl bg-red-50/70 dark:bg-red-950/20 border border-red-200 dark:border-red-500/30">
                 <div className="flex items-start gap-2">
                   <ShieldCheck className="h-5 w-5 text-red-500 mt-0.5 shrink-0" />
-                  <div className="text-xs text-red-600 dark:text-red-400 font-bold leading-relaxed">
+                  <div className="text-sm text-red-800 dark:text-red-300 leading-relaxed">
                     {lang === 'ar'
                       ? (mediaType === 'image' ? 'من فضلك، تجنب إضافة روابط خارجية أو محتوى مخالف داخل الصورة.' : 'من فضلك، تجنب إضافة روابط خارجية أو محتوى مخالف داخل الفيديو.')
                       : (mediaType === 'image' ? 'Please avoid external links or prohibited content in the image.' : 'Please avoid external links or prohibited content in the video.')}
@@ -1966,11 +1966,11 @@ export const CreateEventPage: React.FC<CreateEventPageProps> = ({ onComplete, on
           </div>
 
           {shouldShowDanceStyles && <div className="space-y-4 border-t border-amber-200/60 dark:border-white/10 pt-6">
-            <h4 className="text-sm font-bold text-[#78101F] dark:text-amber-400 font-mono tracking-wider uppercase">
+            <h4 className="text-lg font-extrabold leading-relaxed text-[#78101F] dark:text-amber-300">
               {lang === 'ar' ? 'أنماط الرقص (اختياري)' : 'Dance Styles (Optional)'}
             </h4>
             <div className="bg-white dark:bg-neutral-950/60 p-4 sm:p-5 rounded-2xl border border-neutral-200 dark:border-neutral-800/80 space-y-2 shadow-sm">
-              <label className="block text-xs font-semibold text-neutral-800 dark:text-neutral-200">
+              <label className="block text-sm font-semibold leading-relaxed text-neutral-800 dark:text-neutral-200">
                 {lang === 'ar' ? 'اختار نوع رقص أو أكتر لو مناسب لإعلانك.' : 'Choose any relevant dance styles.'}
               </label>
               <div className="flex flex-wrap gap-2 pt-1">
@@ -1995,21 +1995,28 @@ export const CreateEventPage: React.FC<CreateEventPageProps> = ({ onComplete, on
 
           {/* Date, Price, Contact & Location */}
           <div className="space-y-4 border-t border-amber-200/60 dark:border-white/10 pt-6">
-            <h4 className="text-sm font-bold text-[#78101F] dark:text-amber-400 font-mono tracking-wider uppercase">
+            <h4 className="text-lg font-extrabold leading-relaxed text-[#78101F] dark:text-amber-300">
               {isFreeAd ? (lang === 'ar' ? '4. الموعد والمكان' : '4. Date & Venue') : (lang === 'ar' ? '5. الموعد والمكان والسعر' : '5. Date, location & price')}
             </h4>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <div>
+            <div className="rounded-2xl border border-neutral-200 bg-white p-4 sm:p-5 dark:border-neutral-800 dark:bg-neutral-950/60 space-y-4">
+              <div className="flex items-center gap-2 text-[#78101F] dark:text-amber-300">
+                <Calendar className="h-5 w-5 shrink-0" />
+                <h5 className="text-base font-bold">{lang === 'ar' ? 'موعد الفعالية' : 'Event schedule'}</h5>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <DayMonthYearField lang={lang} value={eventDate} onChange={setEventDate} required
                   label={lang === 'ar' ? 'تاريخ البداية (مطلوب)' : 'Start date (required)'} />
+                <EventStartTimeField lang={lang} value={eventStartTime} onChange={setEventStartTime} adCreation />
+                <EventEndFields lang={lang} dayMonthYear required={!editingEvent} date={eventEndDate} time={eventEndTime}
+                  onDateChange={setEventEndDate} onTimeChange={setEventEndTime} />
               </div>
-              <EventStartTimeField lang={lang} value={eventStartTime} onChange={setEventStartTime} />
-              <EventEndFields lang={lang} dayMonthYear required={!editingEvent} date={eventEndDate} time={eventEndTime}
-                onDateChange={setEventEndDate} onTimeChange={setEventEndTime} />
+              <p className="text-xs sm:text-sm text-neutral-600 dark:text-neutral-300 leading-relaxed">{lang === 'ar' ? 'التاريخ: يوم / شهر / سنة • الوقت بتوقيت القاهرة' : 'Date: day / month / year • Times are in Cairo time'}</p>
+            </div>
+            <div className="grid grid-cols-1 gap-4">
               {!isFreeAd && (
               <div>
-                <label className="block text-xs font-semibold text-neutral-800 dark:text-neutral-300 mb-1.5 flex items-center gap-1.5">
+                <label className="block text-sm font-semibold leading-relaxed text-neutral-800 dark:text-neutral-200 mb-1.5 flex items-center gap-1.5">
                   <DollarSign className="h-3.5 w-3.5 text-[#78101F] dark:text-amber-400" />
                   <span>{lang === 'ar' ? 'السعر (اختياري)' : 'Price (optional)'}</span>
                 </label>
@@ -2020,14 +2027,14 @@ export const CreateEventPage: React.FC<CreateEventPageProps> = ({ onComplete, on
                       value={priceAr}
                       onChange={e => setPriceAr(e.target.value)}
                       placeholder={lang === 'ar' ? 'سيبه فاضي لو مفيش سعر' : 'Leave blank if no price'}
-                      className="placeholder-neutral-400 dark:placeholder-neutral-600 w-full rounded-xl border border-neutral-200 bg-white text-neutral-900 focus:border-[#78101F] dark:border-neutral-800 dark:bg-neutral-950 dark:text-white dark:focus:border-amber-500 py-3 px-3 text-xs sm:text-sm font-mono outline-none"
+                      className="placeholder-neutral-400 dark:placeholder-neutral-600 w-full rounded-xl border border-neutral-200 bg-white text-neutral-900 focus:border-[#78101F] dark:border-neutral-800 dark:bg-neutral-950 dark:text-white dark:focus:border-amber-500 py-3 px-3 text-base sm:text-sm outline-none"
                     />
                     <input
                       type="text"
                       value={priceEn}
                       onChange={e => setPriceEn(e.target.value)}
                       placeholder={lang === 'ar' ? 'سيبه فاضي لو مفيش سعر' : 'Leave blank if no price'}
-                      className="placeholder-neutral-400 dark:placeholder-neutral-600 w-full rounded-xl border border-neutral-200 bg-white text-neutral-900 focus:border-[#78101F] dark:border-neutral-800 dark:bg-neutral-950 dark:text-white dark:focus:border-amber-500 py-3 px-3 text-xs sm:text-sm font-mono outline-none"
+                      className="placeholder-neutral-400 dark:placeholder-neutral-600 w-full rounded-xl border border-neutral-200 bg-white text-neutral-900 focus:border-[#78101F] dark:border-neutral-800 dark:bg-neutral-950 dark:text-white dark:focus:border-amber-500 py-3 px-3 text-base sm:text-sm outline-none"
                     />
                   </div>
                 ) : contentLangMode === 'ar' ? (
@@ -2036,7 +2043,7 @@ export const CreateEventPage: React.FC<CreateEventPageProps> = ({ onComplete, on
                     value={priceAr}
                     onChange={e => setPriceAr(e.target.value)}
                     placeholder={lang === 'ar' ? 'سيبه فاضي لو مفيش سعر' : 'Leave blank if no price'}
-                    className="placeholder-neutral-400 dark:placeholder-neutral-600 w-full rounded-xl border border-neutral-200 bg-white text-neutral-900 focus:border-[#78101F] dark:border-neutral-800 dark:bg-neutral-950 dark:text-white dark:focus:border-amber-500 py-3 px-4 text-xs sm:text-sm font-mono outline-none"
+                    className="placeholder-neutral-400 dark:placeholder-neutral-600 w-full rounded-xl border border-neutral-200 bg-white text-neutral-900 focus:border-[#78101F] dark:border-neutral-800 dark:bg-neutral-950 dark:text-white dark:focus:border-amber-500 py-3 px-4 text-base sm:text-sm outline-none"
                   />
                 ) : (
                   <input
@@ -2044,7 +2051,7 @@ export const CreateEventPage: React.FC<CreateEventPageProps> = ({ onComplete, on
                     value={priceEn}
                     onChange={e => setPriceEn(e.target.value)}
                     placeholder={lang === 'ar' ? 'سيبه فاضي لو مفيش سعر' : 'Leave blank if no price'}
-                    className="placeholder-neutral-400 dark:placeholder-neutral-600 w-full rounded-xl border border-neutral-200 bg-white text-neutral-900 focus:border-[#78101F] dark:border-neutral-800 dark:bg-neutral-950 dark:text-white dark:focus:border-amber-500 py-3 px-4 text-xs sm:text-sm font-mono outline-none"
+                    className="placeholder-neutral-400 dark:placeholder-neutral-600 w-full rounded-xl border border-neutral-200 bg-white text-neutral-900 focus:border-[#78101F] dark:border-neutral-800 dark:bg-neutral-950 dark:text-white dark:focus:border-amber-500 py-3 px-4 text-base sm:text-sm outline-none"
                   />
                 )}
               </div>
@@ -2054,7 +2061,7 @@ export const CreateEventPage: React.FC<CreateEventPageProps> = ({ onComplete, on
             {/* Special Expiration Notice Box */}
             <div className="rounded-2xl bg-amber-50 border border-amber-200 dark:bg-amber-500/10 dark:border-amber-500/30 p-4 flex items-start gap-3">
               <Clock className="h-5 w-5 text-[#78101F] dark:text-amber-400 shrink-0 mt-0.5 animate-pulse" />
-              <div className="text-xs space-y-1">
+              <div className="text-sm space-y-1">
                 <span className="font-bold text-[#78101F] dark:text-amber-300 block">
                   {lang === 'ar' ? 'مدة ظهور الإعلان' : 'Ad visibility'}
                 </span>
@@ -2069,7 +2076,7 @@ export const CreateEventPage: React.FC<CreateEventPageProps> = ({ onComplete, on
             <div className={`grid grid-cols-1 ${contentLangMode === 'both' ? 'sm:grid-cols-2' : ''} gap-4 pt-2`}>
               {(contentLangMode === 'ar' || contentLangMode === 'both') && (
                 <div>
-                  <label className="block text-xs font-semibold text-neutral-800 dark:text-neutral-300 mb-1.5 flex items-center gap-1.5">
+                  <label className="block text-sm font-semibold leading-relaxed text-neutral-800 dark:text-neutral-200 mb-1.5 flex items-center gap-1.5">
                     <MapPin className="h-3.5 w-3.5 text-[#78101F] dark:text-amber-400" />
                     <span>{lang === 'ar' ? 'اسم المكان (عربي)' : 'Venue name (Arabic)'}</span>
                   </label>
@@ -2078,13 +2085,13 @@ export const CreateEventPage: React.FC<CreateEventPageProps> = ({ onComplete, on
                     value={locationNameAr}
                     onChange={e => setLocationNameAr(e.target.value)}
                     placeholder={lang === 'ar' ? 'مثال: اسم المكان - الزمالك' : 'e.g. Venue name - Zamalek'}
-                    className="w-full rounded-xl border border-neutral-200 bg-white text-neutral-900 focus:border-[#78101F] dark:border-neutral-800 dark:bg-neutral-950 dark:text-white dark:focus:border-amber-500 py-3 px-4 text-xs sm:text-sm outline-none"
+                    className="w-full rounded-xl border border-neutral-200 bg-white text-neutral-900 focus:border-[#78101F] dark:border-neutral-800 dark:bg-neutral-950 dark:text-white dark:focus:border-amber-500 py-3 px-4 text-base sm:text-sm outline-none"
                   />
                 </div>
               )}
               {(contentLangMode === 'en' || contentLangMode === 'both') && (
                 <div>
-                  <label className="block text-xs font-semibold text-neutral-800 dark:text-neutral-300 mb-1.5 flex items-center gap-1.5">
+                  <label className="block text-sm font-semibold leading-relaxed text-neutral-800 dark:text-neutral-200 mb-1.5 flex items-center gap-1.5">
                     <MapPin className="h-3.5 w-3.5 text-[#78101F] dark:text-amber-400" />
                     <span>{lang === 'ar' ? 'اسم المكان (English)' : 'Venue name (English)'}</span>
                   </label>
@@ -2093,7 +2100,7 @@ export const CreateEventPage: React.FC<CreateEventPageProps> = ({ onComplete, on
                     value={locationNameEn}
                     onChange={e => setLocationNameEn(e.target.value)}
                     placeholder={lang === 'ar' ? 'مثال: Venue name - Zamalek' : 'e.g. Venue name - Zamalek'}
-                    className="w-full rounded-xl border border-neutral-200 bg-white text-neutral-900 focus:border-[#78101F] dark:border-neutral-800 dark:bg-neutral-950 dark:text-white dark:focus:border-amber-500 py-3 px-4 text-xs sm:text-sm outline-none"
+                    className="w-full rounded-xl border border-neutral-200 bg-white text-neutral-900 focus:border-[#78101F] dark:border-neutral-800 dark:bg-neutral-950 dark:text-white dark:focus:border-amber-500 py-3 px-4 text-base sm:text-sm outline-none"
                   />
                 </div>
               )}
@@ -2102,7 +2109,7 @@ export const CreateEventPage: React.FC<CreateEventPageProps> = ({ onComplete, on
             <div className={`grid grid-cols-1 ${contentLangMode === 'both' ? 'sm:grid-cols-2' : ''} gap-4 pt-2`}>
               {(contentLangMode === 'ar' || contentLangMode === 'both') && (
                 <div>
-                  <label className="block text-xs font-semibold text-neutral-800 dark:text-neutral-300 mb-1.5 flex items-center gap-1.5">
+                  <label className="block text-sm font-semibold leading-relaxed text-neutral-800 dark:text-neutral-200 mb-1.5 flex items-center gap-1.5">
                     <MapPin className="h-3.5 w-3.5 text-[#78101F] dark:text-amber-400" />
                     <span>{lang === 'ar' ? 'العنوان (عربي)' : 'Address (Arabic)'}</span>
                   </label>
@@ -2111,13 +2118,13 @@ export const CreateEventPage: React.FC<CreateEventPageProps> = ({ onComplete, on
                     value={addressAr}
                     onChange={e => setAddressAr(e.target.value)}
                     placeholder={lang === 'ar' ? 'مثال: العين السخنة، البحر الأحمر' : 'e.g. Ain Sokhna, Red Sea'}
-                    className="w-full rounded-xl border border-neutral-200 bg-white text-neutral-900 focus:border-[#78101F] dark:border-neutral-800 dark:bg-neutral-950 dark:text-white dark:focus:border-amber-500 py-3 px-4 text-xs sm:text-sm outline-none"
+                    className="w-full rounded-xl border border-neutral-200 bg-white text-neutral-900 focus:border-[#78101F] dark:border-neutral-800 dark:bg-neutral-950 dark:text-white dark:focus:border-amber-500 py-3 px-4 text-base sm:text-sm outline-none"
                   />
                 </div>
               )}
               {(contentLangMode === 'en' || contentLangMode === 'both') && (
                 <div>
-                  <label className="block text-xs font-semibold text-neutral-800 dark:text-neutral-300 mb-1.5 flex items-center gap-1.5">
+                  <label className="block text-sm font-semibold leading-relaxed text-neutral-800 dark:text-neutral-200 mb-1.5 flex items-center gap-1.5">
                     <MapPin className="h-3.5 w-3.5 text-[#78101F] dark:text-amber-400" />
                     <span>{lang === 'ar' ? 'العنوان (English)' : 'Address (English)'}</span>
                   </label>
@@ -2126,7 +2133,7 @@ export const CreateEventPage: React.FC<CreateEventPageProps> = ({ onComplete, on
                     value={addressEn}
                     onChange={e => setAddressEn(e.target.value)}
                     placeholder={lang === 'ar' ? 'مثال: Ain Sokhna, Red Sea' : 'e.g. Ain Sokhna, Red Sea'}
-                    className="w-full rounded-xl border border-neutral-200 bg-white text-neutral-900 focus:border-[#78101F] dark:border-neutral-800 dark:bg-neutral-950 dark:text-white dark:focus:border-amber-500 py-3 px-4 text-xs sm:text-sm outline-none"
+                    className="w-full rounded-xl border border-neutral-200 bg-white text-neutral-900 focus:border-[#78101F] dark:border-neutral-800 dark:bg-neutral-950 dark:text-white dark:focus:border-amber-500 py-3 px-4 text-base sm:text-sm outline-none"
                   />
                 </div>
               )}
@@ -2135,7 +2142,7 @@ export const CreateEventPage: React.FC<CreateEventPageProps> = ({ onComplete, on
             <div className={`grid grid-cols-1 ${contentLangMode === 'both' ? 'sm:grid-cols-2' : ''} gap-4 pt-2`}>
               {(contentLangMode === 'ar' || contentLangMode === 'both') && (
                 <div>
-                  <label className="block text-xs font-semibold text-[#78101F] dark:text-amber-400 mb-1.5 flex items-center gap-1.5">
+                  <label className="block text-sm font-semibold leading-relaxed text-[#78101F] dark:text-amber-300 mb-1.5 flex items-center gap-1.5">
                     <MapPin className="h-3.5 w-3.5 text-[#78101F] dark:text-amber-400" />
                     <span>{lang === 'ar' ? 'المحافظة (عربي)' : 'Governorate (Arabic)'}</span>
                   </label>
@@ -2144,13 +2151,13 @@ export const CreateEventPage: React.FC<CreateEventPageProps> = ({ onComplete, on
                     value={governorateAr}
                     onChange={e => setGovernorateAr(e.target.value)}
                     placeholder="مثال: القاهرة"
-                    className="w-full rounded-xl border border-neutral-200 bg-white text-neutral-900 focus:border-[#78101F] dark:border-neutral-800 dark:bg-neutral-950 dark:text-white dark:focus:border-amber-400 py-3 px-4 text-xs sm:text-sm outline-none"
+                    className="w-full rounded-xl border border-neutral-200 bg-white text-neutral-900 focus:border-[#78101F] dark:border-neutral-800 dark:bg-neutral-950 dark:text-white dark:focus:border-amber-400 py-3 px-4 text-base sm:text-sm outline-none"
                   />
                 </div>
               )}
               {(contentLangMode === 'en' || contentLangMode === 'both') && (
                 <div>
-                  <label className="block text-xs font-semibold text-[#78101F] dark:text-amber-400 mb-1.5 flex items-center gap-1.5">
+                  <label className="block text-sm font-semibold leading-relaxed text-[#78101F] dark:text-amber-300 mb-1.5 flex items-center gap-1.5">
                     <MapPin className="h-3.5 w-3.5 text-[#78101F] dark:text-amber-400" />
                     <span>{lang === 'ar' ? 'المحافظة (English)' : 'Governorate (English)'}</span>
                   </label>
@@ -2159,7 +2166,7 @@ export const CreateEventPage: React.FC<CreateEventPageProps> = ({ onComplete, on
                     value={governorateEn}
                     onChange={e => setGovernorateEn(e.target.value)}
                     placeholder="e.g. Cairo"
-                    className="w-full rounded-xl border border-neutral-200 bg-white text-neutral-900 focus:border-[#78101F] dark:border-neutral-800 dark:bg-neutral-950 dark:text-white dark:focus:border-amber-400 py-3 px-4 text-xs sm:text-sm outline-none"
+                    className="w-full rounded-xl border border-neutral-200 bg-white text-neutral-900 focus:border-[#78101F] dark:border-neutral-800 dark:bg-neutral-950 dark:text-white dark:focus:border-amber-400 py-3 px-4 text-base sm:text-sm outline-none"
                   />
                 </div>
               )}
@@ -2168,7 +2175,7 @@ export const CreateEventPage: React.FC<CreateEventPageProps> = ({ onComplete, on
             <div className={`grid grid-cols-1 ${contentLangMode === 'both' ? 'sm:grid-cols-2' : ''} gap-4 pt-2`}>
               {(contentLangMode === 'ar' || contentLangMode === 'both') && (
                 <div>
-                  <label className="block text-xs font-semibold text-[#78101F] dark:text-amber-400 mb-1.5 flex items-center gap-1.5">
+                  <label className="block text-sm font-semibold leading-relaxed text-[#78101F] dark:text-amber-300 mb-1.5 flex items-center gap-1.5">
                     <MapPin className="h-3.5 w-3.5 text-[#78101F] dark:text-amber-400" />
                     <span>{lang === 'ar' ? 'المنطقة / الحي (عربي)' : 'Area / district (Arabic)'}</span>
                   </label>
@@ -2177,13 +2184,13 @@ export const CreateEventPage: React.FC<CreateEventPageProps> = ({ onComplete, on
                     value={areaAr}
                     onChange={e => setAreaAr(e.target.value)}
                     placeholder="مثال: الزمالك"
-                    className="w-full rounded-xl border border-neutral-200 bg-white text-neutral-900 focus:border-[#78101F] dark:border-neutral-800 dark:bg-neutral-950 dark:text-white dark:focus:border-amber-400 py-3 px-4 text-xs sm:text-sm outline-none"
+                    className="w-full rounded-xl border border-neutral-200 bg-white text-neutral-900 focus:border-[#78101F] dark:border-neutral-800 dark:bg-neutral-950 dark:text-white dark:focus:border-amber-400 py-3 px-4 text-base sm:text-sm outline-none"
                   />
                 </div>
               )}
               {(contentLangMode === 'en' || contentLangMode === 'both') && (
                 <div>
-                  <label className="block text-xs font-semibold text-[#78101F] dark:text-amber-400 mb-1.5 flex items-center gap-1.5">
+                  <label className="block text-sm font-semibold leading-relaxed text-[#78101F] dark:text-amber-300 mb-1.5 flex items-center gap-1.5">
                     <MapPin className="h-3.5 w-3.5 text-[#78101F] dark:text-amber-400" />
                     <span>{lang === 'ar' ? 'المنطقة / الحي (English)' : 'Area / district (English)'}</span>
                   </label>
@@ -2192,14 +2199,14 @@ export const CreateEventPage: React.FC<CreateEventPageProps> = ({ onComplete, on
                     value={areaEn}
                     onChange={e => setAreaEn(e.target.value)}
                     placeholder="e.g. Zamalek"
-                    className="w-full rounded-xl border border-neutral-200 bg-white text-neutral-900 focus:border-[#78101F] dark:border-neutral-800 dark:bg-neutral-950 dark:text-white dark:focus:border-amber-400 py-3 px-4 text-xs sm:text-sm outline-none"
+                    className="w-full rounded-xl border border-neutral-200 bg-white text-neutral-900 focus:border-[#78101F] dark:border-neutral-800 dark:bg-neutral-950 dark:text-white dark:focus:border-amber-400 py-3 px-4 text-base sm:text-sm outline-none"
                   />
                 </div>
               )}
             </div>
 
             <div className="pt-2">
-              <label className="block text-xs font-semibold text-neutral-800 dark:text-neutral-300 mb-1.5 flex items-center gap-1.5">
+              <label className="block text-sm font-semibold leading-relaxed text-neutral-800 dark:text-neutral-200 mb-1.5 flex items-center gap-1.5">
                 <Compass className="h-3.5 w-3.5 text-[#78101F] dark:text-amber-400 animate-pulse" />
                 <span>{lang === 'ar' ? 'رابط Google Maps (اختياري)' : 'Google Maps link (optional)'}</span>
               </label>
@@ -2208,7 +2215,7 @@ export const CreateEventPage: React.FC<CreateEventPageProps> = ({ onComplete, on
                 value={googleMapsUrl}
                 onChange={e => setGoogleMapsUrl(e.target.value)}
                 placeholder={lang === 'ar' ? 'الصق رابط المكان هنا' : 'Paste the location link'}
-                className={`w-full rounded-xl border ${mapsUrlError ? 'border-red-500 bg-red-950/20 text-red-500' : 'border-neutral-200 bg-white text-neutral-900 focus:border-[#78101F] dark:border-neutral-800 dark:bg-neutral-950 dark:text-white dark:focus:border-amber-500'} py-3 px-4 text-xs sm:text-sm font-mono outline-none transition-colors shadow-inner`}
+                className={`w-full rounded-xl border ${mapsUrlError ? 'border-red-500 bg-red-950/20 text-red-500' : 'border-neutral-200 bg-white text-neutral-900 focus:border-[#78101F] dark:border-neutral-800 dark:bg-neutral-950 dark:text-white dark:focus:border-amber-500'} py-3 px-4 text-base sm:text-sm outline-none transition-colors shadow-inner`}
               />
               {mapsUrlError && (
                 <p className="mt-2 text-xs font-bold text-red-500 flex items-center gap-1">
@@ -2226,7 +2233,7 @@ export const CreateEventPage: React.FC<CreateEventPageProps> = ({ onComplete, on
             <div className="pt-2 space-y-4">
               {!isFreeAd && <>
               <div>
-                <label className="block text-xs font-semibold text-neutral-800 dark:text-neutral-300 mb-1.5 flex items-center gap-1.5">
+                <label className="block text-sm font-semibold leading-relaxed text-neutral-800 dark:text-neutral-200 mb-1.5 flex items-center gap-1.5">
                   <UserCheck className="h-3.5 w-3.5 text-[#78101F] dark:text-amber-400" />
                   <span>{lang === 'ar' ? 'اسم المنظم أو النشاط' : 'Organizer or business name'}</span>
                 </label>
@@ -2235,13 +2242,13 @@ export const CreateEventPage: React.FC<CreateEventPageProps> = ({ onComplete, on
                   value={organizerName}
                   onChange={e => setOrganizerName(e.target.value)}
                   placeholder={lang === 'ar' ? 'اكتب الاسم هنا' : 'Enter the name'}
-                  className="w-full rounded-xl border border-neutral-200 bg-white text-neutral-900 focus:border-[#78101F] dark:border-neutral-800 dark:bg-neutral-950 dark:text-white dark:focus:border-amber-500 py-3 px-4 text-xs sm:text-sm outline-none"
+                  className="w-full rounded-xl border border-neutral-200 bg-white text-neutral-900 focus:border-[#78101F] dark:border-neutral-800 dark:bg-neutral-950 dark:text-white dark:focus:border-amber-500 py-3 px-4 text-base sm:text-sm outline-none"
                 />
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
-                  <label className="block text-xs font-semibold text-neutral-800 dark:text-neutral-300 mb-1.5 flex items-center gap-1.5">
+                  <label className="block text-sm font-semibold leading-relaxed text-neutral-800 dark:text-neutral-200 mb-1.5 flex items-center gap-1.5">
                     <Phone className="h-3.5 w-3.5 text-[#78101F] dark:text-amber-400" />
                     <span>{lang === 'ar' ? 'رقم الهاتف للاستفسار' : 'Contact Phone'}</span>
                   </label>
@@ -2251,11 +2258,11 @@ export const CreateEventPage: React.FC<CreateEventPageProps> = ({ onComplete, on
                     onChange={e => setPhone(e.target.value)}
                     placeholder={lang === 'ar' ? 'مثال: 01012345678' : 'e.g. +20 101 234 5678'}
                     dir="ltr"
-                    className="w-full rounded-xl border border-neutral-200 bg-white text-neutral-900 focus:border-[#78101F] dark:border-neutral-800 dark:bg-neutral-950 dark:text-white dark:focus:border-amber-500 py-3 px-4 text-xs sm:text-sm font-mono outline-none text-left"
+                    className="w-full rounded-xl border border-neutral-200 bg-white text-neutral-900 focus:border-[#78101F] dark:border-neutral-800 dark:bg-neutral-950 dark:text-white dark:focus:border-amber-500 py-3 px-4 text-base sm:text-sm outline-none text-left"
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-semibold text-neutral-800 dark:text-neutral-300 mb-1.5 flex items-center gap-1.5">
+                  <label className="block text-sm font-semibold leading-relaxed text-neutral-800 dark:text-neutral-200 mb-1.5 flex items-center gap-1.5">
                     <Phone className="h-3.5 w-3.5 text-green-500 dark:text-green-400" />
                     <span>{lang === 'ar' ? 'رقم الواتساب للتواصل' : 'WhatsApp number'}</span>
                   </label>
@@ -2265,7 +2272,7 @@ export const CreateEventPage: React.FC<CreateEventPageProps> = ({ onComplete, on
                     onChange={e => setWhatsapp(e.target.value)}
                     placeholder={lang === 'ar' ? 'مثال: 01012345678' : 'e.g. +20 101 234 5678'}
                     dir="ltr"
-                    className="w-full rounded-xl border border-neutral-200 bg-white text-neutral-900 focus:border-[#78101F] dark:border-neutral-800 dark:bg-neutral-950 dark:text-white dark:focus:border-amber-500 py-3 px-4 text-xs sm:text-sm font-mono outline-none text-left"
+                    className="w-full rounded-xl border border-neutral-200 bg-white text-neutral-900 focus:border-[#78101F] dark:border-neutral-800 dark:bg-neutral-950 dark:text-white dark:focus:border-amber-500 py-3 px-4 text-base sm:text-sm outline-none text-left"
                   />
                 </div>
               </div>
@@ -2323,7 +2330,7 @@ export const CreateEventPage: React.FC<CreateEventPageProps> = ({ onComplete, on
           {/* SECTION 6: Subscription Plan & Dynamic Calculation */}
           {!isFreeAd && (
             <div className="space-y-4 border-t border-amber-200/60 dark:border-white/10 pt-6">
-            <h4 className="text-sm font-bold text-[#78101F] dark:text-amber-400 font-mono tracking-wider uppercase flex items-center justify-between">
+            <h4 className="text-lg font-extrabold leading-relaxed text-[#78101F] dark:text-amber-300 flex items-center justify-between">
               <span>{lang === 'ar' ? '6. مدة الإعلان وتكلفته' : '6. Ad duration and cost'}</span>
               <span className="text-xs text-neutral-500 dark:text-neutral-400 font-sans font-normal">
                 {lang === 'ar' ? 'أقل مدة اشتراك أسبوع (7 أيام)' : 'Min. 1 Week (7 Days)'}
@@ -2410,7 +2417,7 @@ export const CreateEventPage: React.FC<CreateEventPageProps> = ({ onComplete, on
             <div className="space-y-6 border-t border-amber-200/60 dark:border-white/5 pt-6 animate-fadeIn">
               <div className="flex items-center gap-2">
                 <Lock className="h-4 w-4 text-[#78101F] dark:text-amber-500" />
-                <h4 className="text-sm font-black text-[#78101F] dark:text-amber-400 font-mono tracking-wider uppercase">
+                <h4 className="text-sm font-black text-[#78101F] dark:text-amber-400 ">
                   {lang === 'ar' ? 'إعدادات الإدارة (خاصة بك فقط)' : 'Admin Settings (Private)'}
                 </h4>
               </div>
