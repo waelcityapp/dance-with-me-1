@@ -64,6 +64,9 @@ export const EventCard: React.FC<EventCardProps> = ({ event, index, onOpenMap, o
   const playbackCountedRef = useRef(false);
 
   const viewerKey = getVideoViewerKey(user?.id);
+  const [phoneRevealedFor, setPhoneRevealedFor] = useState<string | null>(null);
+  const contactPhone = event.contact?.phone?.trim();
+  const showContactPhone = Boolean(contactPhone && user && !isAdPreview && phoneRevealedFor === event.id);
   const [isMuted, setIsMuted] = useState(true);
   const [isPlaying, setIsPlaying] = useState(false);
   const [isFullscreenVideoOpen, setIsFullscreenVideoOpen] = useState(false);
@@ -662,23 +665,26 @@ export const EventCard: React.FC<EventCardProps> = ({ event, index, onOpenMap, o
 
             {/* Action Icons Group: Phone, WhatsApp, Share, Like */}
             <div className="flex items-center gap-1.5 sm:gap-2 shrink-0 ms-auto">
-              <button
-                onClick={(e) => {
-                  e.preventDefault();
-                  if (isAdPreview) return;
-                  if (!user?.isAdmin) recordAdReportAction(event.id, 'phone');
-                  if (!user) {
-                    openGuestAlert('contact');
-                    return;
-                  }
-                  logAnalyticsEvent('clicks_phone');
-                  window.location.href = `tel:${event.contact.phone}`;
-                }}
-                className="flex h-10 w-10 items-center justify-center rounded-xl bg-neutral-100 dark:bg-neutral-900 text-neutral-700 dark:text-neutral-300 hover:bg-amber-500/20 hover:text-amber-600 dark:hover:text-amber-400 border border-neutral-200 dark:border-neutral-800 transition-all font-bold cursor-pointer shrink-0"
-                title={lang === 'ar' ? `اتصال: ${event.contact.phone}` : `Call: ${event.contact.phone}`}
-              >
-                <Phone className="h-4 w-4" />
-              </button>
+              {contactPhone && (
+                <button
+                  type="button"
+                  aria-expanded={showContactPhone}
+                  disabled={isAdPreview}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    if (!showContactPhone && !user?.isAdmin) recordAdReportAction(event.id, 'phone');
+                    if (!user) {
+                      openGuestAlert('contact');
+                      return;
+                    }
+                    setPhoneRevealedFor(showContactPhone ? null : event.id);
+                  }}
+                  className="flex h-10 w-10 items-center justify-center rounded-xl bg-neutral-100 dark:bg-neutral-900 text-neutral-700 dark:text-neutral-300 hover:bg-amber-500/20 hover:text-amber-600 dark:hover:text-amber-400 border border-neutral-200 dark:border-neutral-800 transition-all font-bold cursor-pointer shrink-0"
+                  title={lang === 'ar' ? 'اتصال' : 'Call'}
+                >
+                  <Phone className="h-4 w-4" />
+                </button>
+              )}
 
               <button
                 onClick={(e) => {
@@ -743,6 +749,20 @@ export const EventCard: React.FC<EventCardProps> = ({ event, index, onOpenMap, o
               )}
             </div>
           </div>
+
+          {showContactPhone && (
+            <a
+              href={`tel:${contactPhone}`}
+              onClick={(e) => {
+                e.stopPropagation();
+                logAnalyticsEvent('clicks_phone');
+              }}
+              className="flex w-full items-center justify-center gap-2 rounded-xl border border-amber-500/40 px-3 py-2 text-sm font-bold text-amber-800 dark:text-amber-300"
+            >
+              <span>{lang === 'ar' ? 'اتصل على' : 'Call'}</span>
+              <bdi dir="ltr">{contactPhone}</bdi>
+            </a>
+          )}
 
           {/* Row 2: Book Now & Price/Promo Subtext (Full Width) */}
           {active && event.showBookingButton !== false && (() => {
