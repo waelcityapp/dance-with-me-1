@@ -4,10 +4,10 @@ import { v2 as cloudinary } from 'cloudinary';
 import { assetReferencePaths, cloudinarySettings, destroyLifecycleAsset, isOwnedAdMedia, loadAssetReferences, makeAdMediaPublicId, makeOwnedPublicId, parseCloudinaryAsset } from '../lifecycleMedia.js';
 import { validEventId } from '../adTrackingLinks.js';
 
-import { getAdminDb } from '../firebaseAdmin.js';
+import { getAdminDb, normalizeServiceAccountField } from '../firebaseAdmin.js';
 
-const projectId = process.env.FIREBASE_PROJECT_ID
-  || process.env.VITE_FIREBASE_PROJECT_ID
+const projectId = normalizeServiceAccountField(process.env.FIREBASE_PROJECT_ID, 'project_id')
+  || normalizeServiceAccountField(process.env.VITE_FIREBASE_PROJECT_ID, 'project_id')
   || 'dance-with-me-35e98';
 
 const adminEmail = process.env.ADMIN_EMAIL

@@ -108,7 +108,7 @@ export function cloudinarySettings() {
     apiKey: process.env.CLOUDINARY_API_KEY || process.env.VITE_CLOUDINARY_API_KEY,
     secret: process.env.CLOUDINARY_API_SECRET || process.env.VITE_CLOUDINARY_API_SECRET,
     ownershipSecret: process.env.MEDIA_OWNERSHIP_SECRET,
-    legacyBindings: legacyBindingsFromEnvironment(),
+    get legacyBindings() { return legacyBindingsFromEnvironment(); },
   };
   if (config.ownershipSecret && (config.ownershipSecret.length < 32 || config.ownershipSecret === config.secret)) {
     throw new Error('MEDIA_OWNERSHIP_CONFIG_INVALID');
