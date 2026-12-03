@@ -112,120 +112,94 @@ async function syncSubscription(subscription: PushSubscriptionJSON, language: 'a
   registered = { endpoint: subscription.endpoint, language };
 }
 
-export async function syncPushLanguage(language: 'ar' | 'en'): Promise<void> {
-  if (isLocalQa || !isPushSupported() || Notification.permission !== 'granted') return;
-  const registration = await navigator.serviceWorker.ready;
-  const subscription = await registration.pushManager.getSubscription();
-  if (subscription) await syncSubscription(subscription.toJSON(), language);
+export const pushPreferenceKey = 'dwm_push_v1';
+export const pushPreferenceChanged = 'cityeve-push-preference-changed';
+
+export function deviceAlertsEnabled(): boolean {
+  return localStorage.getItem(pushPreferenceKey) === 'true' && getPushPermission() === 'granted';
 }
 
-/**
- * Subscribe current browser device to Web Push notifications
- */
+function setPushPreference(enabled: boolean) {
+  localStorage.setItem(pushPreferenceKey, String(enabled));
+  window.dispatchEvent(new Event(pushPreferenceChanged));
+}
+
+export async function syncPushLanguage(language: 'ar' | 'en'): Promise<void> {
+  if (isLocalQa || localStorage.getItem(pushPreferenceKey) === 'false') return;
+  if (!isPushSupported() || getPushPermission() !== 'granted') {
+    if (localStorage.getItem(pushPreferenceKey) === 'true') setPushPreference(false);
+    return;
+  }
+  const registration = await navigator.serviceWorker.getRegistration();
+  const subscription = await registration?.pushManager?.getSubscription();
+  if (!subscription) {
+    if (localStorage.getItem(pushPreferenceKey) === 'true') setPushPreference(false);
+    return;
+  }
+  await syncSubscription(subscription.toJSON(), language);
+  if (localStorage.getItem(pushPreferenceKey) !== 'false') setPushPreference(true);
+}
+
+/** Enable device alerts only after the browser and server accept the subscription. */
 export async function subscribeUserToPush(
   language = preferredPushLanguage(),
-  triggerTestAlert = false
+  triggerTestAlert = false,
 ): Promise<{ success: boolean; message?: string }> {
+  const failure = {
+    success: false,
+    message: language === 'ar' ? 'تعذّر تسجيل الجهاز للإشعارات. راجع إذن الإشعارات في المتصفح وحاول مرة أخرى.' : 'Could not register this device for alerts. Check your browser notification permission and try again.',
+  };
   try {
-    if (isLocalQa) return { success: false, message: 'Push is disabled in local QA.' };
-    let permission: NotificationPermission = 'default';
+    if (isLocalQa || getPushPermission() === 'unsupported' || !('serviceWorker' in navigator)) return failure;
+    const permission = getPushPermission() === 'granted' ? 'granted' : await Notification.requestPermission();
+    if (permission !== 'granted') return failure;
 
-    // 1. Request permission if supported
-    if (typeof window !== 'undefined' && 'Notification' in window) {
-      try {
-        permission = await Notification.requestPermission();
-      } catch (permErr) {
-        // Fallback for older Safari
-        permission = await new Promise((resolve) => {
-          Notification.requestPermission((p) => resolve(p));
-        });
-      }
-    }
+    const existing = await navigator.serviceWorker.getRegistration();
+    if (!existing) await navigator.serviceWorker.register('/sw.js', { scope: '/' });
+    const registration = await navigator.serviceWorker.ready;
+    if (!registration.pushManager) return failure;
+    const vapidPublicKey = await getVapidPublicKey();
+    if (!vapidPublicKey) return failure;
+    const subscription = await registration.pushManager.getSubscription() ?? await registration.pushManager.subscribe({
+      userVisibleOnly: true,
+      applicationServerKey: urlBase64ToUint8Array(vapidPublicKey),
+    });
+    const data = subscription.toJSON();
+    if (!data.endpoint) return failure;
+    await syncSubscription(data, language);
+    setPushPreference(true);
 
-    // 2. Ensure Service Worker is registered & ready
-    let activeRegistration: ServiceWorkerRegistration | null = null;
-    if ('serviceWorker' in navigator) {
-      try {
-        let registration = await navigator.serviceWorker.getRegistration();
-        if (!registration) {
-          registration = await navigator.serviceWorker.register('/sw.js', { scope: '/' });
-        }
-        activeRegistration = await navigator.serviceWorker.ready;
-      } catch (swErr) {
-        console.warn('Service worker setup note:', swErr);
-      }
-    }
-
-    // 3. Get VAPID Key and subscribe with PushManager if available
-    let subJson: any = null;
-    let pushSubError = '';
-    if (activeRegistration && 'PushManager' in window && permission === 'granted') {
-      try {
-        let subscription = await activeRegistration.pushManager.getSubscription();
-        if (!subscription) {
-          const vapidPublicKey = await getVapidPublicKey();
-          if (vapidPublicKey) {
-            const convertedVapidKey = urlBase64ToUint8Array(vapidPublicKey);
-            subscription = await activeRegistration.pushManager.subscribe({
-              userVisibleOnly: true,
-              applicationServerKey: convertedVapidKey
-            });
-          }
-        }
-        if (subscription) {
-          subJson = subscription.toJSON();
-        }
-      } catch (pushErr: any) {
-        console.warn('PushManager subscription note:', pushErr);
-        pushSubError = pushErr?.message || String(pushErr);
-      }
-    }
-
-    if (subJson) await syncSubscription(subJson, language);
-
-    // 6. Only if explicitly requested, trigger single test notification
-    if (triggerTestAlert && permission === 'granted') {
+    if (triggerTestAlert) {
       playNotificationChime();
-      await showTestNotification(language);
+      void showTestNotification(language).catch(error => console.warn('Test alert failed:', error));
     }
-
-    if (permission === 'granted') {
-      const extra = subJson ? ' (تم ربط رمز التشفير بنجاح)' : (pushSubError ? ` (ملاحظة: ${pushSubError})` : '');
-      return { success: true, message: `تم تفعيل الإشعارات الفورية لجهازك بنجاح! 🔔${extra}` };
-    } else if (permission === 'denied') {
-      return { success: false, message: 'المتصفح يقرأ الإذن كـ "محظور". يرجى التأكد من تفعيل خيار الإشعارات في إعدادات الموقع.' };
-    } else {
-      return { success: true, message: 'تم تسجيل جهازك بنجاح في نظام التنبيهات.' };
-    }
-  } catch (err: any) {
-    console.error('Error during push subscription:', err);
-    return { success: false, message: err.message || 'حدث خطأ أثناء تفعيل الإشعارات' };
+    return { success: true, message: language === 'ar' ? 'تم تفعيل إشعارات الجهاز.' : 'Device alerts are on.' };
+  } catch (error) {
+    console.warn('Push subscription failed:', error);
+    return failure;
   }
 }
 
-/**
- * Unsubscribe user device from Push Notifications
- */
+/** Stop delivery even if one of the browser and server cleanup steps fails. */
 export async function unsubscribeUserFromPush(): Promise<boolean> {
-  if (!isPushSupported()) return false;
   try {
-    const registration = await navigator.serviceWorker.ready;
-    const subscription = await registration.pushManager.getSubscription();
+    const registration = await navigator.serviceWorker?.getRegistration();
+    const subscription = await registration?.pushManager?.getSubscription();
     if (subscription) {
-      const subJson = subscription.toJSON();
-      await subscription.unsubscribe();
-      registered = undefined;
-
-      // Notify Server
-      await fetch('/api/push-unsubscribe', {
+      const data = subscription.toJSON();
+      const unsubscribed = await subscription.unsubscribe().catch(() => false);
+      const response = await fetch('/api/push-unsubscribe', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ subscription: subJson })
-      }).catch(() => {});
+        body: JSON.stringify({ subscription: data }),
+      }).catch(() => null);
+      if (!unsubscribed && !response?.ok) return false;
     }
+    registered = undefined;
+    setPushPreference(false);
     return true;
-  } catch (err) {
-    console.warn('Unsubscribe error:', err);
+  } catch (error) {
+    console.warn('Unsubscribe error:', error);
     return false;
   }
 }
