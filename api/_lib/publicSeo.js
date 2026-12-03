@@ -56,7 +56,11 @@ export async function listCurrentPublicEvents() {
   return events.filter(event => getPublishedAdState(event, now) === 'active');
 }
 
-export const hasEnglish = event => eventSupportsLanguage(event, 'en') && Boolean(text(event.titleEn) && text(event.descriptionEn));
+export function hasLocalizedMetadata(event, lang) {
+  return eventSupportsLanguage(event, lang) && Boolean(lang === 'en'
+    ? text(event.titleEn) && text(event.descriptionEn)
+    : text(event.titleAr) && text(event.descriptionAr));
+}
 const decodeValue = v => {
   if (!v || typeof v !== 'object') return v;
   for (const k of ['stringValue','timestampValue','booleanValue','doubleValue']) if (k in v) return v[k];
@@ -126,7 +130,7 @@ export function schemaDate(value) {
 const safeUrl = value => /^https?:\/\//i.test(text(value)) ? text(value) : '';
 export function eventDetails(event, lang) {
   const en = lang === 'en';
-  const pick = (ar,enValue) => en ? text(enValue) : text(ar,enValue);
+  const pick = (ar,enValue) => en ? text(enValue) : text(ar);
   const name = pick(event.titleAr,event.titleEn) || (en ? 'Event on CityEve' : 'فعالية على CityEve');
   const description = pick(event.descriptionAr,event.descriptionEn);
   const location = event.location || {};

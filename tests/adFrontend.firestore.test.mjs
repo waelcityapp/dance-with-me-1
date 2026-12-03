@@ -1,3 +1,4 @@
+import { normalizeAdContent, eventSupportsLanguage } from '../shared/adLanguage.js';
 import assert from 'node:assert/strict';
 import test, { before, after } from 'node:test';
 import express from 'express';
@@ -44,15 +45,18 @@ async function login(role) {
 function mediaFor(id, type = 'image') {
   return `https://res.cloudinary.com/${mediaConfig.cloudName}/${type}/upload/v1/${makeAdMediaPublicId('ad', id, mediaConfig.ownershipSecret, undefined, type)}.${type === 'video' ? 'mp4' : 'jpg'}`;
 }
-function submission(id, type, mediaType = 'image') {
+function submission(id, type, mediaType = 'image', mode = 'both') {
   const mediaUrl = mediaFor(id, mediaType);
+  const content = normalizeAdContent(mode, {
+    titleAr: `اختبار QA ${type}`, titleEn: `QA ${type}`, descriptionAr: 'اختبار محلي', descriptionEn: 'Local test',
+  });
   return {
     id, advertiserId: accounts.owner.uid, advertiserName: 'QA Owner', phone: '01000000000',
-    titleAr: `اختبار QA ${type}`, titleEn: `QA ${type}`, descriptionAr: 'اختبار محلي', descriptionEn: 'Local test',
+    ...content,
     category: 'party', styles: ['Salsa'], adType: type, mediaType, mediaUrl,
     adMediaPolicyVersion: 2, status: 'pending', submittedAt: new Date().toISOString(),
     pricing: { days: 7, subtotal: 0, total: 0, videoSurcharge: 0 },
-    eventData: { eventDate: '2099-12-01', eventEndDate: '2099-12-02', category: 'party', mediaUrl, mediaType,
+    eventData: { ...content, eventDate: '2099-12-01', eventEndDate: '2099-12-02', category: 'party', mediaUrl, mediaType,
       location: { nameAr: 'اختبار', nameEn: 'QA', addressAr: 'اختبار', addressEn: 'QA', lat: 0, lng: 0, googleMapsUrl: '' },
       contact: { phone: '01000000000', whatsapp: '201000000000', organizerName: 'QA' } },
   };
@@ -282,6 +286,10 @@ test('owner renewal preserves identity and media and creates only one review req
   const saved = (await database.doc(`events/${event.id}`).get()).data();
   assert.equal(saved.eventRef, event.eventRef);
   assert.equal(saved.mediaUrl, event.mediaUrl);
+  assert.deepEqual([saved.contentLangMode, saved.titleAr, saved.descriptionAr, saved.titleEn], ['en', '', '', 'QA renewed']);
+  const updated = (await database.doc(`ad_submissions/${event.adSubmissionId}`).get()).data();
+  assert.equal(updated.contentLangMode, updated.eventData.contentLangMode);
+  assert.equal(updated.descriptionEn, saved.descriptionEn);
   assert.equal((await database.collection('ad_change_requests').where('targetId', '==', event.adSubmissionId).get()).size, 1);
   assert.equal((await database.collection('events').get()).size, 4);
 });
@@ -369,4 +377,118 @@ test('verified legacy deletion uses rotated Cloudinary credentials through the s
     process.env.CLOUDINARY_API_SECRET = mediaConfig.secret;
     process.env.MEDIA_OWNERSHIP_LEGACY_BINDINGS = '[]';
   }
+});
+
+for (const route of ['free', 'standard', 'vip', 'exclusive', 'admin']) {
+  for (const mode of ['ar', 'en', 'both']) {
+    test(`language lifecycle: ${route} / ${mode}`, async () => {
+      const adminDirect = route === 'admin' || route === 'exclusive';
+      const tier = adminDirect ? (route === 'exclusive' ? 'vip' : 'standard') : route;
+      const id = `qa-language-${route}-${mode}`;
+      const request = submission(id, tier, 'image', mode);
+      const eventId = `ev-ad-${id}`;
+      let event;
+      if (adminDirect) {
+        await login('admin');
+        const eventRef = await changes.reserveAdReference(eventId);
+        event = {
+          ...request.eventData, id: eventId, adSubmissionId: id, eventRef, adType: tier,
+          creatorId: accounts.admin.uid, createdSource: 'admin', seoIndexable: true,
+          uploadDate: new Date().toISOString(), adExpiresAt: new Date(Date.now() + 86400000).toISOString(),
+          ...(route === 'exclusive' ? { isWeeklyPromo: true, position: 1 } : {}),
+        };
+        assert.equal(await sdk.saveEventToFirestore(event, { publish: true, submission: {
+          ...request, advertiserId: accounts.admin.uid, status: 'approved', eventRef, eventData: event,
+        } }), true);
+      } else {
+        await login('owner');
+        await assert.rejects(updateDoc(doc(sdk.db, 'ad_submissions', id), { status: 'approved' }));
+        const empty = mode === 'en' ? 'descriptionEn' : 'descriptionAr';
+        assert.equal(await sdk.saveAdSubmissionToFirestore({
+          ...request, [empty]: '', eventData: { ...request.eventData, [empty]: '  ' },
+        }), false);
+        assert.equal(await sdk.saveAdSubmissionToFirestore(request), true);
+        await assert.rejects(updateDoc(doc(sdk.db, 'ad_submissions', id), { contentLangMode: 'both', 'eventData.titleEn': 'Mismatched text' }),
+          error => error.code === 'permission-denied');
+        await login('admin');
+        event = (await review.reviewAdSubmission(id, 'approve', { kind: 'new', submittedAt: request.submittedAt }, { defaultPosition: 100 })).event;
+      }
+      const stored = (await database.doc(`events/${event.id}`).get()).data();
+      const approved = (await database.doc(`ad_submissions/${id}`).get()).data();
+      for (const key of ['contentLangMode', 'titleAr', 'titleEn', 'descriptionAr', 'descriptionEn']) {
+        assert.equal(stored[key], request[key]);
+        assert.equal(approved[key], request[key]);
+        assert.equal(approved.eventData[key], request[key]);
+      }
+      assert.deepEqual(['ar', 'en'].filter(locale => eventSupportsLanguage(stored, locale)), mode === 'both' ? ['ar', 'en'] : [mode]);
+      assert.equal(stored.eventRef, approved.eventRef);
+      assert.equal(stored.mediaUrl, request.mediaUrl);
+
+      const nextMode = mode === 'ar' ? 'en' : 'ar';
+      const nextContent = normalizeAdContent(nextMode, {
+        titleAr: 'عنوان بعد التعديل', descriptionAr: 'وصف بعد التعديل',
+        titleEn: 'Edited English title', descriptionEn: 'Edited English description',
+      });
+      await database.doc(`events/${event.id}`).update({ viewsCount: 37, likesCount: 23 });
+      assert.equal(await sdk.saveEventToFirestore({ ...stored, ...nextContent }, { editSchedule: true }), true);
+      const after = (await database.doc(`events/${event.id}`).get()).data();
+      const synced = (await database.doc(`ad_submissions/${id}`).get()).data();
+      assert.deepEqual([after.contentLangMode, after.viewsCount, after.likesCount, after.eventRef], [nextMode, 37, 23, stored.eventRef]);
+      assert.equal(synced.contentLangMode, nextMode);
+      assert.equal(synced.eventData.contentLangMode, nextMode);
+      assert.equal(synced.eventData.mediaUrl, stored.mediaUrl);
+      assert.equal(after.adExpiresAt, stored.adExpiresAt);
+      assert.equal(after.isWeeklyPromo, stored.isWeeklyPromo);
+    });
+  }
+}
+
+test('rejected free ad changes language on the same request without replacing the price or media', async () => {
+  const id = 'qa-language-rejected';
+  const request = submission(id, 'free', 'image', 'ar');
+  await login('owner');
+  assert.equal(await sdk.saveAdSubmissionToFirestore(request), true);
+  await login('admin');
+  await changes.rejectAdSubmission(id, request.submittedAt, 'Correct language', false);
+  await login('owner');
+  const content = normalizeAdContent('en', { titleEn: 'Corrected ad', descriptionEn: 'Corrected details' });
+  const proposed = { ...request, ...content, eventData: { ...request.eventData, ...content } };
+  await changes.resubmitRejectedAd(id, proposed);
+  const pending = (await database.doc(`ad_submissions/${id}`).get()).data();
+  assert.equal(pending.status, 'pending');
+  assert.equal(pending.contentLangMode, 'en');
+  assert.equal(pending.eventData.contentLangMode, 'en');
+  assert.equal(pending.titleAr, '');
+  assert.equal(pending.descriptionAr, '');
+  assert.deepEqual(pending.pricing, request.pricing);
+  assert.equal(pending.mediaUrl, request.mediaUrl);
+  await login('admin');
+  const { event } = await review.reviewAdSubmission(id, 'approve', { kind: 'new', submittedAt: pending.submittedAt }, { defaultPosition: 100 });
+  assert.equal(event.contentLangMode, 'en');
+  assert.equal(event.descriptionAr, '');
+  assert.equal(event.titleEn, 'Corrected ad');
+});
+
+test('owner proposal changes language only after administrative approval', async () => {
+  const id = 'qa-language-owner-edit';
+  const request = submission(id, 'standard', 'image', 'ar');
+  await login('owner');
+  assert.equal(await sdk.saveAdSubmissionToFirestore(request), true);
+  await login('admin');
+  const { event } = await review.reviewAdSubmission(id, 'approve', { kind: 'new', submittedAt: request.submittedAt }, { defaultPosition: 100 });
+  const previous = (await database.doc(`ad_submissions/${id}`).get()).data();
+  const next = normalizeAdContent('en', { titleEn: 'Reviewed English ad', descriptionEn: 'Reviewed details' });
+  await login('owner');
+  const submittedAt = new Date().toISOString();
+  assert.equal(await sdk.saveAdSubmissionToFirestore({
+    ...previous, ...next, eventData: { ...previous.eventData, ...next },
+    status: 'pending', submittedAt, mediaChangeRequest: true,
+  }), true);
+  assert.equal((await database.doc(`events/${event.id}`).get()).get('contentLangMode'), 'ar');
+  await login('admin');
+  const approved = await review.reviewAdSubmission(id, 'approve', { kind: 'media-edit', submittedAt }, { defaultPosition: 100 });
+  assert.equal(approved.event.contentLangMode, 'en');
+  assert.equal(approved.event.eventRef, event.eventRef);
+  assert.equal(approved.event.descriptionAr, '');
+  assert.equal((await database.doc(`ad_submissions/${id}`).get()).get('contentLangMode'), 'en');
 });

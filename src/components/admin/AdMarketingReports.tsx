@@ -46,12 +46,13 @@ interface Props {
   eventId: string;
   eventTitle: string;
   language: 'ar' | 'en';
+  adLanguage: 'ar' | 'en';
   report: AdReport;
   onCampaign: (campaign: MarketingCampaign) => void;
   onRemoveLink: (link: AdTrackingLink) => void;
 }
 
-export function AdMarketingReports({ eventId, eventTitle, language, report, onCampaign, onRemoveLink }: Props) {
+export function AdMarketingReports({ eventId, eventTitle, language, adLanguage, report, onCampaign, onRemoveLink }: Props) {
   const isAr = language === 'ar';
   const labelIndex = isAr ? 0 : 1;
   const [formOpen, setFormOpen] = useState(false);
@@ -118,7 +119,7 @@ export function AdMarketingReports({ eventId, eventTitle, language, report, onCa
     setSaving(true);
     try {
       let created = false;
-      const campaign = await createMarketingCampaign(eventId, { platform, platformName, sourceName, medium, name, language }, undefined, status => { created = status === 201; });
+      const campaign = await createMarketingCampaign(eventId, { platform, platformName, sourceName, medium, name, language: adLanguage }, undefined, status => { created = status === 201; });
       onCampaign(campaign);
       setFormOpen(false);
       setFeedback({ text: created

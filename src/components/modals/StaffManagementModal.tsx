@@ -138,12 +138,12 @@ export const StaffManagementModal: React.FC<StaffManagementModalProps> = ({
               ...(evSnap.data() as DanceEvent),
               id: evSnap.id,
               staffSettings: updatedSettings
-            });
+            }, { field: 'staffSettings' });
           } else if (currentEvent) {
             await saveEventToFirestore({
               ...currentEvent,
               staffSettings: updatedSettings
-            });
+            }, { field: 'staffSettings' });
           }
         } catch (e) {
           console.warn('Could not sync staffSettings to events collection:', e);

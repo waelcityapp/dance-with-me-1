@@ -1,3 +1,7 @@
+import { useAdTranslation } from '../events/useAdTranslation';
+import { adContentChanged, normalizeAdContent, resolveEventLanguage } from '../../../shared/adLanguage.js';
+import { AdLanguageSelect } from '../events/AdLanguageSelect';
+import type { AdContentLanguage } from '../../types';
 import { EventEndFields, EventStartTimeField } from '../events/EventStartTimeField';
 import React, { useState, useRef, useEffect } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
@@ -24,31 +28,12 @@ export const AdminEditEventPage: React.FC<AdminEditEventPageProps> = ({ onComple
     ? editingEvent.position 
     : currentDisplayIndex;
 
+  const [contentLangMode, setContentLangMode] = useState<AdContentLanguage | null>(() => editingEvent ? resolveEventLanguage(editingEvent).mode : null);
   const [titleAr, setTitleAr] = useState(editingEvent?.titleAr || '');
   const [titleEn, setTitleEn] = useState(editingEvent?.titleEn || '');
   const [descAr, setDescAr] = useState(editingEvent?.descriptionAr || '');
   const [descEn, setDescEn] = useState(editingEvent?.descriptionEn || '');
-  const [isTranslating, setIsTranslating] = useState<string | null>(null);
-
-  const handleTranslate = async (text: string, targetLang: 'ar' | 'en', setter: (val: string) => void, fieldName: string) => {
-    if (!text.trim()) return;
-    setIsTranslating(fieldName);
-    try {
-      const res = await fetch('/api/translate', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ text, targetLang })
-      });
-      const data = await res.json();
-      if (data.translatedText) {
-        setter(data.translatedText);
-      }
-    } catch (error) {
-      console.error('Translation error:', error);
-    } finally {
-      setIsTranslating(null);
-    }
-  };
+  const { isTranslating, handleTranslate } = useAdTranslation({ titleAr, titleEn, descAr, descEn }, contentLangMode === 'both');
 
   const [category, setCategory] = useState<DanceCategory>(editingEvent?.category || 'party');
   const [mediaType, setMediaType] = useState<'video' | 'image'>(editingEvent?.mediaType || 'image');
@@ -103,6 +88,7 @@ export const AdminEditEventPage: React.FC<AdminEditEventPageProps> = ({ onComple
       onCancel();
       return;
     }
+    setContentLangMode(resolveEventLanguage(editingEvent).mode);
     setTitleAr(editingEvent.titleAr || '');
     setTitleEn(editingEvent.titleEn || '');
     setDescAr(editingEvent.descriptionAr || '');
@@ -226,12 +212,24 @@ export const AdminEditEventPage: React.FC<AdminEditEventPageProps> = ({ onComple
       const originalPosition = editingEvent.position && editingEvent.position > 0 ? editingEvent.position : currentDisplayIndex;
       const isPositionChanged = newPos !== originalPosition;
 
+      const proposed = { contentLangMode, titleAr, titleEn, descriptionAr: descAr, descriptionEn: descEn };
+      const modeBefore = resolveEventLanguage(editingEvent).mode;
+      const changesContent = adContentChanged({
+        contentLangMode: modeBefore,
+        titleAr: editingEvent.titleAr ?? '', titleEn: editingEvent.titleEn ?? '',
+        descriptionAr: editingEvent.descriptionAr ?? '', descriptionEn: editingEvent.descriptionEn ?? '',
+      }, proposed);
+      let content;
+      try {
+        content = changesContent ? normalizeAdContent(contentLangMode, proposed) : {};
+      } catch {
+        alert(lang === 'ar' ? 'أكمل العنوان والوصف بكل لغة مختارة.' : 'Complete the title and description in each selected language.');
+        return;
+      }
+
       const baseUpdatedData = {
         ...editingEvent,
-        titleAr,
-        titleEn,
-        descriptionAr: descAr,
-        descriptionEn: descEn,
+        ...content,
         category: category === 'all' ? editingEvent.category : category,
         mediaType,
         mediaUrl,
@@ -352,6 +350,8 @@ export const AdminEditEventPage: React.FC<AdminEditEventPageProps> = ({ onComple
             {lang === 'ar' ? 'البيانات الأساسية' : 'Core Information'}
           </h2>
 
+          <AdLanguageSelect required={false} lang={lang} value={contentLangMode} onChange={setContentLangMode} />
+
           {editingEvent?.eventRef && (
             <div className="space-y-2 mb-6 p-4 rounded-xl border border-indigo-500/20 bg-indigo-500/5">
               <label className="text-sm font-bold text-indigo-600 dark:text-indigo-400">
@@ -367,136 +367,142 @@ export const AdminEditEventPage: React.FC<AdminEditEventPageProps> = ({ onComple
           )}
           
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
+            {contentLangMode !== 'en' && (
+              <div className="space-y-2">
+                <div className="flex items-center justify-between">
+                  <label className="text-sm font-bold text-neutral-700 dark:text-neutral-300">
+                    {lang === 'ar' ? 'العنوان (بالعربية)' : 'Title (Arabic)'}
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => handleTranslate(titleEn, 'ar', setTitleAr, 'titleAr')}
+                    disabled={contentLangMode !== 'both' || !titleEn || Boolean(isTranslating)}
+                    className="flex items-center gap-1.5 px-2 py-1 text-[10px] font-bold rounded-lg bg-neutral-100 dark:bg-neutral-900 border border-neutral-300 dark:border-neutral-800 text-blue-600 dark:text-blue-400 hover:bg-neutral-200 dark:hover:bg-neutral-800 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+                  >
+                    {isTranslating === 'titleAr' ? <Loader2 className="h-3 w-3 animate-spin" /> : <Languages className="h-3 w-3" />}
+                    {lang === 'ar' ? 'ترجمة من الإنجليزية' : 'Translate from English'}
+                  </button>
+                </div>
+                <input
+                  type="text"
+                  maxLength={180}
+                  value={titleAr}
+                  onChange={e => setTitleAr(e.target.value)}
+                  className="w-full bg-neutral-50 dark:bg-neutral-950 border border-neutral-300 dark:border-neutral-800 rounded-xl px-4 py-3 text-neutral-900 dark:text-white focus:outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500 transition-all"
+                />
+              </div>
+            )}
+            {contentLangMode !== 'ar' && (
+              <div className="space-y-2">
+                <div className="flex items-center justify-between">
+                  <label className="text-sm font-bold text-neutral-700 dark:text-neutral-300">
+                    {lang === 'ar' ? 'العنوان (بالإنجليزية)' : 'Title (English)'}
+                  </label>
+                  <button
+                    type="button"
+                    onClick={() => handleTranslate(titleAr, 'en', setTitleEn, 'titleEn')}
+                    disabled={contentLangMode !== 'both' || !titleAr || Boolean(isTranslating)}
+                    className="flex items-center gap-1.5 px-2 py-1 text-[10px] font-bold rounded-lg bg-neutral-100 dark:bg-neutral-900 border border-neutral-300 dark:border-neutral-800 text-blue-600 dark:text-blue-400 hover:bg-neutral-200 dark:hover:bg-neutral-800 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+                  >
+                    {isTranslating === 'titleEn' ? <Loader2 className="h-3 w-3 animate-spin" /> : <Languages className="h-3 w-3" />}
+                    {lang === 'ar' ? 'ترجمة من العربية' : 'Translate from Arabic'}
+                  </button>
+                </div>
+                <input
+                  type="text"
+                  maxLength={180}
+                  value={titleEn}
+                  onChange={e => setTitleEn(e.target.value)}
+                  className="w-full bg-neutral-50 dark:bg-neutral-950 border border-neutral-300 dark:border-neutral-800 rounded-xl px-4 py-3 text-neutral-900 dark:text-white focus:outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500 transition-all text-left"
+                  dir="ltr"
+                />
+              </div>
+            )}
+          </div>
+
+          {contentLangMode !== 'en' && (
             <div className="space-y-2">
               <div className="flex items-center justify-between">
                 <label className="text-sm font-bold text-neutral-700 dark:text-neutral-300">
-                  {lang === 'ar' ? 'العنوان (بالعربية)' : 'Title (Arabic)'}
+                  {lang === 'ar' ? 'الوصف (بالعربية)' : 'Description (Arabic)'}
                 </label>
                 <button
                   type="button"
-                  onClick={() => handleTranslate(titleEn, 'ar', setTitleAr, 'titleAr')}
-                  disabled={!titleEn || isTranslating === 'titleAr'}
+                  onClick={() => handleTranslate(descEn, 'ar', setDescAr, 'descAr')}
+                  disabled={contentLangMode !== 'both' || !descEn || Boolean(isTranslating)}
                   className="flex items-center gap-1.5 px-2 py-1 text-[10px] font-bold rounded-lg bg-neutral-100 dark:bg-neutral-900 border border-neutral-300 dark:border-neutral-800 text-blue-600 dark:text-blue-400 hover:bg-neutral-200 dark:hover:bg-neutral-800 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
                 >
-                  {isTranslating === 'titleAr' ? <Loader2 className="h-3 w-3 animate-spin" /> : <Languages className="h-3 w-3" />}
+                  {isTranslating === 'descAr' ? <Loader2 className="h-3 w-3 animate-spin" /> : <Languages className="h-3 w-3" />}
                   {lang === 'ar' ? 'ترجمة من الإنجليزية' : 'Translate from English'}
                 </button>
               </div>
-              <input
-                required
-                type="text"
-                value={titleAr}
-                onChange={e => setTitleAr(e.target.value)}
-                className="w-full bg-neutral-50 dark:bg-neutral-950 border border-neutral-300 dark:border-neutral-800 rounded-xl px-4 py-3 text-neutral-900 dark:text-white focus:outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500 transition-all"
+              <textarea
+                rows={3}
+                value={descAr}
+                onChange={e => {
+                  if (e.target.value.length <= 500) {
+                    setDescAr(e.target.value);
+                  }
+                }}
+                maxLength={500}
+                className="w-full bg-neutral-50 dark:bg-neutral-950 border border-neutral-300 dark:border-neutral-800 rounded-xl px-4 py-3 text-neutral-900 dark:text-white focus:outline-none focus:border-blue-500 transition-all resize-none"
               />
+              <div className="flex justify-between items-center mt-1 px-1">
+                <span className={`text-[11px] transition-colors duration-200 ${500 - descAr.length <= 50 ? 'text-red-500 font-bold' : 'text-blue-600 dark:text-blue-400 font-medium'}`}>
+                  {lang === 'ar'
+                    ? `الحد الأقصى 500 حرف | الحروف المتبقية: ${500 - descAr.length}`
+                    : `Maximum 500 characters | Remaining: ${500 - descAr.length} characters`}
+                </span>
+                {500 - descAr.length === 0 && (
+                  <span className="text-[10px] text-red-500 font-bold animate-pulse">
+                    {lang === 'ar' ? '⚠️ تم الوصول للحد الأقصى' : '⚠️ Max limit reached'}
+                  </span>
+                )}
+              </div>
             </div>
+          )}
+          {contentLangMode !== 'ar' && (
             <div className="space-y-2">
               <div className="flex items-center justify-between">
                 <label className="text-sm font-bold text-neutral-700 dark:text-neutral-300">
-                  {lang === 'ar' ? 'العنوان (بالإنجليزية)' : 'Title (English)'}
+                  {lang === 'ar' ? 'الوصف (بالإنجليزية)' : 'Description (English)'}
                 </label>
                 <button
                   type="button"
-                  onClick={() => handleTranslate(titleAr, 'en', setTitleEn, 'titleEn')}
-                  disabled={!titleAr || isTranslating === 'titleEn'}
+                  onClick={() => handleTranslate(descAr, 'en', setDescEn, 'descEn')}
+                  disabled={contentLangMode !== 'both' || !descAr || Boolean(isTranslating)}
                   className="flex items-center gap-1.5 px-2 py-1 text-[10px] font-bold rounded-lg bg-neutral-100 dark:bg-neutral-900 border border-neutral-300 dark:border-neutral-800 text-blue-600 dark:text-blue-400 hover:bg-neutral-200 dark:hover:bg-neutral-800 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
                 >
-                  {isTranslating === 'titleEn' ? <Loader2 className="h-3 w-3 animate-spin" /> : <Languages className="h-3 w-3" />}
+                  {isTranslating === 'descEn' ? <Loader2 className="h-3 w-3 animate-spin" /> : <Languages className="h-3 w-3" />}
                   {lang === 'ar' ? 'ترجمة من العربية' : 'Translate from Arabic'}
                 </button>
               </div>
-              <input
-                required
-                type="text"
-                value={titleEn}
-                onChange={e => setTitleEn(e.target.value)}
-                className="w-full bg-neutral-50 dark:bg-neutral-950 border border-neutral-300 dark:border-neutral-800 rounded-xl px-4 py-3 text-neutral-900 dark:text-white focus:outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500 transition-all text-left"
+              <textarea
+                rows={3}
+                value={descEn}
+                onChange={e => {
+                  if (e.target.value.length <= 500) {
+                    setDescEn(e.target.value);
+                  }
+                }}
+                maxLength={500}
+                className="w-full bg-neutral-50 dark:bg-neutral-950 border border-neutral-300 dark:border-neutral-800 rounded-xl px-4 py-3 text-neutral-900 dark:text-white focus:outline-none focus:border-blue-500 transition-all resize-none text-left"
                 dir="ltr"
               />
-            </div>
-          </div>
-
-          <div className="space-y-2">
-            <div className="flex items-center justify-between">
-              <label className="text-sm font-bold text-neutral-700 dark:text-neutral-300">
-                {lang === 'ar' ? 'الوصف (بالعربية)' : 'Description (Arabic)'}
-              </label>
-              <button
-                type="button"
-                onClick={() => handleTranslate(descEn, 'ar', setDescAr, 'descAr')}
-                disabled={!descEn || isTranslating === 'descAr'}
-                className="flex items-center gap-1.5 px-2 py-1 text-[10px] font-bold rounded-lg bg-neutral-100 dark:bg-neutral-900 border border-neutral-300 dark:border-neutral-800 text-blue-600 dark:text-blue-400 hover:bg-neutral-200 dark:hover:bg-neutral-800 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
-              >
-                {isTranslating === 'descAr' ? <Loader2 className="h-3 w-3 animate-spin" /> : <Languages className="h-3 w-3" />}
-                {lang === 'ar' ? 'ترجمة من الإنجليزية' : 'Translate from English'}
-              </button>
-            </div>
-            <textarea
-              required
-              rows={3}
-              value={descAr}
-              onChange={e => {
-                if (e.target.value.length <= 500) {
-                  setDescAr(e.target.value);
-                }
-              }}
-              maxLength={500}
-              className="w-full bg-neutral-50 dark:bg-neutral-950 border border-neutral-300 dark:border-neutral-800 rounded-xl px-4 py-3 text-neutral-900 dark:text-white focus:outline-none focus:border-blue-500 transition-all resize-none"
-            />
-            <div className="flex justify-between items-center mt-1 px-1">
-              <span className={`text-[11px] transition-colors duration-200 ${500 - descAr.length <= 50 ? 'text-red-500 font-bold' : 'text-blue-600 dark:text-blue-400 font-medium'}`}>
-                {lang === 'ar' 
-                  ? `الحد الأقصى 500 حرف | الحروف المتبقية: ${500 - descAr.length}` 
-                  : `Maximum 500 characters | Remaining: ${500 - descAr.length} characters`}
-              </span>
-              {500 - descAr.length === 0 && (
-                <span className="text-[10px] text-red-500 font-bold animate-pulse">
-                  {lang === 'ar' ? '⚠️ تم الوصول للحد الأقصى' : '⚠️ Max limit reached'}
+              <div className="flex justify-between items-center mt-1 px-1">
+                <span className={`text-[11px] transition-colors duration-200 ${500 - descEn.length <= 50 ? 'text-red-500 font-bold' : 'text-blue-600 dark:text-blue-400 font-medium'}`}>
+                  {lang === 'ar'
+                    ? `الحد الأقصى 500 حرف | الحروف المتبقية: ${500 - descEn.length}`
+                    : `Maximum 500 characters | Remaining: ${500 - descEn.length} characters`}
                 </span>
-              )}
+                {500 - descEn.length === 0 && (
+                  <span className="text-[10px] text-red-500 font-bold animate-pulse">
+                    {lang === 'ar' ? '⚠️ تم الوصول للحد الأقصى' : '⚠️ Max limit reached'}
+                  </span>
+                )}
+              </div>
             </div>
-          </div>
-          <div className="space-y-2">
-            <div className="flex items-center justify-between">
-              <label className="text-sm font-bold text-neutral-700 dark:text-neutral-300">
-                {lang === 'ar' ? 'الوصف (بالإنجليزية)' : 'Description (English)'}
-              </label>
-              <button
-                type="button"
-                onClick={() => handleTranslate(descAr, 'en', setDescEn, 'descEn')}
-                disabled={!descAr || isTranslating === 'descEn'}
-                className="flex items-center gap-1.5 px-2 py-1 text-[10px] font-bold rounded-lg bg-neutral-100 dark:bg-neutral-900 border border-neutral-300 dark:border-neutral-800 text-blue-600 dark:text-blue-400 hover:bg-neutral-200 dark:hover:bg-neutral-800 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
-              >
-                {isTranslating === 'descEn' ? <Loader2 className="h-3 w-3 animate-spin" /> : <Languages className="h-3 w-3" />}
-                {lang === 'ar' ? 'ترجمة من العربية' : 'Translate from Arabic'}
-              </button>
-            </div>
-            <textarea
-              required
-              rows={3}
-              value={descEn}
-              onChange={e => {
-                if (e.target.value.length <= 500) {
-                  setDescEn(e.target.value);
-                }
-              }}
-              maxLength={500}
-              className="w-full bg-neutral-50 dark:bg-neutral-950 border border-neutral-300 dark:border-neutral-800 rounded-xl px-4 py-3 text-neutral-900 dark:text-white focus:outline-none focus:border-blue-500 transition-all resize-none text-left"
-              dir="ltr"
-            />
-            <div className="flex justify-between items-center mt-1 px-1">
-              <span className={`text-[11px] transition-colors duration-200 ${500 - descEn.length <= 50 ? 'text-red-500 font-bold' : 'text-blue-600 dark:text-blue-400 font-medium'}`}>
-                {lang === 'ar' 
-                  ? `الحد الأقصى 500 حرف | الحروف المتبقية: ${500 - descEn.length}` 
-                  : `Maximum 500 characters | Remaining: ${500 - descEn.length} characters`}
-              </span>
-              {500 - descEn.length === 0 && (
-                <span className="text-[10px] text-red-500 font-bold animate-pulse">
-                  {lang === 'ar' ? '⚠️ تم الوصول للحد الأقصى' : '⚠️ Max limit reached'}
-                </span>
-              )}
-            </div>
-          </div>
+          )}
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
             <div className="space-y-2">
@@ -1028,7 +1034,7 @@ export const AdminEditEventPage: React.FC<AdminEditEventPageProps> = ({ onComple
         <div className="pt-6">
           <button
             type="submit"
-            disabled={isSubmitting || isUploading || !titleAr || !mediaUrl || selectedStyles.length === 0}
+            disabled={isSubmitting || isUploading || !mediaUrl || selectedStyles.length === 0}
             className="w-full py-4 rounded-xl font-black text-lg bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-white shadow-xl shadow-blue-900/20 disabled:opacity-50 disabled:cursor-not-allowed transition-all cursor-pointer flex items-center justify-center gap-2"
           >
             {isSubmitting ? (

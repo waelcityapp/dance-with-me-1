@@ -1,3 +1,4 @@
+import { normalizeAdContent } from '../../../shared/adLanguage.js';
 import { prepareLifecycleUpload, uploadLifecycleMedia } from '../../utils/cloudinary';
 import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
@@ -25,7 +26,7 @@ import {
   FileCheck
 } from 'lucide-react';
 import { hasValidSubmissionEnd } from '../../../shared/eventExpiry.js';
-import { saveAdSubmissionToFirestore, saveNotificationToFirestore } from '../../lib/firebase';
+import { auth, saveAdSubmissionToFirestore, saveNotificationToFirestore } from '../../lib/firebase';
 import { submitAdChangeRequest } from '../../lib/adChangeRequests';
 import type { AdSubmission, DanceEvent, DanceStyle, UserProfile } from '../../types';
 
@@ -41,8 +42,6 @@ export interface EventPaymentCheckoutProps {
     videoSurcharge: number;
     total: number;
   };
-  titleAr: string;
-  titleEn: string;
   mediaType: 'image' | 'video';
   expirationNotice: string;
   initialPhone?: string;
@@ -65,8 +64,6 @@ export const EventPaymentCheckout: React.FC<EventPaymentCheckoutProps> = ({
   lang,
   user,
   pricing,
-  titleAr,
-  titleEn,
   mediaType,
   expirationNotice,
   initialPhone = '',
@@ -77,7 +74,7 @@ export const EventPaymentCheckout: React.FC<EventPaymentCheckoutProps> = ({
   pendingFile = null,
   eventData,
   adType = 'standard',
-  contentLangMode = 'both',
+  contentLangMode,
   renewalTargetId, mediaAdId,
   onBack,
   onReviewTerms,
@@ -206,6 +203,18 @@ export const EventPaymentCheckout: React.FC<EventPaymentCheckoutProps> = ({
 
   const handleSubmitReview = async () => {
     if (!isFormValid || isSubmitting) return;
+    const actor = auth.currentUser;
+    if (!actor) {
+      setSubmitError(lang === 'ar' ? 'سجّل الدخول قبل إرسال الإعلان.' : 'Sign in before submitting the ad.');
+      return;
+    }
+    let content;
+    try {
+      content = normalizeAdContent(contentLangMode, eventData);
+    } catch {
+      setSubmitError(lang === 'ar' ? 'أكمل العنوان والوصف بكل لغة مختارة قبل الإرسال.' : 'Complete the title and description in each selected language before submitting.');
+      return;
+    }
     if (!hasValidSubmissionEnd(eventData)) {
       alert(lang === 'ar' ? 'ارجع إلى بيانات الإعلان وحدد تاريخ انتهاء صالحًا قبل الإرسال.' : 'Return to the ad form and enter a valid end date before submitting.');
       return;
@@ -239,7 +248,7 @@ export const EventPaymentCheckout: React.FC<EventPaymentCheckoutProps> = ({
       finalThumbnailUrl = 'https://images.unsplash.com/photo-1545224144-b38cd309ef69?auto=format&fit=crop&w=1200&q=80';
     }
 
-    const advName = user?.name || (lang === 'ar' ? 'معلن DWM VIP' : 'DWM VIP Advertiser');
+    const advName = user?.name || (lang === 'ar' ? 'معلن CityEve' : 'CityEve advertiser');
     const submissionId = mediaAdId;
     let receiptForAd = receiptImage;
     if (receiptImage?.startsWith('data:image/')) {
@@ -262,11 +271,10 @@ export const EventPaymentCheckout: React.FC<EventPaymentCheckoutProps> = ({
       id: submissionId,
       adMediaPolicyVersion: 2,
       invoiceNumber: invNum,
-      advertiserId: user?.id,
+      advertiserId: actor.uid,
       advertiserName: advName,
       phone,
-      titleAr: renewalTargetId || adType === 'free' ? eventData?.titleAr || '' : titleAr || 'سهرة سالسا وباتشاتا ملكية',
-      titleEn: renewalTargetId || adType === 'free' ? eventData?.titleEn || '' : titleEn || 'Royal Salsa & Bachata Night',
+      ...content,
       category: category || 'party',
       subcategory,
       styles,
@@ -286,14 +294,14 @@ export const EventPaymentCheckout: React.FC<EventPaymentCheckoutProps> = ({
         acceptedAt: new Date().toISOString()
       },
       adType: adType as ('vip' | 'standard' | 'free'),
-      contentLangMode: contentLangMode || 'both',
       eventData: {
         ...eventData,
+        ...content,
         adType: adType,
         mediaUrl: finalMediaUrl,
         thumbnailUrl: finalThumbnailUrl,
         createdByAdmin: user?.isAdmin || false,
-        creatorId: user?.id,
+        creatorId: actor.uid,
         creatorName: user?.name,
       }
     };
@@ -325,8 +333,8 @@ export const EventPaymentCheckout: React.FC<EventPaymentCheckoutProps> = ({
       await Promise.race([
         saveNotificationToFirestore({
           id: `notif_${Date.now()}`,
-          titleAr: '🚀 إعلان VIP جديد قيد المراجعة',
-          titleEn: '🚀 New VIP Ad Submission',
+          titleAr: '🚀 إعلان جديد قيد المراجعة',
+          titleEn: '🚀 New ad submission',
           messageAr: `تم استلام الفاتورة رقم ${invNum} من ${advName} بمبلغ ${pricing.total} جنيه. يرجى المراجعة من لوحة التحكم.`,
           messageEn: `Received invoice ${invNum} from ${advName} for ${pricing.total} EGP. Please review in Admin Panel.`,
           date: new Date().toISOString(),
@@ -350,10 +358,8 @@ export const EventPaymentCheckout: React.FC<EventPaymentCheckoutProps> = ({
     setShowSuccessModal(true);
   };
 
-  const advertiserName = user?.name || (lang === 'ar' ? 'معلن DWM VIP' : 'DWM VIP Advertiser');
-  const displayTitle = adType === 'free'
-    ? (lang === 'ar' ? eventData?.titleAr || eventData?.titleEn : eventData?.titleEn || eventData?.titleAr) || ''
-    : lang === 'ar' ? (titleAr || 'سهرة رقص لاتينية') : (titleEn || 'Latin Dance Event');
+  const advertiserName = user?.name || (lang === 'ar' ? 'معلن CityEve' : 'CityEve advertiser');
+  const displayTitle = (lang === 'ar' ? eventData?.titleAr || eventData?.titleEn : eventData?.titleEn || eventData?.titleAr) || '';
 
   return (
     <div className="w-full max-w-3xl mx-auto pt-2 pb-36 sm:pb-44" dir={lang === 'ar' ? 'rtl' : 'ltr'}>
@@ -473,7 +479,7 @@ export const EventPaymentCheckout: React.FC<EventPaymentCheckoutProps> = ({
               <h3 className="text-lg sm:text-xl font-extrabold text-neutral-900 dark:text-white flex items-center gap-2">
                 <span>{lang === 'ar' ? 'صفحة الدفع للمعاينة وتأكيد الإعلان' : 'Payment Review & Checkout'}</span>
                 <span className="text-xs px-2.5 py-0.5 rounded-full bg-gradient-to-r from-[#5B0813] to-[#78101F] text-amber-300 border border-amber-400/40 font-mono font-bold">
-                  VIP
+                  {adType === 'vip' ? 'VIP' : adType === 'free' ? (lang === 'ar' ? 'مجاني' : 'Free') : (lang === 'ar' ? 'عادي' : 'Standard')}
                 </span>
               </h3>
               <p className="text-xs text-[#78101F] dark:text-amber-400/90 font-bold mt-0.5">

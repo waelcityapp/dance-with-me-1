@@ -146,9 +146,9 @@ test('Published pages, missing/private events, bot parity, bilingual sitemap and
     assert.match(ended.html,/noindex/);
     assert.doesNotMatch(ended.html,/type="module"/);
     const otherLanguage = response();
-    await handler({ query: { event: englishOnly.id }, headers: {} }, otherLanguage);
+    await handler({ query: { event: englishOnly.id, ttclid: 'click-id', gclid: 'ad-click' }, headers: {} }, otherLanguage);
     assert.equal(otherLanguage.statusCode, 302);
-    assert.equal(otherLanguage.headers.Location, '/e/only-english?lang=en');
+    assert.equal(otherLanguage.headers.Location, '/e/only-english?lang=en&ttclid=click-id&gclid=ad-click');
     const home=response();await handler({query:{page:'home'},headers:{}},home);
     assert.doesNotMatch(home.html,/\/e\/only-english/);
     assert.doesNotMatch(home.html,/\/e\/past/);

@@ -1,3 +1,4 @@
+import { normalizeAdContent } from '../shared/adLanguage.js';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { request as sendRawRequest } from 'node:http';
@@ -115,7 +116,10 @@ test('main Firestore rules accept publication with the direct admin publishing f
   await db.doc(`users/${uid}`).set({ isAdmin: true });
   const publisher = ruleTest.authenticatedContext(uid).firestore();
   const visitor = ruleTest.authenticatedContext('no-publish-access').firestore();
-  const event = { uploadDate: '2026-11-29T14:00:00Z', eventDate: '2099-12-02', mediaUrl: 'https://example.test/poster.jpg', seoIndexable: true };
+  const content = normalizeAdContent('both', {
+    titleAr: 'حفل محلي', descriptionAr: 'تفاصيل الحفل', titleEn: 'Local Ad', descriptionEn: 'Ad details',
+  });
+  const event = { ...content, uploadDate: '2026-11-29T14:00:00Z', eventDate: '2099-12-02', mediaUrl: 'https://example.test/poster.jpg', seoIndexable: true };
   const published = { ...event, createdSource: 'admin', eventEndDate: event.eventDate };
   await assertFails(setDoc(doc(publisher, 'events', 'missing-end-date'), { ...event, createdSource: 'admin' }));
   await assertFails(setDoc(doc(publisher, 'events', 'no-audit-source'), event));
@@ -339,7 +343,7 @@ test('malformed and ambiguous short links do not redirect, and valid links retai
   const deleted = await openShortLink(deletedId);
   assert.match(ended.headers.get('location'), /^\/e\/ended-short-link\?/);
   assert.match(deleted.headers.get('location'), /^\/e\/deleted-short-link\?/);
-  assert.equal(new URL(ended.headers.get('location'), 'https://cityeve.online').searchParams.has('lang'), false);
+  assert.equal(new URL(ended.headers.get('location'), 'https://cityeve.online').searchParams.get('lang'), 'ar');
 
   await db.doc('ad_reports/overlapping-short-link').set({ campaigns: { [endedId]: campaign } });
   const ambiguous = await openShortLink(endedId);
@@ -466,13 +470,15 @@ test('advertisers cannot bypass withdrawal or edit a request once cleanup owns i
   const client = ruleTest.authenticatedContext(uid, { email: 'owner@example.test' }).firestore();
   const id = 'owner-withdrawal-rules';
   const submission = doc(client, 'ad_submissions', id);
-  const pending = { advertiserId: uid, status: 'pending' };
+  const content = normalizeAdContent('en', { titleEn: 'Local Ad', descriptionEn: 'Local details' });
+  const pending = { ...content, advertiserId: uid, status: 'pending' };
   await assertFails(setDoc(submission, pending));
-  await assertFails(setDoc(submission, { ...pending, eventData: { eventEndDate: '2099-02-31' } }));
-  await assertSucceeds(setDoc(submission, { ...pending, eventData: { eventEndDate: '2099-12-02' } }));
+  await assertFails(setDoc(submission, { ...pending, eventData: { ...content, eventEndDate: '2099-02-31' } }));
+  await assertSucceeds(setDoc(submission, { ...pending, eventData: { ...content, eventEndDate: '2099-12-02' } }));
   await assertFails(updateDoc(submission, { 'eventData.eventEndDate': '' }));
   await assertFails(deleteDoc(submission));
-  await assertSucceeds(updateDoc(submission, { titleEn: 'Edited before withdrawal' }));
+  await assertFails(updateDoc(submission, { titleEn: 'Edited before withdrawal' }));
+  await assertSucceeds(updateDoc(submission, { titleEn: 'Edited before withdrawal', 'eventData.titleEn': 'Edited before withdrawal' }));
   const serverSubmission = db.doc(`ad_submissions/${id}`);
   await serverSubmission.update({ rejectionPurgeStarted: true });
   await assertFails(updateDoc(submission, { titleEn: 'Edited during withdrawal' }));

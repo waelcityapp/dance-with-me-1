@@ -5,8 +5,9 @@ import { isLocalQa } from './localQa';
  * saving subscriber endpoints to Firestore & server, and testing chimes.
  */
 
-import { doc, setDoc, collection, getDocs } from 'firebase/firestore';
-import { auth, db, sanitizeForFirestore } from './firebase';
+import { auth } from './firebase';
+import { isNotificationForUser } from './liveNotifications';
+import type { NotificationItem } from '../types';
 
 function urlBase64ToUint8Array(base64String: string): Uint8Array<ArrayBuffer> {
   const padding = '='.repeat((4 - (base64String.length % 4)) % 4);
@@ -95,76 +96,38 @@ export async function getVapidPublicKey(): Promise<string | null> {
   }
 }
 
-/**
- * Background auto-registration of device without forcing permission prompt
- */
-export async function autoRegisterDevice(userId?: string, userEmail?: string): Promise<void> {
-  try {
-    const deviceId = getDeviceId();
-    const permission = typeof window !== 'undefined' && 'Notification' in window ? Notification.permission : 'default';
-    
-    let subJson: any = null;
-    if ('serviceWorker' in navigator && 'PushManager' in window && permission === 'granted') {
-      try {
-        const reg = await navigator.serviceWorker.ready;
-        const existingSub = await reg.pushManager.getSubscription();
-        if (existingSub) {
-          subJson = existingSub.toJSON();
-        }
-      } catch (e) {}
-    }
+let registered: { endpoint: string; language: 'ar' | 'en' } | undefined;
 
-    const subscriberDocId = `dev_${deviceId}`;
-    const payload = {
-      id: subscriberDocId,
-      deviceId,
-      userId: userId || null,
-      userEmail: userEmail || null,
-      permission,
-      subscription: subJson,
-      endpoint: subJson?.endpoint || null,
-      platform: navigator.userAgent,
-      active: true,
-      lastSeen: new Date().toISOString()
-    };
+function preferredPushLanguage(): 'ar' | 'en' {
+  return localStorage.getItem('dwm_lang_v1') === 'en' ? 'en' : 'ar';
+}
 
-    // 1. Sync to server API
-    fetch('/api/push-subscribe', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        subscriberId: subscriberDocId,
-        deviceId,
-        userId: userId || null,
-        userEmail: userEmail || null,
-        platform: navigator.userAgent,
-        permission,
-        subscription: subJson
-      })
-    }).catch(() => {});
+async function syncSubscription(subscription: PushSubscriptionJSON, language: 'ar' | 'en') {
+  if (!subscription.endpoint || (registered?.endpoint === subscription.endpoint && registered.language === language)) return;
+  const response = await fetch('/api/push-subscribe', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ subscription, language }),
+  });
+  if (!response.ok) throw new Error('PUSH_SUBSCRIPTION_NOT_SAVED');
+  registered = { endpoint: subscription.endpoint, language };
+}
 
-    // 2. Sync to Firestore
-    try {
-      const docRef = doc(db, 'push_subscribers', subscriberDocId);
-      await setDoc(docRef, sanitizeForFirestore(payload), { merge: true });
-    } catch (e) {
-      console.warn('Firestore device auto-register note:', e);
-    }
-  } catch (e) {
-    console.warn('Auto register device note:', e);
-  }
+export async function syncPushLanguage(language: 'ar' | 'en'): Promise<void> {
+  if (isLocalQa || !isPushSupported() || Notification.permission !== 'granted') return;
+  const registration = await navigator.serviceWorker.ready;
+  const subscription = await registration.pushManager.getSubscription();
+  if (subscription) await syncSubscription(subscription.toJSON(), language);
 }
 
 /**
  * Subscribe current browser device to Web Push notifications
  */
 export async function subscribeUserToPush(
-  userId?: string, 
-  userEmail?: string,
-  triggerTestAlert: boolean = false
+  language = preferredPushLanguage(),
+  triggerTestAlert = false
 ): Promise<{ success: boolean; message?: string }> {
   try {
-    const deviceId = getDeviceId();
+    if (isLocalQa) return { success: false, message: 'Push is disabled in local QA.' };
     let permission: NotificationPermission = 'default';
 
     // 1. Request permission if supported
@@ -218,51 +181,12 @@ export async function subscribeUserToPush(
       }
     }
 
-    const subscriberDocId = `dev_${deviceId}`;
-    const payload = {
-      id: subscriberDocId,
-      deviceId,
-      userId: userId || null,
-      userEmail: userEmail || null,
-      permission,
-      subscription: subJson,
-      endpoint: subJson?.endpoint || null,
-      platform: navigator.userAgent,
-      active: true,
-      updatedAt: new Date().toISOString()
-    };
-
-    // 4. Send to Server API
-    try {
-      await fetch('/api/push-subscribe', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          subscriberId: subscriberDocId,
-          deviceId,
-          userId: userId || null,
-          userEmail: userEmail || null,
-          platform: navigator.userAgent,
-          permission,
-          subscription: subJson
-        })
-      });
-    } catch (e) {
-      console.warn('Server push subscribe failed:', e);
-    }
-
-    // 5. Save in Firestore 'push_subscribers' collection
-    try {
-      const docRef = doc(db, 'push_subscribers', subscriberDocId);
-      await setDoc(docRef, sanitizeForFirestore(payload), { merge: true });
-    } catch (dbErr) {
-      console.warn('Firestore push subscriber save note:', dbErr);
-    }
+    if (subJson) await syncSubscription(subJson, language);
 
     // 6. Only if explicitly requested, trigger single test notification
     if (triggerTestAlert && permission === 'granted') {
       playNotificationChime();
-      await showTestNotification('ar');
+      await showTestNotification(language);
     }
 
     if (permission === 'granted') {
@@ -282,21 +206,21 @@ export async function subscribeUserToPush(
 /**
  * Unsubscribe user device from Push Notifications
  */
-export async function unsubscribeUserFromPush(userId?: string): Promise<boolean> {
+export async function unsubscribeUserFromPush(): Promise<boolean> {
   if (!isPushSupported()) return false;
   try {
     const registration = await navigator.serviceWorker.ready;
     const subscription = await registration.pushManager.getSubscription();
     if (subscription) {
       const subJson = subscription.toJSON();
-      const endpoint = subJson.endpoint;
       await subscription.unsubscribe();
+      registered = undefined;
 
       // Notify Server
       await fetch('/api/push-unsubscribe', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ endpoint })
+        body: JSON.stringify({ subscription: subJson })
       }).catch(() => {});
     }
     return true;
@@ -329,6 +253,7 @@ export async function showCustomNotification(params: {
   image?: string;
   url?: string;
   tag?: string;
+  lang?: 'ar' | 'en';
 }): Promise<void> {
   playNotificationChime();
   if (typeof window === 'undefined' || !('Notification' in window)) return;
@@ -345,17 +270,13 @@ export async function showCustomNotification(params: {
     try {
       const reg = await navigator.serviceWorker.ready;
       if (reg && reg.showNotification) {
-        await reg.showNotification(title, {
-          body,
-          icon,
-          badge: icon,
-          image: params.image || undefined,
-          vibrate: [200, 100, 200],
-          tag,
-          renotify: true,
-          requireInteraction: true,
-          data: { url }
-        } as any);
+        const options = {
+          body, icon, badge: icon, image: params.image, tag, lang: params.lang,
+          vibrate: [200, 100, 200], requireInteraction: true, data: { url },
+        };
+        const worker = reg.active;
+        if (worker) worker.postMessage({ type: 'SHOW_NOTIFICATION', title, options });
+        else if (!(await reg.getNotifications({ tag })).length) await reg.showNotification(title, options);
         return;
       }
     } catch (e) {
@@ -379,17 +300,18 @@ export async function showCustomNotification(params: {
 /**
  * Display a NotificationItem with actual event details on the device screen
  */
-export async function showNotificationItem(item: any, lang: 'ar' | 'en' = 'ar'): Promise<void> {
-  if (!item) return;
+export async function showNotificationItem(item: NotificationItem, lang: 'ar' | 'en' = 'ar'): Promise<void> {
+  if (!item || !isNotificationForUser(item, item.userId, lang)) return;
   const title = lang === 'ar' ? (item.titleAr || item.titleEn) : (item.titleEn || item.titleAr);
   const body = lang === 'ar' ? (item.messageAr || item.messageEn) : (item.messageEn || item.messageAr);
   const eventId = item.targetEventId || item.relatedEventId;
-  const url = eventId ? `/?event=${eventId}` : '/';
+  const url = eventId ? `/e/${encodeURIComponent(eventId)}?lang=${lang}` : '/';
 
   await showCustomNotification({
     title: title || 'CityEve 🔔',
     body: body || '',
     url,
+    lang,
     tag: item.id || ('cityeve-alert-' + Date.now())
   });
 }
@@ -398,8 +320,13 @@ export async function showNotificationItem(item: any, lang: 'ar' | 'en' = 'ar'):
  * Trigger broadcast push notification via server endpoint
  */
 export async function sendBroadcastPushNotification(payload: {
-  title: string;
-  body: string;
+  title?: string;
+  body?: string;
+  titleAr?: string;
+  titleEn?: string;
+  bodyAr?: string;
+  bodyEn?: string;
+  tag?: string;
   url?: string;
   image?: string;
   eventId?: string;
@@ -425,28 +352,14 @@ export async function sendBroadcastPushNotification(payload: {
  * Fetch total push subscribers count for Admin Dashboard
  */
 export async function getPushSubscribersCount(): Promise<number> {
-  let serverCount = 0;
-  let firestoreCount = 0;
-
+  if (isLocalQa) return 0;
   try {
-    const res = await fetch('/api/push-stats');
-    if (res.ok) {
-      const data = await res.json();
-      if (typeof data.count === 'number') {
-        serverCount = data.count;
-      }
-    }
-  } catch (e) {
-    console.warn('Server push-stats fetch note:', e);
+    const token = await auth.currentUser?.getIdToken();
+    if (!token) return 0;
+    const res = await fetch('/api/push-stats', { headers: { Authorization: `Bearer ${token}` } });
+    if (res.ok) return Number((await res.json()).count) || 0;
+  } catch (error) {
+    console.warn('Push subscribers count failed:', error);
   }
-
-  try {
-    const colRef = collection(db, 'push_subscribers');
-    const snap = await getDocs(colRef);
-    firestoreCount = snap.size;
-  } catch (e) {
-    console.warn('Firestore push_subscribers count note:', e);
-  }
-
-  return Math.max(serverCount, firestoreCount);
+  return 0;
 }

@@ -72,17 +72,20 @@ export const HomeFeed: React.FC<HomeFeedProps> = ({ onOpenMap, onOpenShare, onOp
     return getSubcategoriesForCategory(selectedCategory);
   }, [selectedCategory]);
 
+  const landingId = requestedEventId();
+  const landingIndex = landingId ? activeEvents.findIndex(event => event.id === landingId) : -1;
+  const landingCategory = activeEvents[landingIndex]?.category;
   // Scroll instantly to specific event from URL if present
   useEffect(() => {
-    if (activeEvents.length > 0) {
-      const eventId = requestedEventId();
+    if (landingIndex >= 0) {
+      const eventId = landingId;
       if (eventId) {
-        const found = activeEvents.find(ev => ev.id === eventId);
+        const found = landingCategory;
         if (found) {
           // Switch to matching category if needed so the event is never hidden by filters
-          if (found.category === 'services') {
+          if (found === 'services') {
             if (selectedCategory !== 'services') setSelectedCategory('services');
-          } else if (found.category === 'jobs') {
+          } else if (found === 'jobs') {
             if (selectedCategory !== 'jobs') setSelectedCategory('jobs');
           } else if (selectedCategory === 'services' || selectedCategory === 'jobs') {
             setSelectedCategory('all');
@@ -91,7 +94,7 @@ export const HomeFeed: React.FC<HomeFeedProps> = ({ onOpenMap, onOpenShare, onOp
           if (searchQuery) setSearchQuery('');
         }
 
-        const index = activeEvents.findIndex(ev => ev.id === eventId);
+        const index = landingIndex;
         if (index !== -1) {
           if (index >= visibleCount) {
             setVisibleCount(index + 10);
@@ -119,7 +122,7 @@ export const HomeFeed: React.FC<HomeFeedProps> = ({ onOpenMap, onOpenShare, onOp
         }
       }
     }
-  }, [activeEvents.length]);
+  }, [landingId, landingIndex, landingCategory]);
 
   // Back to Top scroll listener
   useEffect(() => {
@@ -151,7 +154,20 @@ export const HomeFeed: React.FC<HomeFeedProps> = ({ onOpenMap, onOpenShare, onOp
     return [...promos].sort((a, b) => new Date(b.uploadDate).getTime() - new Date(a.uploadDate).getTime())[0];
   }, [activeEvents]);
 
+  const governorateFor = (event: DanceEvent) => lang === 'ar'
+    ? event.location?.governorateAr || event.location?.governorateEn
+    : event.location?.governorateEn || event.location?.governorateAr;
+  const areaFor = (event: DanceEvent) => lang === 'ar'
+    ? event.location?.areaAr || event.location?.areaEn
+    : event.location?.areaEn || event.location?.areaAr;
+
+  useEffect(() => {
+    setSelectedGovernorate('all');
+    setSelectedArea('all');
+  }, [lang]);
+
   const eventMatchesDateAndLocationFilters = (ev: DanceEvent) => {
+    if (highlightedEventId === ev.id) return true;
     const eventDate = new Date(ev.eventDate);
     const now = new Date();
     const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate());
@@ -159,8 +175,8 @@ export const HomeFeed: React.FC<HomeFeedProps> = ({ onOpenMap, onOpenShare, onOp
     filterEnd.setDate(filterEnd.getDate() + (selectedTimeFilter === 'today' ? 1 : selectedTimeFilter === 'week' ? 7 : 30));
 
     if (Number.isNaN(eventDate.getTime()) || eventDate < startOfToday || eventDate >= filterEnd) return false;
-    if (selectedGovernorate !== 'all' && ev.location?.governorateAr !== selectedGovernorate) return false;
-    if (selectedArea !== 'all' && ev.location?.areaAr !== selectedArea) return false;
+    if (selectedGovernorate !== 'all' && governorateFor(ev) !== selectedGovernorate) return false;
+    if (selectedArea !== 'all' && areaFor(ev) !== selectedArea) return false;
     return true;
   };
 
@@ -230,7 +246,7 @@ export const HomeFeed: React.FC<HomeFeedProps> = ({ onOpenMap, onOpenShare, onOp
     };
 
     const fields = [
-      { weight: 120, values: [ev.titleAr, ev.titleEn] },
+      { weight: 120, values: [lang === 'ar' ? ev.titleAr : ev.titleEn] },
       { weight: 100, values: [ev.contact?.organizerName, ev.creatorName] },
       { weight: 80, values: [categoryLabels[ev.category], ev.category, ...(ev.styles || [])] },
       {
@@ -247,7 +263,7 @@ export const HomeFeed: React.FC<HomeFeedProps> = ({ onOpenMap, onOpenShare, onOp
         ],
       },
       { weight: 60, values: dateValues },
-      { weight: 50, values: [ev.descriptionAr, ev.descriptionEn, ...(ev.searchKeywords || [])] },
+      { weight: 50, values: [lang === 'ar' ? ev.descriptionAr : ev.descriptionEn, ...(ev.searchKeywords || [])] },
       { weight: 30, values: [ev.priceAr, ev.priceEn, ev.adNumber, ev.eventRef] },
     ].map(field => ({
       weight: field.weight,
@@ -312,9 +328,10 @@ export const HomeFeed: React.FC<HomeFeedProps> = ({ onOpenMap, onOpenShare, onOp
         const matchesDirect = ev.styles.includes(selectedStyleFilter as DanceStyle);
         const matchesAlias = selectedSubcat?.aliases?.some(alias => ev.styles.includes(alias as DanceStyle));
         const matchesKeyword = selectedSubcat && (
-          (ev.titleAr || '').includes(selectedSubcat.labelAr) ||
-          (ev.descriptionAr || '').includes(selectedSubcat.labelAr) ||
-          (ev.titleEn || '').toLowerCase().includes(selectedSubcat.labelEn.toLowerCase())
+          lang === 'ar'
+            ? (ev.titleAr || '').includes(selectedSubcat.labelAr) || (ev.descriptionAr || '').includes(selectedSubcat.labelAr)
+            : (ev.titleEn || '').toLowerCase().includes(selectedSubcat.labelEn.toLowerCase())
+              || (ev.descriptionEn || '').toLowerCase().includes(selectedSubcat.labelEn.toLowerCase())
         );
         if (!matchesDirect && !matchesAlias && !matchesKeyword) {
           return false;
@@ -445,8 +462,10 @@ export const HomeFeed: React.FC<HomeFeedProps> = ({ onOpenMap, onOpenShare, onOp
   }, [activeEvents]);
 
   const styleChips: string[] = ['all', ...ALL_DANCE_STYLES];
-  const governorates = ['الإسكندرية', 'القاهرة', 'الجيزة', 'البحر الأحمر', 'الأقصر', 'أسوان'];
-  const areas = useMemo(() => Array.from(new Set(activeEvents.filter(ev => selectedGovernorate === 'all' || ev.location?.governorateAr === selectedGovernorate).map(ev => ev.location?.areaAr).filter(Boolean) as string[])).sort(), [activeEvents, selectedGovernorate]);
+  const governorates = [...new Set(activeEvents.map(governorateFor).filter(Boolean))].sort();
+  const areas = [...new Set(activeEvents
+    .filter(event => selectedGovernorate === 'all' || governorateFor(event) === selectedGovernorate)
+    .map(areaFor).filter(Boolean))].sort();
 
   return (
     <div className="space-y-2 sm:space-y-2.5 pb-12">

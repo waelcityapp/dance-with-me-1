@@ -1,4 +1,5 @@
-import { resolveSubmissionLanguage } from '../../../shared/adLanguage.js';
+import { useAdTranslation } from './useAdTranslation';
+import { adContentLanguages, normalizeAdContent, resolveEventLanguage } from '../../../shared/adLanguage.js';
 import { cairoEventStart } from '../../../shared/eventStartTime.js';
 import type { AdRenewalDraft } from '../../types';
 import { adCategories as AD_CATEGORIES } from '../../../shared/adCategories.js';
@@ -111,7 +112,7 @@ const hasCreateAdDraftContent = (draft: CreateAdDraft | null): boolean => {
     'addressEn', 'governorateAr', 'governorateEn', 'areaAr', 'areaEn',
     'googleMapsUrl', 'searchKeywordsText',
   ];
-  return contentKeys.some(key => {
+  return adContentLanguages.includes(draft.contentLangMode) || contentKeys.some(key => {
     const value = draft[key];
     if (Array.isArray(value)) return value.length > 0;
     return typeof value === 'string' ? value.trim().length > 0 : Boolean(value);
@@ -142,7 +143,7 @@ function previousAdValues({ submission, event }: AdRenewalDraft): CreateAdDraft 
   const usesEndTimestamp = Boolean(part('year') && end.includes('T'));
   return {
     adType: event.adType || submission.adType || (event.isFeatured ? 'vip' : 'standard'),
-    contentLangMode: event.contentLangMode || resolveSubmissionLanguage(submission).mode,
+    contentLangMode: resolveEventLanguage(event, submission).mode,
     titleAr: event.titleAr, titleEn: event.titleEn, descAr: event.descriptionAr, descEn: event.descriptionEn,
     category: event.category, subcategory: event.subcategory || submission.subcategory,
     mediaType: event.mediaType, mediaUrl: event.mediaUrl,
@@ -172,36 +173,16 @@ export const CreateEventPage: React.FC<CreateEventPageProps> = ({ onComplete, on
   isFreeAdRef.current = isFreeAd;
   const [isEditingAdType, setIsEditingAdType] = useState(false);
   const [contentLangMode, setContentLangMode] = useState<'both' | 'ar' | 'en' | null>(
-    () => savedDraft?.contentLangMode || (editingEvent ? 'both' : null)
+    () => adContentLanguages.includes(savedDraft?.contentLangMode) ? savedDraft?.contentLangMode : editingEvent ? resolveEventLanguage(editingEvent).mode : null
   );
   const [isEditingLangMode, setIsEditingLangMode] = useState(false);
   const [isLoadingPricing, setIsLoadingPricing] = useState(false);
-  const [step, setStep] = useState<'form' | 'payment'>(savedDraft?.step === 'payment' ? 'payment' : 'form');
+  const [step, setStep] = useState<'form' | 'payment'>('form');
   const [titleAr, setTitleAr] = useState(savedDraft?.titleAr ?? (editingEvent ? editingEvent.titleAr : ''));
   const [titleEn, setTitleEn] = useState(savedDraft?.titleEn ?? (editingEvent ? editingEvent.titleEn : ''));
   const [descAr, setDescAr] = useState(savedDraft?.descAr ?? (editingEvent ? editingEvent.descriptionAr : ''));
   const [descEn, setDescEn] = useState(savedDraft?.descEn ?? (editingEvent ? editingEvent.descriptionEn : ''));
-  const [isTranslating, setIsTranslating] = useState<string | null>(null);
-
-  const handleTranslate = async (text: string, targetLang: 'ar' | 'en', setter: (val: string) => void, fieldName: string) => {
-    if (!text.trim()) return;
-    setIsTranslating(fieldName);
-    try {
-      const res = await fetch('/api/translate', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ text, targetLang })
-      });
-      const data = await res.json();
-      if (data.translatedText) {
-        setter(data.translatedText);
-      }
-    } catch (error) {
-      console.error('Translation error:', error);
-    } finally {
-      setIsTranslating(null);
-    }
-  };
+  const { isTranslating, handleTranslate } = useAdTranslation({ titleAr, titleEn, descAr, descEn }, contentLangMode === 'both');
 
   const [category, setCategory] = useState<AdCategory | undefined>(savedDraft?.category || editingEvent?.category);
   const titleExamples: Record<string, { ar: string; en: string }> = {
@@ -257,17 +238,12 @@ export const CreateEventPage: React.FC<CreateEventPageProps> = ({ onComplete, on
   const [pendingFile, setPendingFile] = useState<File | null>(null);
   
   const [createTab, setCreateTab] = useState<'form' | 'preview'>(savedDraft?.createTab === 'preview' ? 'preview' : 'form');
-  const [previewLang, setPreviewLang] = useState<'ar' | 'en'>(() =>
-    isNewFreeAd && (contentLangMode === 'ar' || contentLangMode === 'en') ? contentLangMode : (savedDraft?.previewLang === 'en' ? 'en' : 'ar')
+  const [selectedPreviewLang, setPreviewLang] = useState<'ar' | 'en'>(() =>
+    savedDraft?.previewLang === 'en' ? 'en' : 'ar'
   );
-  useEffect(() => {
-    if (renewal && (contentLangMode === 'ar' || contentLangMode === 'en')) setPreviewLang(contentLangMode);
-  }, [renewal, contentLangMode]);
+  const previewLang = contentLangMode === 'ar' || contentLangMode === 'en' ? contentLangMode : selectedPreviewLang;
   const [previewAlert, setPreviewAlert] = useState<string | null>(null);
   const [classificationError, setClassificationError] = useState<string | null>(null);
-  useEffect(() => {
-    if (isNewFreeAd && (contentLangMode === 'ar' || contentLangMode === 'en')) setPreviewLang(contentLangMode);
-  }, [isNewFreeAd, contentLangMode]);
 
   const adTitleAr = contentLangMode === 'en' ? '' : titleAr;
   const adTitleEn = contentLangMode === 'ar' ? '' : titleEn;
@@ -567,16 +543,26 @@ export const CreateEventPage: React.FC<CreateEventPageProps> = ({ onComplete, on
     return false;
   };
 
+  const validatedContent = () => {
+    try {
+      return normalizeAdContent(contentLangMode, { titleAr, titleEn, descriptionAr: descAr, descriptionEn: descEn });
+    } catch {
+      alert(lang === 'ar' ? 'اختر اللغة وأكمل العنوان والوصف لكل لغة مختارة (١٨٠ حرفًا للعنوان و٥٠٠ للوصف).'
+        : 'Choose the language and complete its title and description (180 characters for titles and 500 for descriptions).');
+      setCreateTab('form');
+      return null;
+    }
+  };
+
   const handleProceedToPayment = (e?: React.FormEvent | React.MouseEvent) => {
     if (e && e.preventDefault) e.preventDefault();
     if (hasUrlViolation || mapsUrlError || !validateClassification() || !validateEndDate()) return;
+    if (!validatedContent()) return;
+    if (!currentQuote) {
+      alert(lang === 'ar' ? 'تعذّر احتساب سعر الباقة. راجع نوع الإعلان ومدته.' : 'Could not calculate the plan price. Check the ad type and duration.');
+      return;
+    }
     if (renewal) {
-      const requiredAr = contentLangMode !== 'en';
-      const requiredEn = contentLangMode !== 'ar';
-      if (!currentQuote || !contentLangMode || (requiredAr && (!titleAr.trim() || !descAr.trim())) || (requiredEn && (!titleEn.trim() || !descEn.trim()))) {
-        alert(lang === 'ar' ? 'استكمل العنوان والوصف بكل لغة اخترتها وتحقق من السعر.' : 'Complete the title and description in each selected language and check the price.');
-        return;
-      }
       const now = Date.now();
       const end = scheduledEventEnd({ eventDate, eventStartTime, eventEndDate, eventEndTime });
       const start = dateMillis(cairoEventStart(eventDate, eventStartTime || '00:00'));
@@ -590,15 +576,6 @@ export const CreateEventPage: React.FC<CreateEventPageProps> = ({ onComplete, on
         alert(lang === 'ar' ? 'اختر صورة أو فيديو للإعلان.' : 'Choose an image or video for the ad.');
         return;
       }
-    } else if (isNewFreeAd) {
-      if (!contentLangMode || (contentLangMode !== 'en' && !titleAr.trim()) || (contentLangMode !== 'ar' && !titleEn.trim())) {
-        alert(lang === 'ar' ? 'اكتب عنوان الإعلان بكل لغة اخترتها.' : 'Enter the ad title in each selected language.');
-        setCreateTab('form');
-        return;
-      }
-    } else {
-      if (!titleAr) setTitleAr(lang === 'ar' ? 'سهرة سالسا وباتشاتا ملكية جديدة' : 'Royal Salsa & Bachata Night');
-      if (!titleEn) setTitleEn('Royal Salsa & Bachata Night');
     }
     setStep('payment');
     window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -620,7 +597,7 @@ export const CreateEventPage: React.FC<CreateEventPageProps> = ({ onComplete, on
 
   const handleFormSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (checkLinksAndWarn() || !validateClassification() || (!editingEvent && !validateEndDate())) return;
+    if (checkLinksAndWarn() || !validateClassification() || (!editingEvent && !validateEndDate()) || !validatedContent()) return;
     
     if (editingEvent) {
       if (!isUploadingMedia) {
@@ -645,6 +622,8 @@ export const CreateEventPage: React.FC<CreateEventPageProps> = ({ onComplete, on
 
   const handleFinalPublish = async () => {
     if ((isFreeAd && !validateClassification()) || (!editingEvent && !validateEndDate())) return;
+    const content = validatedContent();
+    if (!content) return;
     setIsUploadingMedia(true);
     let finalMediaUrl = mediaUrl;
     
@@ -663,10 +642,7 @@ export const CreateEventPage: React.FC<CreateEventPageProps> = ({ onComplete, on
     if (editingEvent) {
       const updatedEv: DanceEvent = {
         ...editingEvent,
-        titleAr: titleAr || editingEvent.titleAr || 'سهرة سالسا وباتشاتا ملكية جديدة',
-        titleEn: titleEn || editingEvent.titleEn || 'Royal Salsa & Bachata Night',
-        descriptionAr: descAr || editingEvent.descriptionAr || 'انضموا إلينا في سهرة لاتينية فاخرة بمشاركة نخبة المدربين والمحترفين في الوطن العربي.',
-        descriptionEn: descEn || editingEvent.descriptionEn || 'Join us for an exclusive Latin night with top instructors and professionals from across the region.',
+        ...content,
         category: category as AdCategory,
         subcategory,
         styles: selectedStyles,
@@ -721,10 +697,7 @@ export const CreateEventPage: React.FC<CreateEventPageProps> = ({ onComplete, on
           adSubmissionId: mediaAdId,
           seoIndexable: true,
           createdSource: 'admin',
-          titleAr: adTitleAr || ((renewal || isNewFreeAd) ? '' : 'سهرة سالسا وباتشاتا ملكية جديدة'),
-          titleEn: adTitleEn || ((renewal || isNewFreeAd) ? '' : 'Royal Salsa & Bachata Night'),
-          descriptionAr: adDescriptionAr || ((renewal || isNewFreeAd) ? '' : 'انضموا إلينا في سهرة لاتينية فاخرة بمشاركة نخبة المدربين والمحترفين في الوطن العربي.'),
-          descriptionEn: adDescriptionEn || ((renewal || isNewFreeAd) ? '' : 'Join us for an exclusive Latin night with top instructors and professionals from across the region.'),
+          ...content,
           category: category as AdCategory,
           subcategory,
           styles: selectedStyles,
@@ -760,7 +733,6 @@ export const CreateEventPage: React.FC<CreateEventPageProps> = ({ onComplete, on
           position: position !== undefined ? (Number(position) || 0) : 0,
           adNumber: adNumber || `ADM-${Date.now()}`,
           adType: adType || undefined,
-           ...(isNewFreeAd && contentLangMode ? { contentLangMode } : {}),
           showViewsCount,
           createdByAdmin: user?.isAdmin || false,
           creatorId: user?.id,
@@ -807,8 +779,6 @@ export const CreateEventPage: React.FC<CreateEventPageProps> = ({ onComplete, on
         pricing={pricing}
         renewalTargetId={renewal?.submission.id}
         mediaAdId={mediaAdId}
-        titleAr={titleAr}
-        titleEn={titleEn}
         mediaType={mediaType}
         expirationNotice={formatExpirationNotice()}
         initialPhone={phone || renewal?.submission.phone}
@@ -820,10 +790,10 @@ export const CreateEventPage: React.FC<CreateEventPageProps> = ({ onComplete, on
         adType={adType as 'vip' | 'standard' | 'free'}
         contentLangMode={contentLangMode}
         eventData={{
-          titleAr: adTitleAr || ((renewal || isNewFreeAd) ? '' : 'سهرة سالسا وباتشاتا ملكية جديدة'),
-          titleEn: adTitleEn || ((renewal || isNewFreeAd) ? '' : 'Royal Salsa & Bachata Night'),
-          descriptionAr: adDescriptionAr || ((renewal || isNewFreeAd) ? '' : 'انضموا إلينا في سهرة لاتينية فاخرة بمشاركة نخبة المدربين والمحترفين في الوطن العربي.'),
-          descriptionEn: adDescriptionEn || ((renewal || isNewFreeAd) ? '' : 'Join us for an exclusive Latin night with top instructors and professionals from across the region.'),
+          titleAr: adTitleAr.trim(),
+          titleEn: adTitleEn.trim(),
+          descriptionAr: adDescriptionAr.trim(),
+          descriptionEn: adDescriptionEn.trim(),
           category: category as AdCategory,
           subcategory,
           styles: selectedStyles,
@@ -1265,7 +1235,7 @@ export const CreateEventPage: React.FC<CreateEventPageProps> = ({ onComplete, on
                 <span className="text-[10px] font-black text-neutral-500 uppercase tracking-wider px-2 font-mono">
                   {lang === 'ar' ? 'لغة المعاينة:' : 'Preview Lang:'}
                 </span>
-                {((!isNewFreeAd && !renewal) || contentLangMode !== 'en') && <button
+                {(contentLangMode !== 'en') && <button
                   type="button"
                   onClick={() => {
                     setPreviewLang('ar');
@@ -1279,7 +1249,7 @@ export const CreateEventPage: React.FC<CreateEventPageProps> = ({ onComplete, on
                 >
                   العربية (AR)
                 </button>}
-                {((!isNewFreeAd && !renewal) || contentLangMode !== 'ar') && <button
+                {(contentLangMode !== 'ar') && <button
                   type="button"
                   onClick={() => {
                     setPreviewLang('en');
@@ -1335,10 +1305,10 @@ export const CreateEventPage: React.FC<CreateEventPageProps> = ({ onComplete, on
                     isAdPreview
                     event={{
                       id: 'user-preview-id',
-                      titleAr: adTitleAr.trim() || (isNewFreeAd ? '' : (lang === 'ar' ? 'سهرة سالسا فخمة في الزمالك' : 'Luxury Salsa Night in Zamalek')),
-                      titleEn: adTitleEn.trim() || (isNewFreeAd ? '' : 'Luxury Salsa Night in Zamalek'),
-                      descriptionAr: adDescriptionAr.trim() || (isNewFreeAd ? '' : (lang === 'ar' ? 'اكتب تفاصيل الفعالية، المدربين، نوع الموسيقى، شروط الحضور...' : 'Event details and description goes here...')),
-                      descriptionEn: adDescriptionEn.trim() || (isNewFreeAd ? '' : 'Event details and description goes here...'),
+                      titleAr: adTitleAr.trim(),
+                      titleEn: adTitleEn.trim(),
+                      descriptionAr: adDescriptionAr.trim(),
+                      descriptionEn: adDescriptionEn.trim(),
                       category: category as AdCategory,
                       styles: selectedStyles,
 
@@ -1572,7 +1542,7 @@ export const CreateEventPage: React.FC<CreateEventPageProps> = ({ onComplete, on
                       <button
                         type="button"
                         onClick={() => handleTranslate(titleEn, 'ar', setTitleAr, 'titleAr')}
-                        disabled={!titleEn || isTranslating === 'titleAr'}
+                        disabled={!titleEn || Boolean(isTranslating)}
                         className="flex items-center gap-1.5 px-2 py-1 text-[10px] font-bold rounded-lg bg-amber-50 border border-amber-200 text-amber-800 hover:bg-amber-100 dark:bg-neutral-900 dark:border-neutral-800 dark:text-amber-400 dark:hover:bg-neutral-800 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
                       >
                         {isTranslating === 'titleAr' ? <Loader2 className="h-3 w-3 animate-spin" /> : <Languages className="h-3 w-3" />}
@@ -1582,6 +1552,7 @@ export const CreateEventPage: React.FC<CreateEventPageProps> = ({ onComplete, on
                   </div>
                   <input
                     type="text"
+                    maxLength={180}
                     value={titleAr}
                     onChange={e => setTitleAr(e.target.value)}
                     placeholder={lang === 'ar' ? titlePlaceholder.ar : titlePlaceholder.en}
@@ -1599,7 +1570,7 @@ export const CreateEventPage: React.FC<CreateEventPageProps> = ({ onComplete, on
                       <button
                         type="button"
                         onClick={() => handleTranslate(titleAr, 'en', setTitleEn, 'titleEn')}
-                        disabled={!titleAr || isTranslating === 'titleEn'}
+                        disabled={!titleAr || Boolean(isTranslating)}
                         className="flex items-center gap-1.5 px-2 py-1 text-[10px] font-bold rounded-lg bg-amber-50 border border-amber-200 text-amber-800 hover:bg-amber-100 dark:bg-neutral-900 dark:border-neutral-800 dark:text-amber-400 dark:hover:bg-neutral-800 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
                       >
                         {isTranslating === 'titleEn' ? <Loader2 className="h-3 w-3 animate-spin" /> : <Languages className="h-3 w-3" />}
@@ -1609,6 +1580,7 @@ export const CreateEventPage: React.FC<CreateEventPageProps> = ({ onComplete, on
                   </div>
                   <input
                     type="text"
+                    maxLength={180}
                     value={titleEn}
                     onChange={e => setTitleEn(e.target.value)}
                     placeholder="e.g. Royal Rooftop Salsa Social"
@@ -1636,7 +1608,7 @@ export const CreateEventPage: React.FC<CreateEventPageProps> = ({ onComplete, on
                       <button
                         type="button"
                         onClick={() => handleTranslate(descEn, 'ar', setDescAr, 'descAr')}
-                        disabled={!descEn || isTranslating === 'descAr'}
+                        disabled={!descEn || Boolean(isTranslating)}
                         className="flex items-center gap-1.5 px-2 py-1 text-[10px] font-bold rounded-lg bg-amber-50 border border-amber-200 text-amber-800 hover:bg-amber-100 dark:bg-neutral-900 dark:border-neutral-800 dark:text-amber-400 dark:hover:bg-neutral-800 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
                       >
                         {isTranslating === 'descAr' ? <Loader2 className="h-3 w-3 animate-spin" /> : <Languages className="h-3 w-3" />}
@@ -1680,7 +1652,7 @@ export const CreateEventPage: React.FC<CreateEventPageProps> = ({ onComplete, on
                       <button
                         type="button"
                         onClick={() => handleTranslate(descAr, 'en', setDescEn, 'descEn')}
-                        disabled={!descAr || isTranslating === 'descEn'}
+                        disabled={!descAr || Boolean(isTranslating)}
                         className="flex items-center gap-1.5 px-2 py-1 text-[10px] font-bold rounded-lg bg-amber-50 border border-amber-200 text-amber-800 hover:bg-amber-100 dark:bg-neutral-900 dark:border-neutral-800 dark:text-amber-400 dark:hover:bg-neutral-800 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
                       >
                         {isTranslating === 'descEn' ? <Loader2 className="h-3 w-3 animate-spin" /> : <Languages className="h-3 w-3" />}
@@ -2551,7 +2523,7 @@ export const CreateEventPage: React.FC<CreateEventPageProps> = ({ onComplete, on
                   type="button"
                   onClick={(e) => {
                     e.preventDefault();
-                    if (hasUrlViolation || mapsUrlError) return;
+                    if (hasUrlViolation || mapsUrlError || !validatedContent()) return;
                     setCreateTab('preview');
                     setPreviewAlert(null);
                     window.scrollTo({ top: 0, behavior: 'smooth' });

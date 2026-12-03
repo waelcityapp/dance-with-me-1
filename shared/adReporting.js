@@ -72,7 +72,7 @@ export function campaignReportSource(campaign) {
 
 export function eventLink(origin, eventId, language) {
   const url = new URL(`/e/${encodeURIComponent(eventId)}`, origin);
-  if (language === 'en') url.searchParams.set('lang', 'en');
+  if (language === 'ar' || language === 'en') url.searchParams.set('lang', language);
   return url;
 }
 

@@ -1,3 +1,4 @@
+import { adLanguageForDisplay } from '../../../shared/adLanguage.js';
 import React, { useState } from 'react';
 import { sharingLink } from '../../../shared/adReporting.js';
 import { DanceEvent } from '../../types';
@@ -11,15 +12,16 @@ interface ShareModalProps {
 }
 
 export const ShareModal: React.FC<ShareModalProps> = ({ event, onClose }) => {
-  const { lang } = useApp();
+  const { lang: appLanguage } = useApp();
   const [copied, setCopied] = useState(false);
 
   if (!event) return null;
 
-  const stripLegacyRepoLinks = (value: string) => value
+  const stripLegacyRepoLinks = (value: string | undefined) => (value ?? '')
     .replace(/https?:\/\/(?:www\.)?github\.com\/waelcityapp\/mybucket[^\s<>'"\`\])\]]*/gi, '')
     .replace(/(?:www\.)?github\.com\/waelcityapp\/mybucket[^\s<>'"\`\])\]]*/gi, '');
 
+  const lang = adLanguageForDisplay(event, appLanguage);
   const isArabic = lang === 'ar';
   const shareTitle = stripLegacyRepoLinks(isArabic ? event.titleAr : event.titleEn);
   const copyUrl = sharingLink('https://cityeve.online', event.id, lang, 'copy');
@@ -153,7 +155,7 @@ export const ShareModal: React.FC<ShareModalProps> = ({ event, onClose }) => {
 
               {/* Twitter Button */}
               <a
-                href={`https://twitter.com/intent/tweet?text=${encodeURIComponent(`${shareTitle} عبر منصة سيتي إيف`)}&url=${encodeURIComponent(otherShareUrl)}`}
+                href={`https://twitter.com/intent/tweet?text=${encodeURIComponent(`${shareTitle}${isArabic ? ' عبر منصة سيتي إيف' : ' via CityEve'}`)}&url=${encodeURIComponent(otherShareUrl)}`}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="flex items-center justify-center gap-2 rounded-xl bg-sky-600/20 hover:bg-sky-600 hover:text-white py-3 text-xs font-bold text-sky-300 border border-sky-500/30 transition-all"

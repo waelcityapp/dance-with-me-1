@@ -1,3 +1,4 @@
+import { adLanguageForDisplay } from '../../../shared/adLanguage.js';
 import React, { useEffect, useRef, useState } from 'react';
 import { ArrowLeft, ArrowRight, RefreshCw } from 'lucide-react';
 import { adReportRegionLabels } from '../../../shared/adReportRegions.js';
@@ -248,6 +249,7 @@ export const AdReportPage: React.FC<{ event: DanceEvent; onBack: () => void }> =
             eventId={event.id}
             eventTitle={isAr ? event.titleAr || event.titleEn : event.titleEn || event.titleAr}
             language={lang}
+            adLanguage={adLanguageForDisplay(event, lang)}
             report={report}
             onCampaign={campaign => {
               catalogChanges.current += 1;

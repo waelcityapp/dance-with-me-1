@@ -1,3 +1,4 @@
+import { eventSupportsLanguage } from '../../../shared/adLanguage.js';
 import { randomBytes } from 'node:crypto';
 import { adReportRegion, adReportRegionLabels } from '../../../shared/adReportRegions.js';
 import { getPublishedAdState } from '../../../shared/eventExpiry.js';
@@ -127,6 +128,7 @@ async function createCampaign(db, report, eventId, input, now) {
     if (Object.keys(campaigns).length >= campaignLimits.count) return { status: 409 };
     const event = (await transaction.get(db.collection('events').doc(eventId))).data();
     if (!isPublicEvent(event) || !isActive(event, now)) return { status: 404 };
+    if (!eventSupportsLanguage(event, campaign.language)) return { status: 400 };
     const entry = { ...campaign, createdAt: now.getTime() };
     transaction.set(report, { campaigns: { [id]: entry } }, { merge: true });
     return { status: 201, campaign: { ...entry, id } };

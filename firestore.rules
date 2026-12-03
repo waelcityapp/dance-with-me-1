@@ -10,7 +10,7 @@ service cloud.firestore {
     function isAdmin() {
       return isSignedIn()
         && (
-          request.auth.token.email == 'waelvts@gmail.com'
+          request.auth.token.get('email', '') == 'waelvts@gmail.com'
           || get(/databases/$(database)/documents/users/$(request.auth.uid)).data.isAdmin == true
         );
     }
@@ -22,17 +22,45 @@ service cloud.firestore {
           >= timestamp.date(request.time.year(), request.time.month(), request.time.day());
     }
 
+    // Published ads and new submissions store the selected locale(s) and their
+    // title/description pairs. Submissions mirror them inside eventData.
+    function adContentKeys() {
+      return ['contentLangMode', 'titleAr', 'titleEn', 'descriptionAr', 'descriptionEn'];
+    }
+    function validAdText(value, selected, maxLength) {
+      return value is string && (selected
+        ? value.size() <= maxLength && value.matches('(?s).*[^\\s\\p{Z}].*')
+        : value == '');
+    }
+    function validAdContent(data) {
+      let mode = data.get('contentLangMode', '');
+      return mode in ['ar', 'en', 'both']
+        && validAdText(data.get('titleAr', null), mode != 'en', 180)
+        && validAdText(data.get('titleEn', null), mode != 'ar', 180)
+        && validAdText(data.get('descriptionAr', null), mode != 'en', 500)
+        && validAdText(data.get('descriptionEn', null), mode != 'ar', 500);
+    }
+    function validSubmissionContent(data) {
+      let event = data.get('eventData', {});
+      return event is map && validAdContent(data) && validAdContent(event)
+        && event.contentLangMode == data.contentLangMode
+        && event.titleAr == data.titleAr && event.titleEn == data.titleEn
+        && event.descriptionAr == data.descriptionAr && event.descriptionEn == data.descriptionEn;
+    }
+
     // Public events are readable, but only an authenticated admin can create,
     // edit, or delete published event documents.
     match /events/{eventId} {
       allow read: if true;
-      allow create: if isAdmin()
+      allow create: if isAdmin() && validAdContent(request.resource.data)
         && request.resource.data.uploadDate is string
         && hasAdEndDate(request.resource.data)
         && request.resource.data.createdSource is string
         && request.resource.data.createdSource in ['admin', 'approved_submission'];
       allow delete: if isAdmin();
-      allow update: if isAdmin()
+      allow update: if (isAdmin()
+          && (!request.resource.data.diff(resource.data).affectedKeys().hasAny(adContentKeys())
+            || validAdContent(request.resource.data)))
         || request.resource.data.diff(resource.data).affectedKeys().hasOnly(['viewsCount'])
         || (isSignedIn()
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['likesCount']));
@@ -82,12 +110,20 @@ service cloud.firestore {
         return !(before is map && after is map)
           || after.diff(before).affectedKeys().hasAny(['eventDate', 'eventStartTime', 'eventEndDate', 'eventEndTime', 'endDate']);
       }
-      allow create: if hasSubmissionEnd() && (isAdmin() || (isSignedIn()
+      function submissionContentChanged() {
+        let before = resource.data.get('eventData', {});
+        let after = request.resource.data.get('eventData', {});
+        return request.resource.data.diff(resource.data).affectedKeys().hasAny(adContentKeys())
+          || !(before is map && after is map)
+          || after.diff(before).affectedKeys().hasAny(adContentKeys());
+      }
+      allow create: if validSubmissionContent(request.resource.data) && hasSubmissionEnd() && (isAdmin() || (isSignedIn()
         && request.resource.data.advertiserId == request.auth.uid
         && request.resource.data.status == 'pending'
         && publicationFieldsAbsent()
         && !request.resource.data.keys().hasAny(rejectionFields())));
-      allow update: if isAdmin() || (owner()
+      allow update: if (!submissionContentChanged() || validSubmissionContent(request.resource.data))
+        && (isAdmin() || (owner()
         && resource.data.get('rejectionPurgeStarted', false) != true
         && request.resource.data.advertiserId == resource.data.advertiserId
         && request.resource.data.get('eventRef', null) == resource.data.get('eventRef', null)
@@ -106,7 +142,7 @@ service cloud.firestore {
               && request.resource.data.get('mediaChangeRequest', false) == true)))
           || (resource.data.status == 'rejected' && resource.data.get('rejectionPolicyVersion', 0) != 1
             && resource.data.get('mediaChangeRequest', false) == true && request.resource.data.status == 'pending')
-        ));
+        )));
       allow delete: if isAdmin();
     }
 

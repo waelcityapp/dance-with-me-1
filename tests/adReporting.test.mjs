@@ -30,7 +30,7 @@ test('marketing links use the current public route, preserve language and distin
   const url = new URL(marketingLink(site, event, { ...x, id: alpha }));
   assert.equal(url.searchParams.get('utm_source'), 'X');
   assert.equal(url.searchParams.has('utm_campaign'), false);
-  assert.equal(url.searchParams.has('lang'), false);
+  assert.equal(url.searchParams.get('lang'), 'ar');
   assert.equal(normalizeCampaign({ ...base, platform: 'x' }), null);
 });
 

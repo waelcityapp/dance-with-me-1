@@ -1,6 +1,8 @@
+import { createHash } from 'node:crypto';
+import { adTextFields, normalizeAdContent, resolveEventLanguage, resolveSubmissionLanguage, submissionAdContent } from '../../../shared/adLanguage.js';
 import { canResubmitRejectedAd, adResubmissionCount, rejectionGraceDays } from '../../../shared/adRejection.js';
 import { isOwnedAdMedia, parseCloudinaryAsset } from '../lifecycleMedia.js';
-import { admin, getAdminDb, verifyRequestUser } from '../firebaseAdmin.js';
+import { admin, getAdminDb, isAdminProfile, verifyRequestUser } from '../firebaseAdmin.js';
 
 import {
   adLifecycleVersion, adRenewalDeadline, canRequestAdRenewal, dateMillis, dayMs, hasValidSubmissionEnd, hasAdPublicationIdentity, isAdPurgeLocked, isPublishedAd, verifiedAdExpiry,
@@ -22,11 +24,6 @@ function safeId(value, field) {
 function cairoDayKey(date = new Date()) {
   return new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Cairo' }).format(date);
 }
-function isAdminProfile(decoded, profile) {
-  const owner = String(process.env.ADMIN_EMAIL || 'waelvts@gmail.com').trim().toLowerCase();
-  return (String(decoded.email || '').trim().toLowerCase() === owner && decoded.email_verified === true)
-    || profile?.isAdmin === true;
-}
 const adContentFields = ['titleAr', 'titleEn', 'descriptionAr', 'descriptionEn', 'category', 'subcategory', 'styles', 'searchKeywords', 'mediaUrl', 'mediaType', 'thumbnailUrl'];
 
 function pickFields(data, fields) {
@@ -36,13 +33,32 @@ function pickFields(data, fields) {
 function safeProposedData(data) {
   const change = pickFields(data, [...adContentFields, 'contentLangMode']);
   const event = data.eventData;
-  const eventChange = pickFields(event, [...adContentFields, 'priceAr', 'priceEn', 'eventDate', 'eventStartTime', 'eventEndDate', 'eventEndTime']);
+  const eventChange = pickFields(event, [...adContentFields, 'contentLangMode', 'priceAr', 'priceEn', 'eventDate', 'eventStartTime', 'eventEndDate', 'eventEndTime']);
   const location = pickFields(event?.location, ['nameAr', 'nameEn']);
   const contact = pickFields(event?.contact, ['organizerName', 'phone', 'whatsapp']);
   if (Object.keys(location).length) eventChange.location = location;
   if (Object.keys(contact).length) eventChange.contact = contact;
   if (Object.keys(eventChange).length) change.eventData = eventChange;
   return change;
+}
+
+function contentFingerprint(record) {
+  const fields = ['contentLangMode', ...adTextFields];
+  const serialized = JSON.stringify(fields.map(field => record?.[field] ?? null));
+  return createHash('sha256').update(serialized).digest('hex');
+}
+
+function validatedEdit(data, ad, event) {
+  const change = safeProposedData(data);
+  const fields = [...adTextFields, 'contentLangMode'];
+  const content = { ...pickFields(change, fields), ...pickFields(change.eventData, fields) };
+  if (Object.hasOwn(change, 'contentLangMode') && Object.hasOwn(change.eventData || {}, 'contentLangMode')
+    && change.contentLangMode !== change.eventData.contentLangMode) throw new Error('INVALID_AD_LANGUAGE');
+  if (!Object.keys(content).length) return change;
+  const mode = Object.hasOwn(content, 'contentLangMode') ? content.contentLangMode
+    : event ? resolveEventLanguage(event, ad).mode : resolveSubmissionLanguage(ad).mode;
+  const normalized = normalizeAdContent(mode, { ...ad, ...ad.eventData, ...event, ...content });
+  return { ...change, ...normalized, eventData: { ...change.eventData, ...normalized } };
 }
 
 async function reviewRequest(db, requestId, decision, actor, reviewNote, clock) {
@@ -75,9 +91,13 @@ async function reviewRequest(db, requestId, decision, actor, reviewNote, clock) 
 
     if (request.requestType === 'edit') {
       if (!event && ad.eventData?.id) throw new Error('AD_NOT_FOUND');
-      const change = safeProposedData(request.proposedData || {});
+      if (request.contentBaseline && request.contentBaseline !== contentFingerprint(event || ad.eventData || ad)) {
+        throw new Error('AD_CONTENT_CHANGED');
+      }
+      const change = validatedEdit(request.proposedData || {}, ad, event);
       const nextMedia = change.eventData?.mediaUrl;
       const eventChanges = change.eventData || {};
+      if (event?.renewalRequestId && Object.hasOwn(eventChanges, 'contentLangMode')) throw new Error('AD_RENEWAL_PENDING');
       if (event && nextMedia && nextMedia !== event.mediaUrl) {
         eventChanges.retiredMediaUrls = [...new Set([...(event.retiredMediaUrls || []),
           ...[event.mediaUrl, event.thumbnailUrl].filter(Boolean)])];
@@ -114,8 +134,10 @@ async function reviewRequest(db, requestId, decision, actor, reviewNote, clock) 
 
     if (decision === 'approve') {
       if (isExclusiveAd(event)) throw new Error('EXCLUSIVE_AD_ADMIN_ONLY');
-      const proposal = request.proposedData;
       if (request.renewalDetails !== true) throw new Error('RENEWAL_DETAILS_REQUIRED');
+      const data = request.proposedData;
+      const content = submissionAdContent(data, data.contentLangMode ?? null);
+      const proposal = { ...data, ...content, eventData: { ...data.eventData, ...content } };
       const days = proposal.pricing.days;
       const { expiresAt, nextExpiry } = renewalExpiry(event, proposal.eventData, days, now);
       const newOccurrence = scheduleChanged(event, proposal.eventData);
@@ -222,9 +244,11 @@ async function createRequest(db, targetId, requestType, proposedData, actor, clo
     const used = Number((await tx.get(limitRef)).get('count') || 0);
     if (used >= MAX_REQUESTS_PER_DAY) throw new Error('DAILY_CHANGE_LIMIT_REACHED');
     const submittedAt = now.toISOString();
+    const edit = validatedEdit(proposedData, ad, event);
     tx.set(requestRef, {
       id: requestRef.id, advertiserId: actor.uid, targetId, requestType, status: 'pending',
-      proposedData, submittedAt, dayKey: day,
+      proposedData: edit, submittedAt, dayKey: day,
+      ...(edit.contentLangMode ? { contentBaseline: contentFingerprint(event || ad.eventData || ad) } : {}),
     });
     tx.set(limitRef, { advertiserId: actor.uid, targetId, dayKey: day, count: used + 1, updatedAt: submittedAt }, { merge: true });
     return { id: requestRef.id, remainingToday: MAX_REQUESTS_PER_DAY - used - 1 };
@@ -277,8 +301,7 @@ async function resubmitRejected(db, targetId, input, actor, clock, getMediaConfi
     if (!canResubmitRejectedAd(ad, clock())) throw new Error('AD_RESUBMISSION_CLOSED');
     await assertUnpublishedRequest(tx, db, snap);
     const proposed = safeProposedData(input || {});
-    // The existing correction form edits content, not the purchased package or language.
-    const content = ['titleAr', 'titleEn', 'descriptionAr', 'descriptionEn', 'mediaUrl', 'mediaType'];
+    const content = [...adTextFields, 'mediaUrl', 'mediaType'];
     const data = pickFields(proposed, content);
     const changes = pickFields(proposed.eventData, [...content, 'priceAr', 'priceEn', 'eventDate', 'eventStartTime', 'eventEndDate', 'eventEndTime']);
     for (const [key, value] of Object.entries({ ...data, ...changes })) {
@@ -289,7 +312,12 @@ async function resubmitRejected(db, targetId, input, actor, clock, getMediaConfi
         if (typeof value !== 'string' || value.length > 500) throw new Error('INVALID_RESUBMISSION_CONTENT');
       }
     }
-    const eventData = { ...(ad.eventData || {}), ...changes,
+    const mode = Object.hasOwn(proposed, 'contentLangMode') ? proposed.contentLangMode
+      : resolveSubmissionLanguage(ad).mode;
+    if (Object.hasOwn(proposed.eventData || {}, 'contentLangMode')
+      && proposed.eventData.contentLangMode !== mode) throw new Error('INVALID_AD_LANGUAGE');
+    const localized = normalizeAdContent(mode, { ...ad, ...ad.eventData, ...data, ...changes });
+    const eventData = { ...(ad.eventData || {}), ...changes, ...localized,
       ...(proposed.eventData?.location ? { location: { ...(ad.eventData?.location || {}), ...proposed.eventData.location } } : {}),
       ...(proposed.eventData?.contact ? { contact: { ...(ad.eventData?.contact || {}), ...proposed.eventData.contact } } : {}),
     };
@@ -305,7 +333,7 @@ async function resubmitRejected(db, targetId, input, actor, clock, getMediaConfi
     const oldMedia = [ad.mediaUrl, ad.thumbnailUrl, ad.eventData?.mediaUrl, ad.eventData?.thumbnailUrl];
     const thumbnailUrl = mediaType === 'image' ? mediaUrl : mediaUrl === ad.mediaUrl ? ad.thumbnailUrl || '' : mediaUrl.replace(/\\.[^./?#]+(?=[?#]|$)/, '.jpg');
     const retiredMediaUrls = [...new Set([...(ad.retiredMediaUrls || []), ...oldMedia.filter(url => url && url !== mediaUrl && url !== thumbnailUrl)])];
-    const updated = { ...data, mediaUrl, mediaType, thumbnailUrl, retiredMediaUrls,
+    const updated = { ...data, ...localized, mediaUrl, mediaType, thumbnailUrl, retiredMediaUrls,
       eventData: { ...eventData, mediaUrl, mediaType, thumbnailUrl },
       status: 'pending', submittedAt: new Date(clock()).toISOString(), resubmissionCount: adResubmissionCount(ad) + 1,
       rejectionDueAt: null, userRead: true };
@@ -357,7 +385,7 @@ export function createAdChangeRequestsHandler({ getDb = getAdminDb, verifyUser =
         : ['FORBIDDEN', 'EXCLUSIVE_AD_ADMIN_ONLY'].includes(message) ? 403
         : ['DAILY_CHANGE_LIMIT_REACHED', 'FREE_RENEWAL_LIMIT'].includes(message) ? 429
         : ['AD_NOT_FOUND', 'CHANGE_REQUEST_NOT_FOUND'].includes(message) ? 404
-        : ['AD_REMOVED', 'CHANGE_REQUEST_ALREADY_REVIEWED', 'RENEWAL_WINDOW_CLOSED', 'INVALID_RENEWAL_REQUEST', 'RENEWAL_DETAILS_REQUIRED', 'RENEWAL_PRICE_CHANGED', 'AD_RENEWAL_PENDING', 'AD_RESUBMISSION_CLOSED', 'AD_SUBMISSION_ALREADY_REVIEWED'].includes(message) ? 409
+        : ['AD_REMOVED', 'AD_CONTENT_CHANGED', 'CHANGE_REQUEST_ALREADY_REVIEWED', 'RENEWAL_WINDOW_CLOSED', 'INVALID_RENEWAL_REQUEST', 'RENEWAL_DETAILS_REQUIRED', 'RENEWAL_PRICE_CHANGED', 'AD_RENEWAL_PENDING', 'AD_RESUBMISSION_CLOSED', 'AD_SUBMISSION_ALREADY_REVIEWED'].includes(message) ? 409
         : message.startsWith('INVALID_') ? 400 : 500;
       return reply(res, status, { error: message });
     }

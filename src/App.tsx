@@ -50,7 +50,6 @@ const isRestorableTab = (tab: unknown): tab is TabType => ['explore', 'parties',
 const AppContent: React.FC = () => {
   const { 
     lang, 
-    setLang,
     setSelectedCategory,
     activeTab, 
     setActiveTab, 
@@ -83,10 +82,6 @@ const AppContent: React.FC = () => {
   useEffect(() => {
     // Check if initial URL contains verification code parameter or install trigger
     const urlParams = new URLSearchParams(window.location.search);
-    const requestedLang = urlParams.get('lang');
-    if (requestedLang === 'ar' || requestedLang === 'en') {
-      setLang(requestedLang);
-    }
     const requestedCategory = urlParams.get('category') as DanceCategory | null;
     const validCategories: DanceCategory[] = ['all', 'party', 'course', 'trip', 'exhibition', 'services', 'jobs'];
     if (requestedCategory && validCategories.includes(requestedCategory)) {
@@ -107,7 +102,7 @@ const AppContent: React.FC = () => {
     ) {
       setIsInstallOpen(true);
     }
-  }, [setActiveTab, setLang, setSelectedCategory]);
+  }, [setActiveTab, setSelectedCategory]);
 
   useEffect(() => {
     const openWallet = () => {
@@ -498,7 +493,7 @@ const AppContent: React.FC = () => {
         onClose={() => setActivePushToast(null)} 
         onOpenNotification={(notif) => {
           if (notif.relatedEventId || notif.targetEventId) {
-            window.location.search = `?event=${notif.relatedEventId || notif.targetEventId}`;
+            window.location.assign(`/e/${encodeURIComponent(notif.relatedEventId || notif.targetEventId || '')}?lang=${lang}`);
           }
         }}
       />

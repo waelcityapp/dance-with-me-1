@@ -1,3 +1,4 @@
+import { adContentChanged, normalizeAdContent, submissionAdContent } from '../../shared/adLanguage.js';
 import { isLocalQa, localQaProjectId } from './localQa';
 import { defaultAdPricing } from '../../shared/adPricing.js';
 import { hasValidSubmissionEnd, isValidMediaUrl, isAdPurgeLocked, verifiedAdExpiry, adLifecycleVersion, adRenewalDeadline, hasAdPublicationIdentity, sameAdPublicationIdentity, linkedAdSubmission } from '../../shared/eventExpiry.js';
@@ -249,14 +250,21 @@ export async function validateAdMedia(adId: string, records: AdMediaFields[], sk
   if (!response.ok) throw new Error('AD_MEDIA_NOT_BOUND');
 }
 
-export async function saveEventToFirestore(event: DanceEvent, { publish = false, submission, editSchedule = false }:
-  { publish?: boolean; submission?: AdSubmission; editSchedule?: boolean } = {}): Promise<boolean> {
+export async function saveEventToFirestore(event: DanceEvent, options: {
+  publish?: boolean;
+  submission?: AdSubmission;
+  editSchedule?: boolean;
+  expectedEvent?: DanceEvent;
+  field?: 'likesCount' | 'isPaused' | 'position' | 'staffSettings';
+} = {}): Promise<boolean> {
+  const { publish = false, submission, editSchedule = false, expectedEvent, field } = options;
   try {
     if (!event) return false;
     const eventId = event.id?.trim();
     if (!eventId) return false;
     const docRef = doc(db, COLLECTIONS.EVENTS, eventId);
     if (publish) {
+      const content = normalizeAdContent(event.contentLangMode, event);
       if (!hasValidSubmissionEnd(event)) throw new Error('INVALID_AD_END_DATE');
       if (!event.mediaUrl) throw new Error('AD_MEDIA_REQUIRED');
       await validateAdMedia(submission?.id || eventId, [event, ...(submission ? [submission] : [])]);
@@ -267,8 +275,8 @@ export async function saveEventToFirestore(event: DanceEvent, { publish = false,
           || submission.advertiserId !== event.creatorId) throw new Error('AD_SUBMISSION_EVENT_MISMATCH');
         const submissionRef = doc(db, COLLECTIONS.AD_SUBMISSIONS, submission.id);
         if ((await tx.get(submissionRef)).exists()) throw new Error('AD_SUBMISSION_ALREADY_EXISTS');
-        tx.set(docRef, sanitizeForFirestore({ ...event, id: eventId, adMediaPolicyVersion: 2 }));
-        tx.set(submissionRef, sanitizeForFirestore({ ...submission, adMediaPolicyVersion: 2 }));
+        tx.set(docRef, sanitizeForFirestore({ ...event, ...content, id: eventId, adMediaPolicyVersion: 2 }));
+        tx.set(submissionRef, sanitizeForFirestore({ ...submission, ...content, eventData: { ...submission.eventData, ...content }, adMediaPolicyVersion: 2 }));
       });
     } else {
       // Ordinary edits, pause and position controls must not restore a stale renewal or purge state.
@@ -282,6 +290,11 @@ export async function saveEventToFirestore(event: DanceEvent, { publish = false,
         const snapshot = await tx.get(docRef);
         if (!snapshot.exists() || isAdPurgeLocked(snapshot.data())) throw new Error('AD_UNAVAILABLE');
         const current = snapshot.data();
+        if (field) {
+          tx.update(docRef, sanitizeForFirestore({ [field]: event[field] }));
+          return;
+        }
+        if (expectedEvent && adContentChanged(expectedEvent, current)) throw new Error('AD_CONTENT_CHANGED');
         if (event.mediaUrl !== current.mediaUrl || event.thumbnailUrl !== current.thumbnailUrl) {
           await validateAdMedia(current.adSubmissionId || current.archiveSubmissionId || eventId, [event],
             [current.mediaUrl, current.thumbnailUrl].filter(Boolean));
@@ -291,12 +304,16 @@ export async function saveEventToFirestore(event: DanceEvent, { publish = false,
         const expiry = verifiedAdExpiry({ ...current, ...schedule });
         if (changed && current.renewalRequestId) throw new Error('AD_RENEWAL_PENDING');
         if (changed && !Number.isFinite(expiry)) throw new Error('INVALID_AD_EXPIRY');
-        const patch = sanitizeForFirestore({ ...editable, ...schedule, id: eventId,
+        const contentChanged = adContentChanged(current, event);
+        if (contentChanged && current.renewalRequestId) throw new Error('AD_RENEWAL_PENDING');
+        const content = contentChanged ? normalizeAdContent(event.contentLangMode, event) : {};
+        const patch = sanitizeForFirestore({ ...editable, ...schedule, ...content, id: eventId,
+          likesCount: editSchedule ? undefined : editable.likesCount, viewsCount: undefined,
           ...(changed && current.lifecycleVersion === adLifecycleVersion ? { lifecycleDueAt: new Date(adRenewalDeadline(expiry)).toISOString() } : {}),
         });
         // Administrative content edits must update the verified request in the same transaction.
         // Do not create a missing request or match another ad using only its public reference.
-        if (editSchedule) {
+        if (editSchedule || contentChanged) {
           const link = current.adSubmissionId || current.archiveSubmissionId;
           const linkedId = link || (/^(ad_|sub_)/.test(eventId) ? eventId : null);
           if (linkedId) {
@@ -309,8 +326,7 @@ export async function saveEventToFirestore(event: DanceEvent, { publish = false,
                 || !['approved', 'archived'].includes(ad.status)) throw new Error('AD_SUBMISSION_EVENT_MISMATCH');
               const nextEvent = { ...current, ...patch };
               tx.update(subRef, sanitizeForFirestore({
-                titleAr: nextEvent.titleAr, titleEn: nextEvent.titleEn,
-                descriptionAr: nextEvent.descriptionAr, descriptionEn: nextEvent.descriptionEn,
+                ...content,
                 adType: nextEvent.adType,
                 category: nextEvent.category, subcategory: nextEvent.subcategory, styles: nextEvent.styles,
                 mediaUrl: nextEvent.mediaUrl, mediaType: nextEvent.mediaType, thumbnailUrl: nextEvent.thumbnailUrl,
@@ -416,8 +432,21 @@ export async function saveUserToFirestore(user: UserProfile): Promise<boolean> {
  */
 export async function getUserByEmailFromFirestore(email: string): Promise<UserProfile | null> {
   try {
+    const normalizedEmail = email.trim().toLowerCase();
+    const signedIn = auth.currentUser;
+    if (signedIn?.email?.toLowerCase() === normalizedEmail) {
+      const own = await getDoc(doc(db, COLLECTIONS.USERS, signedIn.uid));
+      if (own.exists()) {
+        const data = own.data();
+        return {
+          ...data, id: own.id, name: typeof data.name === 'string' ? data.name : 'User',
+          phone: typeof data.phone === 'string' ? data.phone : '',
+          favoriteStyles: data.favoriteStyles || [], likedEventIds: data.likedEventIds || [], bookedEventIds: data.bookedEventIds || [],
+        } as UserProfile;
+      }
+    }
     const usersRef = collection(db, COLLECTIONS.USERS);
-    const q = query(usersRef, where('email', '==', email.trim().toLowerCase()));
+    const q = query(usersRef, where('email', '==', normalizedEmail));
     const snap = await getDocs(q);
     if (!snap.empty) {
       // Prioritize document that has isAdmin set to true if duplicates exist
@@ -552,13 +581,14 @@ export function subscribeToAdSubmissions(
 /**
  * Save or update an ad submission in Firestore
  */
-export async function saveAdSubmissionToFirestore(submission: AdSubmission): Promise<boolean> {
+export async function saveAdSubmissionToFirestore(submission: AdSubmission, expectedSubmittedAt?: string): Promise<boolean> {
   try {
     if (!submission) return false;
     const subId = submission.id ? String(submission.id).trim() : `sub-${Date.now()}`;
     const docRef = doc(db, COLLECTIONS.AD_SUBMISSIONS, subId);
     await runTransaction(db, async tx => {
       const current = (await tx.get(docRef)).data() as AdSubmission | undefined;
+      if (expectedSubmittedAt !== undefined && current?.submittedAt !== expectedSubmittedAt) throw new Error('AD_SUBMISSION_CHANGED');
       if (!current && (submission.status !== 'pending' || hasAdPublicationIdentity(submission))) throw new Error('INVALID_NEW_AD_IDENTITY');
       if (current && (!sameAdPublicationIdentity(current, submission) || current.rejectionPurgeStarted
         || current.advertiserId !== submission.advertiserId)) throw new Error('AD_SUBMISSION_IDENTITY_CHANGED');
@@ -579,7 +609,12 @@ export async function saveAdSubmissionToFirestore(submission: AdSubmission): Pro
       if (submission.adMediaPolicyVersion === 2 && !submission.mediaUrl) throw new Error('AD_MEDIA_REQUIRED');
       // Historic links can stay on the same ad. Any newly supplied asset is checked against this ID.
       if (current || submission.adMediaPolicyVersion === 2) await validateAdMedia(subId, records, previous);
-      tx.set(docRef, sanitizeForFirestore({ ...submission, id: subId }), { merge: true });
+      const changesContent = !current || adContentChanged(current, submission) || adContentChanged(current.eventData, submission.eventData);
+      const content = changesContent ? submissionAdContent(submission, submission.contentLangMode ?? null) : {};
+      tx.set(docRef, sanitizeForFirestore({
+        ...submission, ...content, id: subId,
+        eventData: submission.eventData ? { ...submission.eventData, ...content } : undefined,
+      }), { merge: true });
     });
     return true;
   } catch (error) {
