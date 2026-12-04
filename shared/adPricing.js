@@ -1,3 +1,14 @@
+export function isExclusiveAd(event) {
+  return event?.createdSource === 'admin' && event.isWeeklyPromo === true;
+}
+
+/** Select the banner from the already active, language-visible ads. */
+export function selectExclusiveAd(activeEvents) {
+  const exclusive = activeEvents.filter(isExclusiveAd);
+  return exclusive.find(event => event.position === 1)
+    ?? exclusive.sort((a, b) => Date.parse(b.uploadDate) - Date.parse(a.uploadDate))[0];
+}
+
 export const minAdDays = 7;
 export const maxAdDays = 365;
 

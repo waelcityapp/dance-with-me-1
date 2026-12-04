@@ -585,7 +585,7 @@ test('checkout proposal enforces price and receipt, applies plan, saves only spe
   assert.equal(published.adDurationDays, 9);
   assert.equal(db.records.get('ad_submissions/request').retiredReceiptUrls.length, 1);
 
-  const exclusive = store(eventRecords({ adExpiresAt: iso(now), position: 1 }));
+  const exclusive = store(eventRecords({ adExpiresAt: iso(now), createdSource: 'admin', isWeeklyPromo: true, position: 1 }));
   assert.equal((await renewalApi(exclusive, () => now).request()).result.error, 'EXCLUSIVE_AD_ADMIN_ONLY');
 });
 

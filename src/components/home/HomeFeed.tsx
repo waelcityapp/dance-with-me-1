@@ -1,4 +1,4 @@
-import { adDisplayTier } from '../../../shared/adPricing.js';
+import { adDisplayTier, selectExclusiveAd } from '../../../shared/adPricing.js';
 import { requestedEventId } from '../../utils/seoUrl';
 import React, { useState, useEffect, useMemo } from 'react';
 import { useApp } from '../../context/AppContext';
@@ -142,17 +142,7 @@ export const HomeFeed: React.FC<HomeFeedProps> = ({ onOpenMap, onOpenShare, onOp
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
-  // Find weekly featured promo event (newest uploaded first to ensure the latest VIP ad is featured)
-  const weeklyPromoEvent = useMemo(() => {
-    // Unify: If an event has position === 1, it is the weekly promo
-    const pos1 = activeEvents.find(ev => ev.position === 1);
-    if (pos1) return pos1;
-    
-    // Fallback to legacy isWeeklyPromo flag
-    const promos = activeEvents.filter(ev => ev.isWeeklyPromo);
-    if (promos.length === 0) return undefined;
-    return [...promos].sort((a, b) => new Date(b.uploadDate).getTime() - new Date(a.uploadDate).getTime())[0];
-  }, [activeEvents]);
+  const weeklyPromoEvent = useMemo(() => selectExclusiveAd(activeEvents), [activeEvents]);
 
   const governorateFor = (event: DanceEvent) => lang === 'ar'
     ? event.location?.governorateAr || event.location?.governorateEn

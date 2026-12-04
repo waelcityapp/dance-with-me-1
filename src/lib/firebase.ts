@@ -1,6 +1,6 @@
 import { adContentChanged, normalizeAdContent, submissionAdContent } from '../../shared/adLanguage.js';
 import { isLocalQa, localQaProjectId } from './localQa';
-import { defaultAdPricing } from '../../shared/adPricing.js';
+import { defaultAdPricing, isExclusiveAd } from '../../shared/adPricing.js';
 import { hasValidSubmissionEnd, isValidMediaUrl, isAdPurgeLocked, verifiedAdExpiry, adLifecycleVersion, adRenewalDeadline, hasAdPublicationIdentity, sameAdPublicationIdentity, linkedAdSubmission } from '../../shared/eventExpiry.js';
 export { isValidMediaUrl };
 import { initializeApp, getApps } from 'firebase/app';
@@ -1273,8 +1273,8 @@ export async function reorderAdsStartingFrom20(): Promise<void> {
       });
 
     for (const item of sortedDocs) {
-      if (item.data.position === 1) {
-        // Keep banner as 1
+      if (isExclusiveAd(item.data) && item.data.position === 1) {
+        // Preserve the explicitly selected banner position.
         continue;
       }
       

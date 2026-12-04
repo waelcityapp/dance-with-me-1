@@ -13,10 +13,6 @@ const hasExternalLink = /https?:\/\/|www\.|\b[a-z0-9-]+\.(?:com|net|org|io|me|co
 const cairoDate = new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Cairo', year: 'numeric', month: '2-digit', day: '2-digit' });
 const calendarDay = value => dateMillis(value) > 0 ? cairoDate.format(dateMillis(value)) : '';
 
-export function isExclusiveAd(event) {
-  return event?.isWeeklyPromo === true || Number(event?.position) === 1 || event?.adType === 'exclusive';
-}
-
 export function scheduleChanged(event, proposed) {
   return calendarDay(event.eventDate) !== calendarDay(proposed.eventDate)
     || (event.eventStartTime || '') !== (proposed.eventStartTime || '')
