@@ -137,8 +137,11 @@ for (const type of ['free', 'standard', 'vip']) {
     assert.equal(pending.status, 'pending');
     assert.equal(pending.eventRef, undefined);
     await login('admin');
-    const result = await review.reviewAdSubmission(request.id, 'approve', { kind: 'new', submittedAt: request.submittedAt }, { defaultPosition: 100 });
+    const position = type === 'vip' ? 1 : 100;
+    const result = await review.reviewAdSubmission(request.id, 'approve', { kind: 'new', submittedAt: request.submittedAt }, { defaultPosition: 100, position });
     const saved = (await database.doc(`events/${result.event.id}`).get()).data();
+    assert.equal(saved.position, position);
+    assert.equal(saved.isWeeklyPromo, false);
     const approved = (await database.doc(`ad_submissions/${request.id}`).get()).data();
     assert.equal(saved.adType, type);
     assert.equal(saved.mediaUrl, request.mediaUrl);

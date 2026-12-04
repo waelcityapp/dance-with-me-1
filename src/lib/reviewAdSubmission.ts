@@ -98,7 +98,7 @@ function buildPublishedAd(request: AdSubmission, eventId: string, eventRef: numb
     likesCount: 0,
     viewsCount: 1,
     isFeatured: request.adType === 'vip' || fields?.adType === 'vip',
-    isWeeklyPromo: position === 1,
+    isWeeklyPromo: false,
     position,
     adType,
     creatorId: request.advertiserId || fields?.creatorId,

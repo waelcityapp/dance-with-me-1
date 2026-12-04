@@ -6518,10 +6518,10 @@ export const AdminPanel: React.FC = () => {
                       />
                       <div className="text-right">
                         <p className="text-xs font-extrabold text-white">
-                          {lang === 'ar' ? 'تثبيت في البنر العلوي كإعلان VIP مميز' : 'Pin to VIP Banner Slider'}
+                          {lang === 'ar' ? 'عرض كإعلان حصري في البنر العلوي' : 'Show in the exclusive banner'}
                         </p>
                         <p className="text-[10px] text-neutral-500 mt-0.5">
-                          {lang === 'ar' ? 'سيعرض هذا الإعلان في شريط العرض الدائري الرئيسي في هيدر الموقع.' : 'Showcases this ad inside the dynamic sliding header on the home feed.'}
+                          {lang === 'ar' ? 'اختيار صريح للإعلان الحصري في الصفحة الرئيسية.' : 'Explicitly selects this ad for the exclusive banner on the homepage.'}
                         </p>
                       </div>
                     </label>

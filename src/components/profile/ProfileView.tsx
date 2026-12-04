@@ -1,3 +1,4 @@
+import { isExclusiveAd } from '../../../shared/adPricing.js';
 import { eventSupportsLanguage, normalizeAdContent, resolveSubmissionLanguage } from '../../../shared/adLanguage.js';
 import { AdLanguageSelect } from '../events/AdLanguageSelect';
 import type { AdContentLanguage } from '../../types';
@@ -942,12 +943,12 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
               const renewalPending = Boolean(linkedEvent?.renewalRequestId);
               const canRenew = !isAdminView && Boolean(onOpenRenewal && linkedEvent)
                 && renewal.phase === 'renewal' && !linkedEvent?.renewalFormSubmitted && !isAdPurgeLocked(linkedEvent)
-                && linkedEvent?.isWeeklyPromo !== true && Number(linkedEvent?.position) !== 1;
+                && !isExclusiveAd(linkedEvent);
               const adAction = !isAdminView && sub.advertiserId === user?.id && eventsVerified
                 ? advertiserAdAction(sub, linkedEvent, renewalNow) : null;
               const canDiscard = adAction === 'discard';
               const advertiserPaused = Boolean(linkedEvent?.advertiserPausedAt);
-              const canSetPause = linkedEvent?.isWeeklyPromo !== true && Number(linkedEvent?.position) !== 1
+              const canSetPause = !isExclusiveAd(linkedEvent)
                 && (adAction === 'pause' || adAction === 'resume');
               const submissionDate = [sub.submittedAt, sub.reviewedAt, linkedEvent?.uploadDate, sub.eventData?.uploadDate]
                 .map(dateMillis).find(Number.isFinite);

@@ -7,7 +7,7 @@ import {
   adExpiryDetails, adLifecycleVersion, adSubmissionId, advertiserAdAction, dateMillis, dayMs, getAdLifecycle, getPublishedAdState, isPublishedAd, linkedAdSubmission, verifiedAdExpiry,
 } from '../../../shared/eventExpiry.js';
 import { eventForAdSubmission, pendingAdRenewal } from '../adRenewal.js';
-import { isExclusiveAd } from '../renewalProposal.js';
+import { isExclusiveAd } from '../../../shared/adPricing.js';
 import { assetReferencePaths, cloudinarySettings, destroyLifecycleAsset, isOwnedAdMedia, isOwnedAsset, loadAssetReferences, parseCloudinaryAsset } from '../lifecycleMedia.js';
 
 const batchLimit = 20;

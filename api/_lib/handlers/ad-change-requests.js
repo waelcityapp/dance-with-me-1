@@ -11,7 +11,8 @@ import { eventForAdSubmission, isRenewalRequest, pendingAdRenewal, validPendingR
 import { reserveEventReference } from '../adReferences.js';
 import { validEventId } from '../adTrackingLinks.js';
 import { cloudinarySettings } from '../lifecycleMedia.js';
-import { isExclusiveAd, renewalExpiry, scheduleChanged, validateRenewalProposal } from '../renewalProposal.js';
+import { isExclusiveAd } from '../../../shared/adPricing.js';
+import { renewalExpiry, scheduleChanged, validateRenewalProposal } from '../renewalProposal.js';
 
 const MAX_REQUESTS_PER_DAY = 4;
 
