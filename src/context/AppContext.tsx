@@ -1278,30 +1278,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     const createdEvent: DanceEvent = {
       category: 'party',
-      styles: ['Salsa'],
+      styles: [],
       mediaType: 'image',
       mediaUrl: 'https://images.unsplash.com/photo-1545224144-b38cd309ef69?auto=format&fit=crop&w=1200&q=80',
       thumbnailUrl: 'https://images.unsplash.com/photo-1545224144-b38cd309ef69?auto=format&fit=crop&w=1200&q=80',
       priceAr: '',
       priceEn: '',
       location: {
-        nameAr: 'القاهرة، مصر',
-        nameEn: 'Cairo, Egypt',
-        addressAr: 'القاهرة، مصر',
-        addressEn: 'Cairo, Egypt',
-        googleMapsUrl: '',
-        lat: 30.0444,
-        lng: 31.2357,
-        governorateAr: 'القاهرة',
-        governorateEn: 'Cairo',
-        areaAr: 'القاهرة',
-        areaEn: 'Cairo'
+        nameAr: '', nameEn: '', addressAr: '', addressEn: '', googleMapsUrl: '',
+        lat: null, lng: null, governorateAr: '', governorateEn: '', areaAr: '', areaEn: ''
       },
-      contact: {
-        organizerName: user?.name || 'المعلن',
-        phone: user?.phone || '',
-        whatsapp: user?.phone || ''
-      },
+      contact: { organizerName: '', phone: '', whatsapp: '' },
       ...newEv,
       id: eventId,
       adSubmissionId: submissionId,

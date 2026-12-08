@@ -63,8 +63,8 @@ import { FullscreenVideoModal } from './FullscreenVideoModal';
 import { EventCard } from './EventCard';
 
 // Helper to parse coordinates from any Google Maps URL structure
-const parseCoordinates = (url: string): { lat: number; lng: number } => {
-  const defaultCoords = { lat: 30.0444, lng: 31.2357 }; // Cairo
+const parseCoordinates = (url: string): { lat: number | null; lng: number | null } => {
+  const defaultCoords = { lat: null, lng: null };
   if (!url) return defaultCoords;
 
   try {
@@ -215,7 +215,7 @@ export const CreateEventPage: React.FC<CreateEventPageProps> = ({ onComplete, on
   const [phone, setPhone] = useState(savedDraft?.phone ?? (editingEvent?.contact.phone || ''));
   const [whatsapp, setWhatsapp] = useState(savedDraft?.whatsapp ?? (editingEvent?.contact.whatsapp || ''));
   const [organizerName, setOrganizerName] = useState(
-    savedDraft?.organizerName ?? (editingEvent && editingEvent.contact?.organizerName ? editingEvent.contact.organizerName : (user?.name || ''))
+    savedDraft?.organizerName ?? (editingEvent?.contact?.organizerName || '')
   );
   const [locationNameAr, setLocationNameAr] = useState(savedDraft?.locationNameAr ?? (editingEvent?.location.nameAr || ''));
   const [locationNameEn, setLocationNameEn] = useState(savedDraft?.locationNameEn ?? (editingEvent?.location.nameEn || ''));
@@ -673,19 +673,19 @@ export const CreateEventPage: React.FC<CreateEventPageProps> = ({ onComplete, on
           ...editingEvent.location,
           nameAr: locationNameAr,
           nameEn: locationNameEn,
-          addressAr: addressAr || 'القاهرة، مصر',
-          addressEn: addressEn || 'Cairo, Egypt',
-          googleMapsUrl: googleMapsUrl || 'https://maps.google.com/?q=30.0444,31.2357',
+          addressAr: addressAr,
+          addressEn: addressEn,
+          googleMapsUrl: googleMapsUrl,
           lat: parseCoordinates(googleMapsUrl).lat,
           lng: parseCoordinates(googleMapsUrl).lng,
-          governorateAr: governorateAr || 'القاهرة',
-          governorateEn: governorateEn || 'Cairo',
-          areaAr: areaAr || 'الزمالك',
-          areaEn: areaEn || 'Zamalek'
+          governorateAr: governorateAr,
+          governorateEn: governorateEn,
+          areaAr: areaAr,
+          areaEn: areaEn
         },
         contact: {
           ...editingEvent.contact,
-          organizerName: organizerName.trim() || editingEvent.contact?.organizerName || user?.name || 'إدارة DWM للرقص',
+          organizerName: organizerName.trim(),
           phone,
           whatsapp,
         },
@@ -726,20 +726,20 @@ export const CreateEventPage: React.FC<CreateEventPageProps> = ({ onComplete, on
           location: {
             nameAr: locationNameAr,
             nameEn: locationNameEn,
-            addressAr: addressAr || 'القاهرة، مصر',
-            addressEn: addressEn || 'Cairo, Egypt',
-            googleMapsUrl: googleMapsUrl || 'https://maps.google.com/?q=30.0444,31.2357',
+            addressAr: addressAr,
+            addressEn: addressEn,
+            googleMapsUrl: googleMapsUrl,
             lat: parseCoordinates(googleMapsUrl).lat,
             lng: parseCoordinates(googleMapsUrl).lng,
-            governorateAr: governorateAr || 'القاهرة',
-            governorateEn: governorateEn || 'Cairo',
-            areaAr: areaAr || 'الزمالك',
-            areaEn: areaEn || 'Zamalek'
+            governorateAr: governorateAr,
+            governorateEn: governorateEn,
+            areaAr: areaAr,
+            areaEn: areaEn
           },
           contact: {
             phone,
             whatsapp,
-            organizerName: organizerName.trim() || user?.name || 'إدارة DWM للرقص'
+            organizerName: organizerName.trim()
           },
           isFeatured: false,
           isWeeklyPromo: false,
@@ -822,20 +822,20 @@ export const CreateEventPage: React.FC<CreateEventPageProps> = ({ onComplete, on
           location: {
             nameAr: locationNameAr,
             nameEn: locationNameEn,
-            addressAr: addressAr || 'القاهرة، مصر',
-            addressEn: addressEn || 'Cairo, Egypt',
-            googleMapsUrl: googleMapsUrl || 'https://maps.google.com/?q=30.0444,31.2357',
+            addressAr: addressAr,
+            addressEn: addressEn,
+            googleMapsUrl: googleMapsUrl,
             lat: parseCoordinates(googleMapsUrl).lat,
             lng: parseCoordinates(googleMapsUrl).lng,
-            governorateAr: governorateAr || 'القاهرة',
-            governorateEn: governorateEn || 'Cairo',
-            areaAr: areaAr || 'الزمالك',
-            areaEn: areaEn || 'Zamalek'
+            governorateAr: governorateAr,
+            governorateEn: governorateEn,
+            areaAr: areaAr,
+            areaEn: areaEn
           },
           contact: {
             phone,
             whatsapp,
-            organizerName: organizerName.trim() || user?.name || 'إدارة DWM للرقص'
+            organizerName: organizerName.trim()
           },
           isFeatured: false,
           isWeeklyPromo: false,
@@ -1333,22 +1333,21 @@ export const CreateEventPage: React.FC<CreateEventPageProps> = ({ onComplete, on
                       priceAr: priceAr.trim(),
                       priceEn: priceEn.trim(),
                       location: {
-                        nameAr: locationNameAr.trim() || 'أستوديو الرقص - الزمالك',
-                        nameEn: locationNameEn.trim() || 'Dance Studio - Zamalek',
-                        addressAr: addressAr.trim() || 'القاهرة، مصر',
-                        addressEn: addressEn.trim() || 'Cairo, Egypt',
+                        nameAr: locationNameAr.trim(),
+                        nameEn: locationNameEn.trim(),
+                        addressAr: addressAr.trim(),
+                        addressEn: addressEn.trim(),
                         googleMapsUrl: googleMapsUrl.trim(),
-                        lat: 30.0444,
-                        lng: 31.2357,
-                        governorateAr: governorateAr.trim() || 'القاهرة',
-                        governorateEn: governorateEn.trim() || 'Cairo',
-                        areaAr: areaAr.trim() || 'الزمالك',
-                        areaEn: areaEn.trim() || 'Zamalek'
+                        ...parseCoordinates(googleMapsUrl),
+                        governorateAr: governorateAr.trim(),
+                        governorateEn: governorateEn.trim(),
+                        areaAr: areaAr.trim(),
+                        areaEn: areaEn.trim()
                       },
                       contact: {
-                        phone: phone.trim() || '+201011223344',
-                        whatsapp: whatsapp.trim() || '201011223344',
-                        organizerName: organizerName.trim() || user?.name || 'الإدارة'
+                        phone: phone.trim(),
+                        whatsapp: whatsapp.trim(),
+                        organizerName: organizerName.trim()
                       },
                       likesCount: 0,
                       viewsCount: 128,

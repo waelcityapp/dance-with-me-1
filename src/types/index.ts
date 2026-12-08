@@ -49,8 +49,8 @@ export interface LocationInfo {
   addressAr: string;
   addressEn: string;
   googleMapsUrl: string;
-  lat: number;
-  lng: number;
+  lat: number | null;
+  lng: number | null;
   governorateAr?: string;
   governorateEn?: string;
   areaAr?: string;

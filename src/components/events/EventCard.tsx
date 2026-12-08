@@ -504,8 +504,9 @@ export const EventCard: React.FC<EventCardProps> = ({ event, index, onOpenMap, o
           )}
 
           {/* Venue, Area & Governorate */}
-          <div 
+          {(event.location?.nameAr || event.location?.nameEn || event.location?.addressAr || event.location?.addressEn || event.location?.areaAr || event.location?.areaEn || event.location?.governorateAr || event.location?.governorateEn || event.location?.googleMapsUrl?.trim()) && <div 
             onClick={() => {
+              if (!event.location?.googleMapsUrl?.trim()) return;
               onOpenMap(event);
               if (!isAdPreview) logAnalyticsEvent('clicks_maps');
             }}
@@ -533,7 +534,7 @@ export const EventCard: React.FC<EventCardProps> = ({ event, index, onOpenMap, o
                 {lang === 'ar' ? 'استخدم الخريطة' : 'Use Map'}
               </span>
             )}
-          </div>
+          </div>}
         </div>
 
         {/* Admin Event Reference Number Badge */}
