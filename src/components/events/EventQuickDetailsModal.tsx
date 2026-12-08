@@ -305,8 +305,8 @@ export const EventQuickDetailsModal: React.FC<EventQuickDetailsModalProps> = ({
                     </div>
                     <div className="text-xs sm:text-sm font-black text-neutral-200 truncate">
                       {lang === 'ar' 
-                        ? (event.location?.nameAr || event.location?.addressAr || 'القاهرة، مصر')
-                        : (event.location?.nameEn || event.location?.addressEn || 'Cairo, Egypt')}
+                        ? (event.location?.nameAr || event.location?.addressAr || '')
+                        : (event.location?.nameEn || event.location?.addressEn || '')}
                     </div>
                     {(event.location?.areaAr || event.location?.governorateAr || event.location?.areaEn || event.location?.governorateEn) && (
                       <div className="text-[11px] text-neutral-400 font-semibold mt-0.5">
@@ -318,13 +318,13 @@ export const EventQuickDetailsModal: React.FC<EventQuickDetailsModalProps> = ({
                     )}
                   </div>
                 </div>
-                <button
+                {event.location?.googleMapsUrl?.trim() && <button
                   onClick={() => onOpenMap(event)}
                   className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-neutral-800 hover:bg-neutral-700 text-xs font-bold text-amber-400 shrink-0 transition-colors"
                 >
                   <span>{lang === 'ar' ? 'الخريطة' : 'Map'}</span>
                   <ExternalLink className="h-3.5 w-3.5" />
-                </button>
+                </button>}
               </div>
             </div>
 
@@ -341,7 +341,7 @@ export const EventQuickDetailsModal: React.FC<EventQuickDetailsModalProps> = ({
             )}
 
             {/* Organizer Info */}
-            {event.contact && (
+            {event.contact && (event.contact.organizerName || event.contact.phone || event.contact.whatsapp) && (
               <div className="flex items-center justify-between p-3.5 rounded-2xl bg-neutral-950/60 border border-neutral-800">
                 <div className="flex items-center gap-2.5">
                   <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-amber-500/10 text-amber-400 font-black text-sm">
@@ -349,7 +349,7 @@ export const EventQuickDetailsModal: React.FC<EventQuickDetailsModalProps> = ({
                   </div>
                   <div>
                     <div className="text-[10px] text-neutral-400 font-bold">{lang === 'ar' ? 'المنظم المعتمد' : 'Organizer'}</div>
-                    <div className="text-xs font-black text-white">{event.contact.organizerName || 'CityEve Organizer'}</div>
+                    <div className="text-xs font-black text-white">{event.contact.organizerName}</div>
                   </div>
                 </div>
 
