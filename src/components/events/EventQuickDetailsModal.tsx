@@ -294,7 +294,7 @@ export const EventQuickDetailsModal: React.FC<EventQuickDetailsModalProps> = ({
               </div>
 
               {/* Location */}
-              <div className="flex items-center justify-between p-3 rounded-2xl bg-neutral-950/60 border border-neutral-800 sm:col-span-2">
+              {(event.location?.nameAr || event.location?.nameEn || event.location?.addressAr || event.location?.addressEn || event.location?.areaAr || event.location?.areaEn || event.location?.governorateAr || event.location?.governorateEn || event.location?.googleMapsUrl?.trim()) && <div className="flex items-center justify-between p-3 rounded-2xl bg-neutral-950/60 border border-neutral-800 sm:col-span-2">
                 <div className="flex items-center gap-3 overflow-hidden">
                   <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-red-500/10 text-red-400 shrink-0">
                     <MapPin className="h-5 w-5" />
@@ -325,7 +325,7 @@ export const EventQuickDetailsModal: React.FC<EventQuickDetailsModalProps> = ({
                   <span>{lang === 'ar' ? 'الخريطة' : 'Map'}</span>
                   <ExternalLink className="h-3.5 w-3.5" />
                 </button>}
-              </div>
+              </div>}
             </div>
 
             {/* Description */}
