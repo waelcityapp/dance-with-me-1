@@ -323,19 +323,19 @@ export const AdminPanel: React.FC = () => {
   const [adminEventEndDate, setAdminEventEndDate] = useState('');
   const [adminEventEndTime, setAdminEventEndTime] = useState('');
   const [adminEventDate, setAdminEventDate] = useState('');
-  const [adminPhone, setAdminPhone] = useState('+201011223344');
-  const [adminWhatsapp, setAdminWhatsapp] = useState('201011223344');
-  const [adminOrganizerName, setAdminOrganizerName] = useState('الإدارة / Admin');
-  const [adminLocationNameAr, setAdminLocationNameAr] = useState('أستوديو الرقص - الزمالك');
-  const [adminLocationNameEn, setAdminLocationNameEn] = useState('Dance Studio - Zamalek');
-  const [adminAddressAr, setAdminAddressAr] = useState('القاهرة، مصر');
-  const [adminAddressEn, setAdminAddressEn] = useState('Cairo, Egypt');
-  const [adminGovernorateAr, setAdminGovernorateAr] = useState('القاهرة');
-  const [adminGovernorateEn, setAdminGovernorateEn] = useState('Cairo');
-  const [adminAreaAr, setAdminAreaAr] = useState('الزمالك');
-  const [adminAreaEn, setAdminAreaEn] = useState('Zamalek');
-  const [adminGoogleMapsUrl, setAdminGoogleMapsUrl] = useState('https://maps.google.com/?q=30.0444,31.2357');
-  const [adminSelectedStyles, setAdminSelectedStyles] = useState<DanceStyle[]>(['Salsa', 'Bachata']);
+  const [adminPhone, setAdminPhone] = useState('');
+  const [adminWhatsapp, setAdminWhatsapp] = useState('');
+  const [adminOrganizerName, setAdminOrganizerName] = useState('');
+  const [adminLocationNameAr, setAdminLocationNameAr] = useState('');
+  const [adminLocationNameEn, setAdminLocationNameEn] = useState('');
+  const [adminAddressAr, setAdminAddressAr] = useState('');
+  const [adminAddressEn, setAdminAddressEn] = useState('');
+  const [adminGovernorateAr, setAdminGovernorateAr] = useState('');
+  const [adminGovernorateEn, setAdminGovernorateEn] = useState('');
+  const [adminAreaAr, setAdminAreaAr] = useState('');
+  const [adminAreaEn, setAdminAreaEn] = useState('');
+  const [adminGoogleMapsUrl, setAdminGoogleMapsUrl] = useState('');
+  const [adminSelectedStyles, setAdminSelectedStyles] = useState<DanceStyle[]>([]);
   const [adminPosition, setAdminPosition] = useState<string>('');
   const [adminPositionWarningShown, setAdminPositionWarningShown] = useState<boolean>(false);
   const [submissionPositionWarnings, setSubmissionPositionWarnings] = useState<Record<string, boolean>>({});
@@ -379,21 +379,22 @@ export const AdminPanel: React.FC = () => {
         if (draft.adminPriceAr) setAdminPriceAr(draft.adminPriceAr);
         if (draft.adminPriceEn) setAdminPriceEn(draft.adminPriceEn);
         if (draft.adminCategory) setAdminCategory(draft.adminCategory);
-        if (draft.adminSelectedStyles) setAdminSelectedStyles(draft.adminSelectedStyles);
+        if (Array.isArray(draft.adminSelectedStyles) && (draft.formVersion === 2 || JSON.stringify(draft.adminSelectedStyles) !== JSON.stringify(['Salsa', 'Bachata']))) setAdminSelectedStyles(draft.adminSelectedStyles);
         if (draft.adminMediaType) setAdminMediaType(draft.adminMediaType);
         if (draft.adminMediaAdId) setAdminMediaAdId(draft.adminMediaAdId);
         if (draft.adminMediaUrl) setAdminMediaUrl(draft.adminMediaUrl);
-        if (draft.adminLocationNameAr) setAdminLocationNameAr(draft.adminLocationNameAr);
-        if (draft.adminLocationNameEn) setAdminLocationNameEn(draft.adminLocationNameEn);
-        if (draft.adminAddressAr) setAdminAddressAr(draft.adminAddressAr);
-        if (draft.adminAddressEn) setAdminAddressEn(draft.adminAddressEn);
-        if (draft.adminGovernorateAr) setAdminGovernorateAr(draft.adminGovernorateAr);
-        if (draft.adminGovernorateEn) setAdminGovernorateEn(draft.adminGovernorateEn);
-        if (draft.adminAreaAr) setAdminAreaAr(draft.adminAreaAr);
-        if (draft.adminAreaEn) setAdminAreaEn(draft.adminAreaEn);
-        if (draft.adminPhone) setAdminPhone(draft.adminPhone);
-        if (draft.adminWhatsapp) setAdminWhatsapp(draft.adminWhatsapp);
-        if (draft.adminOrganizerName) setAdminOrganizerName(draft.adminOrganizerName);
+        if (typeof draft.adminLocationNameAr === 'string' && (draft.formVersion === 2 || draft.adminLocationNameAr !== 'أستوديو الرقص - الزمالك')) setAdminLocationNameAr(draft.adminLocationNameAr);
+        if (typeof draft.adminLocationNameEn === 'string' && (draft.formVersion === 2 || draft.adminLocationNameEn !== 'Dance Studio - Zamalek')) setAdminLocationNameEn(draft.adminLocationNameEn);
+        if (typeof draft.adminAddressAr === 'string' && (draft.formVersion === 2 || draft.adminAddressAr !== 'القاهرة، مصر')) setAdminAddressAr(draft.adminAddressAr);
+        if (typeof draft.adminAddressEn === 'string' && (draft.formVersion === 2 || draft.adminAddressEn !== 'Cairo, Egypt')) setAdminAddressEn(draft.adminAddressEn);
+        if (typeof draft.adminGovernorateAr === 'string' && (draft.formVersion === 2 || draft.adminGovernorateAr !== 'القاهرة')) setAdminGovernorateAr(draft.adminGovernorateAr);
+        if (typeof draft.adminGovernorateEn === 'string' && (draft.formVersion === 2 || draft.adminGovernorateEn !== 'Cairo')) setAdminGovernorateEn(draft.adminGovernorateEn);
+        if (typeof draft.adminAreaAr === 'string' && (draft.formVersion === 2 || draft.adminAreaAr !== 'الزمالك')) setAdminAreaAr(draft.adminAreaAr);
+        if (typeof draft.adminAreaEn === 'string' && (draft.formVersion === 2 || draft.adminAreaEn !== 'Zamalek')) setAdminAreaEn(draft.adminAreaEn);
+        if (typeof draft.adminPhone === 'string' && (draft.formVersion === 2 || draft.adminPhone !== '+201011223344')) setAdminPhone(draft.adminPhone);
+        if (typeof draft.adminWhatsapp === 'string' && (draft.formVersion === 2 || draft.adminWhatsapp !== '201011223344')) setAdminWhatsapp(draft.adminWhatsapp);
+        if (typeof draft.adminOrganizerName === 'string' && (draft.formVersion === 2 || draft.adminOrganizerName !== 'الإدارة / Admin')) setAdminOrganizerName(draft.adminOrganizerName);
+        if (typeof draft.adminGoogleMapsUrl === 'string' && (draft.formVersion === 2 || draft.adminGoogleMapsUrl !== 'https://maps.google.com/?q=30.0444,31.2357')) setAdminGoogleMapsUrl(draft.adminGoogleMapsUrl);
         if (draft.adminEventEndDate) setAdminEventEndDate(draft.adminEventEndDate);
         if (draft.adminEventEndTime) setAdminEventEndTime(draft.adminEventEndTime);
         if (draft.adminEventDate) setAdminEventDate(draft.adminEventDate);
@@ -416,6 +417,7 @@ export const AdminPanel: React.FC = () => {
   useEffect(() => {
     if (!draftRestored) return;
     const draft = {
+      formVersion: 2,
       adminContentLangMode, adminTitleAr, adminTitleEn, adminDescAr, adminDescEn, adminPriceAr, adminPriceEn,
       adminCategory, adminSelectedStyles, adminMediaType, adminMediaUrl, adminMediaAdId,
       adminLocationNameAr, adminLocationNameEn, adminAddressAr, adminAddressEn, adminGovernorateAr, adminGovernorateEn, adminAreaAr, adminAreaEn, adminGoogleMapsUrl,
@@ -779,22 +781,22 @@ export const AdminPanel: React.FC = () => {
         priceAr: (adminPriceAr || '').trim(),
         priceEn: (adminPriceEn || '').trim(),
         location: {
-          nameAr: (adminLocationNameAr || '').trim() || 'أستوديو الرقص - الزمالك',
-          nameEn: (adminLocationNameEn || '').trim() || 'Dance Studio - Zamalek',
-          addressAr: (adminAddressAr || '').trim() || 'القاهرة، مصر',
-          addressEn: (adminAddressEn || '').trim() || 'Cairo, Egypt',
+          nameAr: (adminLocationNameAr || '').trim(),
+          nameEn: (adminLocationNameEn || '').trim(),
+          addressAr: (adminAddressAr || '').trim(),
+          addressEn: (adminAddressEn || '').trim(),
           googleMapsUrl: (adminGoogleMapsUrl || '').trim(),
           lat: coords.lat,
           lng: coords.lng,
-          governorateAr: (adminGovernorateAr || '').trim() || 'القاهرة',
-          governorateEn: (adminGovernorateEn || '').trim() || 'Cairo',
-          areaAr: (adminAreaAr || '').trim() || 'الزمالك',
-          areaEn: (adminAreaEn || '').trim() || 'Zamalek'
+          governorateAr: (adminGovernorateAr || '').trim(),
+          governorateEn: (adminGovernorateEn || '').trim(),
+          areaAr: (adminAreaAr || '').trim(),
+          areaEn: (adminAreaEn || '').trim()
         },
         contact: {
-          phone: (adminPhone || '').trim() || '+201011223344',
-          whatsapp: (adminWhatsapp || '').trim() || '201011223344',
-          organizerName: (adminOrganizerName || '').trim() || 'الإدارة / Admin'
+          phone: (adminPhone || '').trim(),
+          whatsapp: (adminWhatsapp || '').trim(),
+          organizerName: (adminOrganizerName || '').trim()
         },
         likesCount: 0,
         adType: adminIsFeatured || adminIsWeeklyPromo ? 'vip' : 'standard',
@@ -871,6 +873,27 @@ export const AdminPanel: React.FC = () => {
       setAdminDescAr('');
       setAdminDescEn('');
       setAdminMediaUrl('');
+      setAdminPhone('');
+      setAdminWhatsapp('');
+      setAdminOrganizerName('');
+      setAdminLocationNameAr('');
+      setAdminLocationNameEn('');
+      setAdminAddressAr('');
+      setAdminAddressEn('');
+      setAdminGovernorateAr('');
+      setAdminGovernorateEn('');
+      setAdminAreaAr('');
+      setAdminAreaEn('');
+      setAdminGoogleMapsUrl('');
+      setAdminSelectedStyles([]);
+      setAdminPriceAr('');
+      setAdminPriceEn('');
+      setAdminEventDate('');
+      setAdminEventStartTime('');
+      setAdminEventEndDate('');
+      setAdminEventEndTime('');
+      setAdminBookingSubtextAr('');
+      setAdminBookingSubtextEn('');
       setAdminMediaAdId(`sub-adm-${crypto.randomUUID()}`);
       setAdminUploadedFileName(null);
       setAdminPendingFile(null);
@@ -6680,18 +6703,18 @@ export const AdminPanel: React.FC = () => {
                             showBookingButton: adminShowBookingButton,
                             showViewsCount: adminShowViewsCount,
                             location: {
-                              nameAr: adminLocationNameAr.trim() || 'أستوديو الرقص - الزمالك',
-                              nameEn: adminLocationNameEn.trim() || 'Dance Studio - Zamalek',
-                              addressAr: adminAddressAr.trim() || 'القاهرة، مصر',
-                              addressEn: adminAddressEn.trim() || 'Cairo, Egypt',
+                              nameAr: adminLocationNameAr.trim(),
+                              nameEn: adminLocationNameEn.trim(),
+                              addressAr: adminAddressAr.trim(),
+                              addressEn: adminAddressEn.trim(),
                               googleMapsUrl: adminGoogleMapsUrl.trim(),
                               lat: 30.0444,
                               lng: 31.2357
                             },
                             contact: {
-                              phone: adminPhone.trim() || '+201011223344',
-                              whatsapp: adminWhatsapp.trim() || '201011223344',
-                              organizerName: adminOrganizerName.trim() || 'الإدارة'
+                              phone: adminPhone.trim(),
+                              whatsapp: adminWhatsapp.trim(),
+                              organizerName: adminOrganizerName.trim()
                             },
                             likesCount: 0,
                             adType: adminIsFeatured || adminIsWeeklyPromo ? 'vip' : 'standard',
