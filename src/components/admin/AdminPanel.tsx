@@ -6,7 +6,6 @@ import { isCurrentEventBooking } from '../../../shared/bookingOccurrence.js';
 import { adStateLabel } from '../../utils/adStateLabel';
 import { adLifecycleVersion, adRenewalDeadline, findLinkedPublishedAd, getAdSubmissionState, getPublishedAdState, hasValidSubmissionEnd, verifiedAdExpiry } from '../../../shared/eventExpiry.js';
 import { prepareLifecycleUpload } from '../../utils/cloudinary';
-import { EventEndFields, EventStartTimeField } from '../events/EventStartTimeField';
 import { adContentLanguages, normalizeAdContent, resolveSubmissionLanguage, submissionAdContent } from '../../../shared/adLanguage.js';
 import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
@@ -366,53 +365,81 @@ export const AdminPanel: React.FC = () => {
   const DRAFT_KEY = 'dwm_admin_ad_draft';
   const [draftRestored, setDraftRestored] = useState(false);
 
+  const [pendingAdminDraft, setPendingAdminDraft] = useState<Record<string, any> | null>(null);
+
   useEffect(() => {
     try {
       const saved = localStorage.getItem(DRAFT_KEY);
       if (saved) {
         const draft = JSON.parse(saved);
-        if (adContentLanguages.includes(draft.adminContentLangMode)) setAdminContentLangMode(draft.adminContentLangMode);
-        if (draft.adminTitleAr) setAdminTitleAr(draft.adminTitleAr);
-        if (draft.adminTitleEn) setAdminTitleEn(draft.adminTitleEn);
-        if (draft.adminDescAr) setAdminDescAr(draft.adminDescAr);
-        if (draft.adminDescEn) setAdminDescEn(draft.adminDescEn);
-        if (draft.adminPriceAr) setAdminPriceAr(draft.adminPriceAr);
-        if (draft.adminPriceEn) setAdminPriceEn(draft.adminPriceEn);
-        if (draft.adminCategory) setAdminCategory(draft.adminCategory);
-        if (Array.isArray(draft.adminSelectedStyles) && (draft.formVersion === 2 || JSON.stringify(draft.adminSelectedStyles) !== JSON.stringify(['Salsa', 'Bachata']))) setAdminSelectedStyles(draft.adminSelectedStyles);
-        if (draft.adminMediaType) setAdminMediaType(draft.adminMediaType);
-        if (draft.adminMediaAdId) setAdminMediaAdId(draft.adminMediaAdId);
-        if (draft.adminMediaUrl) setAdminMediaUrl(draft.adminMediaUrl);
-        if (typeof draft.adminLocationNameAr === 'string' && (draft.formVersion === 2 || draft.adminLocationNameAr !== 'أستوديو الرقص - الزمالك')) setAdminLocationNameAr(draft.adminLocationNameAr);
-        if (typeof draft.adminLocationNameEn === 'string' && (draft.formVersion === 2 || draft.adminLocationNameEn !== 'Dance Studio - Zamalek')) setAdminLocationNameEn(draft.adminLocationNameEn);
-        if (typeof draft.adminAddressAr === 'string' && (draft.formVersion === 2 || draft.adminAddressAr !== 'القاهرة، مصر')) setAdminAddressAr(draft.adminAddressAr);
-        if (typeof draft.adminAddressEn === 'string' && (draft.formVersion === 2 || draft.adminAddressEn !== 'Cairo, Egypt')) setAdminAddressEn(draft.adminAddressEn);
-        if (typeof draft.adminGovernorateAr === 'string' && (draft.formVersion === 2 || draft.adminGovernorateAr !== 'القاهرة')) setAdminGovernorateAr(draft.adminGovernorateAr);
-        if (typeof draft.adminGovernorateEn === 'string' && (draft.formVersion === 2 || draft.adminGovernorateEn !== 'Cairo')) setAdminGovernorateEn(draft.adminGovernorateEn);
-        if (typeof draft.adminAreaAr === 'string' && (draft.formVersion === 2 || draft.adminAreaAr !== 'الزمالك')) setAdminAreaAr(draft.adminAreaAr);
-        if (typeof draft.adminAreaEn === 'string' && (draft.formVersion === 2 || draft.adminAreaEn !== 'Zamalek')) setAdminAreaEn(draft.adminAreaEn);
-        if (typeof draft.adminPhone === 'string' && (draft.formVersion === 2 || draft.adminPhone !== '+201011223344')) setAdminPhone(draft.adminPhone);
-        if (typeof draft.adminWhatsapp === 'string' && (draft.formVersion === 2 || draft.adminWhatsapp !== '201011223344')) setAdminWhatsapp(draft.adminWhatsapp);
-        if (typeof draft.adminOrganizerName === 'string' && (draft.formVersion === 2 || draft.adminOrganizerName !== 'الإدارة / Admin')) setAdminOrganizerName(draft.adminOrganizerName);
-        if (typeof draft.adminGoogleMapsUrl === 'string' && (draft.formVersion === 2 || draft.adminGoogleMapsUrl !== 'https://maps.google.com/?q=30.0444,31.2357')) setAdminGoogleMapsUrl(draft.adminGoogleMapsUrl);
-        if (draft.adminEventEndDate) setAdminEventEndDate(draft.adminEventEndDate);
-        if (draft.adminEventEndTime) setAdminEventEndTime(draft.adminEventEndTime);
-        if (draft.adminEventDate) setAdminEventDate(draft.adminEventDate);
-        if (draft.adminEventStartTime) setAdminEventStartTime(draft.adminEventStartTime);
-        if (draft.adminPosition) setAdminPosition(draft.adminPosition);
-        if (typeof draft.adminIsFeatured !== 'undefined') setAdminIsFeatured(draft.adminIsFeatured);
-        if (typeof draft.adminIsWeeklyPromo !== 'undefined') setAdminIsWeeklyPromo(draft.adminIsWeeklyPromo);
-        if (typeof draft.adminShowBookingButton !== 'undefined') setAdminShowBookingButton(draft.adminShowBookingButton);
-        if (typeof draft.adminShowViewsCount !== 'undefined') setAdminShowViewsCount(draft.adminShowViewsCount);
-        if (draft.adminBookingSubtextAr) setAdminBookingSubtextAr(draft.adminBookingSubtextAr);
-        if (draft.adminBookingSubtextEn) setAdminBookingSubtextEn(draft.adminBookingSubtextEn);
+        // An untouched form is not a draft worth restoring.
+        const hasContent = ['adminTitleAr', 'adminTitleEn', 'adminDescAr', 'adminDescEn',
+          'adminPriceAr', 'adminPriceEn', 'adminMediaUrl', 'adminEventDate', 'adminEventStartTime',
+          'adminEventEndDate', 'adminEventEndTime', 'adminPhone', 'adminWhatsapp', 'adminOrganizerName',
+          'adminLocationNameAr', 'adminLocationNameEn', 'adminAddressAr', 'adminAddressEn',
+          'adminGovernorateAr', 'adminGovernorateEn', 'adminAreaAr', 'adminAreaEn', 'adminGoogleMapsUrl',
+          'adminBookingSubtextAr', 'adminBookingSubtextEn'].some(key => typeof draft[key] === 'string' && draft[key].trim());
+        if (hasContent) {
+          setPendingAdminDraft(draft);
+          return;
+        }
       }
     } catch (e) {
       console.error('Error loading draft', e);
-    } finally {
-      setDraftRestored(true);
     }
+    setDraftRestored(true);
   }, []);
+
+  const restoreAdminDraft = () => {
+    if (!pendingAdminDraft) return;
+    const draft = pendingAdminDraft;
+    if (adContentLanguages.includes(draft.adminContentLangMode)) setAdminContentLangMode(draft.adminContentLangMode);
+    if (draft.adminTitleAr) setAdminTitleAr(draft.adminTitleAr);
+    if (draft.adminTitleEn) setAdminTitleEn(draft.adminTitleEn);
+    if (draft.adminDescAr) setAdminDescAr(draft.adminDescAr);
+    if (draft.adminDescEn) setAdminDescEn(draft.adminDescEn);
+    if (draft.adminPriceAr) setAdminPriceAr(draft.adminPriceAr);
+    if (draft.adminPriceEn) setAdminPriceEn(draft.adminPriceEn);
+    if (draft.adminCategory) setAdminCategory(draft.adminCategory);
+    if (Array.isArray(draft.adminSelectedStyles) && (draft.formVersion === 2 || JSON.stringify(draft.adminSelectedStyles) !== JSON.stringify(['Salsa', 'Bachata']))) setAdminSelectedStyles(draft.adminSelectedStyles);
+    if (draft.adminMediaType) setAdminMediaType(draft.adminMediaType);
+    if (draft.adminMediaAdId) setAdminMediaAdId(draft.adminMediaAdId);
+    if (draft.adminMediaUrl) setAdminMediaUrl(draft.adminMediaUrl);
+    if (typeof draft.adminLocationNameAr === 'string' && (draft.formVersion === 2 || draft.adminLocationNameAr !== 'أستوديو الرقص - الزمالك')) setAdminLocationNameAr(draft.adminLocationNameAr);
+    if (typeof draft.adminLocationNameEn === 'string' && (draft.formVersion === 2 || draft.adminLocationNameEn !== 'Dance Studio - Zamalek')) setAdminLocationNameEn(draft.adminLocationNameEn);
+    if (typeof draft.adminAddressAr === 'string' && (draft.formVersion === 2 || draft.adminAddressAr !== 'القاهرة، مصر')) setAdminAddressAr(draft.adminAddressAr);
+    if (typeof draft.adminAddressEn === 'string' && (draft.formVersion === 2 || draft.adminAddressEn !== 'Cairo, Egypt')) setAdminAddressEn(draft.adminAddressEn);
+    if (typeof draft.adminGovernorateAr === 'string' && (draft.formVersion === 2 || draft.adminGovernorateAr !== 'القاهرة')) setAdminGovernorateAr(draft.adminGovernorateAr);
+    if (typeof draft.adminGovernorateEn === 'string' && (draft.formVersion === 2 || draft.adminGovernorateEn !== 'Cairo')) setAdminGovernorateEn(draft.adminGovernorateEn);
+    if (typeof draft.adminAreaAr === 'string' && (draft.formVersion === 2 || draft.adminAreaAr !== 'الزمالك')) setAdminAreaAr(draft.adminAreaAr);
+    if (typeof draft.adminAreaEn === 'string' && (draft.formVersion === 2 || draft.adminAreaEn !== 'Zamalek')) setAdminAreaEn(draft.adminAreaEn);
+    if (typeof draft.adminPhone === 'string' && (draft.formVersion === 2 || draft.adminPhone !== '+201011223344')) setAdminPhone(draft.adminPhone);
+    if (typeof draft.adminWhatsapp === 'string' && (draft.formVersion === 2 || draft.adminWhatsapp !== '201011223344')) setAdminWhatsapp(draft.adminWhatsapp);
+    if (typeof draft.adminOrganizerName === 'string' && (draft.formVersion === 2 || draft.adminOrganizerName !== 'الإدارة / Admin')) setAdminOrganizerName(draft.adminOrganizerName);
+    if (typeof draft.adminGoogleMapsUrl === 'string' && (draft.formVersion === 2 || draft.adminGoogleMapsUrl !== 'https://maps.google.com/?q=30.0444,31.2357')) setAdminGoogleMapsUrl(draft.adminGoogleMapsUrl);
+    if (draft.adminEventEndDate) setAdminEventEndDate(draft.adminEventEndDate);
+    if (draft.adminEventEndTime) setAdminEventEndTime(draft.adminEventEndTime);
+    if (draft.adminEventDate) setAdminEventDate(draft.adminEventDate);
+    if (draft.adminEventStartTime) setAdminEventStartTime(draft.adminEventStartTime);
+    if (draft.adminPosition) setAdminPosition(draft.adminPosition);
+    if (typeof draft.adminIsFeatured !== 'undefined') setAdminIsFeatured(draft.adminIsFeatured);
+    if (typeof draft.adminIsWeeklyPromo !== 'undefined') setAdminIsWeeklyPromo(draft.adminIsWeeklyPromo);
+    if (typeof draft.adminShowBookingButton !== 'undefined') setAdminShowBookingButton(draft.adminShowBookingButton);
+    if (typeof draft.adminShowViewsCount !== 'undefined') setAdminShowViewsCount(draft.adminShowViewsCount);
+    if (draft.adminBookingSubtextAr) setAdminBookingSubtextAr(draft.adminBookingSubtextAr);
+    if (draft.adminBookingSubtextEn) setAdminBookingSubtextEn(draft.adminBookingSubtextEn);
+    setPendingAdminDraft(null);
+    setDraftRestored(true);
+  };
+
+  const startFreshAdminDraft = () => {
+    // This acts only on the local draft; published ads and cloud assets are untouched.
+    if (!window.confirm(lang === 'ar' ? 'بدء إعلان جديد؟ سيتم استبدال المسودة المحفوظة على هذا الجهاز.' : 'Start a new ad? This replaces the draft saved on this device.')) return;
+    try { localStorage.removeItem(DRAFT_KEY); } catch (e) { console.warn('Could not clear draft', e); }
+    setPendingAdminDraft(null);
+    setDraftRestored(true);
+    setAdminCreateTab('form');
+  };
 
   useEffect(() => {
     if (!draftRestored) return;
@@ -701,6 +728,7 @@ export const AdminPanel: React.FC = () => {
 
   const handleAdminPublish = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!draftRestored) return;
     if (!adminPosition && !adminPositionWarningShown) {
       alert(lang === 'ar' ? '⚠️ الرجاء إدخال الرقم التسلسلي (الترتيب). إذا كنت متأكداً من النشر بدون ترتيب، اضغط على نشر مرة أخرى.' : '⚠️ Please enter a Position number. If you are sure you want to publish without a position, click publish again.');
       setAdminPositionWarningShown(true);
@@ -5789,7 +5817,18 @@ export const AdminPanel: React.FC = () => {
 
             {/* Removed Floating Action Button per user request to move it near action buttons */}
 
-            {adminCreateTab === 'form' && (
+            {!draftRestored && pendingAdminDraft && (
+              <div className="rounded-2xl border border-amber-400/40 bg-neutral-900 p-4 text-white space-y-3">
+                <p className="text-sm font-bold">{lang === 'ar' ? 'عندك مسودة إعلان محفوظة على الجهاز' : 'You have a saved ad draft on this device'}</p>
+                <p className="text-xs text-neutral-300">{lang === 'ar' ? 'اختار تبدأ إعلان جديد ببيانات فارغة أو تكمل المسودة القديمة. مش هنضيف بياناتها تلقائيًا.' : 'Start a blank ad or resume the saved draft. Its values are not filled in automatically.'}</p>
+                <div className="flex flex-wrap gap-2">
+                  <button type="button" onClick={startFreshAdminDraft} className="rounded-xl bg-amber-400 px-4 py-2 text-sm font-bold text-neutral-950">{lang === 'ar' ? 'إعلان جديد' : 'New ad'}</button>
+                  <button type="button" onClick={restoreAdminDraft} className="rounded-xl border border-neutral-600 px-4 py-2 text-sm font-bold text-white">{lang === 'ar' ? 'استكمال المسودة' : 'Resume draft'}</button>
+                </div>
+              </div>
+            )}
+
+            {draftRestored && adminCreateTab === 'form' && (
               <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 animate-fadeIn">
               
               {/* LEFT COLUMN: Main Form Details */}
@@ -6029,24 +6068,36 @@ export const AdminPanel: React.FC = () => {
                     <span>{lang === 'ar' ? '🕒 الوقت والأسعار ومعلومات التواصل' : '🕒 Schedule, Prices & Outreach'}</span>
                   </h4>
 
-                  <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                    {/* Event Date */}
-                    <div className="space-y-2">
-                      <label className="text-xs font-black text-neutral-300">
-                        {lang === 'ar' ? 'تاريخ الفعالية *' : 'Event Date *'}
-                      </label>
-                      <input
-                        type="date"
-                        required
-                        value={adminEventDate}
-                        onChange={(e) => setAdminEventDate(e.target.value)}
-                        className="w-full rounded-2xl bg-neutral-950 border border-neutral-800 px-4 py-3 text-sm text-white focus:outline-none focus:border-indigo-500 transition-colors font-mono"
-                      />
+                  <div className="space-y-3">
+                    <div className="rounded-xl border border-neutral-700 bg-neutral-950/50 p-3 space-y-3">
+                      <h5 className="text-sm font-bold text-white">{lang === 'ar' ? 'بداية الفعالية' : 'Event starts'}</h5>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <label className="block min-w-0 space-y-2 text-xs font-semibold text-neutral-200">
+                          <span>{lang === 'ar' ? 'التاريخ (مطلوب)' : 'Date (required)'}</span>
+                          <input type="date" dir="ltr" required value={adminEventDate} onChange={e => setAdminEventDate(e.target.value)} className="block h-12 w-full min-w-0 rounded-xl border border-neutral-700 bg-neutral-950 px-3 text-base text-white outline-none focus:border-amber-400 [color-scheme:dark] tabular-nums" />
+                        </label>
+                        <label className="block min-w-0 space-y-2 text-xs font-semibold text-neutral-200">
+                          <span>{lang === 'ar' ? 'الوقت (اختياري)' : 'Time (optional)'}</span>
+                          <input type="time" dir="ltr" value={adminEventStartTime} onChange={e => setAdminEventStartTime(e.target.value)} className="block h-12 w-full min-w-0 rounded-xl border border-neutral-700 bg-neutral-950 px-3 text-base text-white outline-none focus:border-amber-400 [color-scheme:dark] tabular-nums" />
+                        </label>
+                      </div>
                     </div>
-                    <EventStartTimeField lang={lang} value={adminEventStartTime} onChange={setAdminEventStartTime} />
-                    <EventEndFields lang={lang} required date={adminEventEndDate} time={adminEventEndTime}
-                      onDateChange={setAdminEventEndDate} onTimeChange={setAdminEventEndTime} />
-
+                    <div className="rounded-xl border border-neutral-700 bg-neutral-950/50 p-3 space-y-3">
+                      <h5 className="text-sm font-bold text-white">{lang === 'ar' ? 'نهاية الفعالية' : 'Event ends'}</h5>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <label className="block min-w-0 space-y-2 text-xs font-semibold text-neutral-200">
+                          <span>{lang === 'ar' ? 'التاريخ (مطلوب)' : 'Date (required)'}</span>
+                          <input type="date" dir="ltr" required value={adminEventEndDate} onChange={e => setAdminEventEndDate(e.target.value)} className="block h-12 w-full min-w-0 rounded-xl border border-neutral-700 bg-neutral-950 px-3 text-base text-white outline-none focus:border-amber-400 [color-scheme:dark] tabular-nums" />
+                        </label>
+                        <label className="block min-w-0 space-y-2 text-xs font-semibold text-neutral-200">
+                          <span>{lang === 'ar' ? 'الوقت (اختياري)' : 'Time (optional)'}</span>
+                          <input type="time" dir="ltr" value={adminEventEndTime} onChange={e => setAdminEventEndTime(e.target.value)} className="block h-12 w-full min-w-0 rounded-xl border border-neutral-700 bg-neutral-950 px-3 text-base text-white outline-none focus:border-amber-400 [color-scheme:dark] tabular-nums" />
+                        </label>
+                      </div>
+                    </div>
+                    <p className="text-xs text-neutral-300">{lang === 'ar' ? 'الوقت بتوقيت القاهرة. اختار التاريخ من التقويم.' : 'Times use Cairo time. Choose a date from the calendar.'}</p>
+                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                     {/* Price Arabic */}
                     <div className="space-y-2">
                       <label className="text-xs font-black text-neutral-300">
@@ -6086,7 +6137,7 @@ export const AdminPanel: React.FC = () => {
                         type="tel"
                         value={adminPhone}
                         onChange={(e) => setAdminPhone(e.target.value)}
-                        placeholder="+201011223344"
+                        placeholder={lang === 'ar' ? 'مثال: +201011223344' : 'e.g. +201011223344'}
                         className="w-full rounded-2xl bg-neutral-950 border border-neutral-800 px-4 py-3 text-sm text-white focus:outline-none focus:border-indigo-500 transition-colors font-mono"
                       />
                     </div>
@@ -6100,7 +6151,7 @@ export const AdminPanel: React.FC = () => {
                         type="text"
                         value={adminWhatsapp}
                         onChange={(e) => setAdminWhatsapp(e.target.value)}
-                        placeholder="201011223344"
+                        placeholder={lang === 'ar' ? 'مثال: 201011223344' : 'e.g. 201011223344'}
                         className="w-full rounded-2xl bg-neutral-950 border border-neutral-800 px-4 py-3 text-sm text-white focus:outline-none focus:border-indigo-500 transition-colors font-mono"
                       />
                     </div>
@@ -6573,7 +6624,7 @@ export const AdminPanel: React.FC = () => {
             </div>
           )}
 
-            {adminCreateTab === 'preview' && (
+            {draftRestored && adminCreateTab === 'preview' && (
               <div className="space-y-6 animate-fadeIn text-right" dir={previewLang === 'ar' ? 'rtl' : 'ltr'}>
                 
                 {/* Preview Controls Header Block */}
@@ -7418,7 +7469,7 @@ export const AdminPanel: React.FC = () => {
 
                 <button
                   type="submit"
-                  disabled={adminSaveStatus === 'loading' || adminIsUploadingMedia}
+                  disabled={!draftRestored || adminSaveStatus === 'loading' || adminIsUploadingMedia}
                   className="flex-[2] px-10 py-2.5 rounded-2xl bg-gradient-to-r from-indigo-600 via-indigo-500 to-indigo-600 hover:from-indigo-500 hover:to-indigo-500 text-white font-black text-xs sm:text-sm shadow-lg shadow-indigo-500/20 hover:shadow-indigo-500/30 transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2"
                 >
                   {adminSaveStatus === 'loading' ? (
