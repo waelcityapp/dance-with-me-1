@@ -16,9 +16,10 @@ export const MapModal: React.FC<MapModalProps> = ({ event, onClose }) => {
 
   const loc = event.location;
   // Construct a reliable Google Maps iframe URL using coordinates or query
-  const mapEmbedUrl = `https://maps.google.com/maps?q=${loc.lat},${loc.lng}&z=15&output=embed`;
+  const hasCoordinates = typeof loc.lat === 'number' && typeof loc.lng === 'number' && Number.isFinite(loc.lat) && Number.isFinite(loc.lng);
+  const mapEmbedUrl = hasCoordinates ? `https://maps.google.com/maps?q=${loc.lat},${loc.lng}&z=15&output=embed` : '';
 
-  let finalMapUrl = loc.googleMapsUrl || `https://maps.google.com/?q=${loc.lat},${loc.lng}`;
+  let finalMapUrl = loc.googleMapsUrl?.trim() || '';
   if (finalMapUrl && !finalMapUrl.startsWith('http')) {
     finalMapUrl = 'https://' + finalMapUrl;
   }
@@ -58,7 +59,7 @@ export const MapModal: React.FC<MapModalProps> = ({ event, onClose }) => {
 
           {/* Map Embed Body */}
           <div className="p-4 sm:p-6 space-y-4">
-            <div className="relative aspect-video w-full overflow-hidden rounded-2xl border border-white/10 bg-neutral-950 shadow-inner">
+            {mapEmbedUrl && <div className="relative aspect-video w-full overflow-hidden rounded-2xl border border-white/10 bg-neutral-950 shadow-inner">
               <iframe
                 src={mapEmbedUrl}
                 width="100%"
@@ -70,7 +71,7 @@ export const MapModal: React.FC<MapModalProps> = ({ event, onClose }) => {
                 title="Google Maps Location"
                 className="filter contrast-[1.1] saturate-[1.2]"
               />
-            </div>
+            </div>}
 
             {/* Coordinates & Address Metadata */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 rounded-2xl bg-neutral-950/80 p-4 border border-white/5">
@@ -78,10 +79,10 @@ export const MapModal: React.FC<MapModalProps> = ({ event, onClose }) => {
                 <p className="text-[11px] font-mono text-neutral-400">{lang === 'ar' ? 'العنوان بالتفصيل' : 'Detailed Address'}</p>
                 <p className="text-sm font-semibold text-neutral-100">{lang === 'ar' ? loc.addressAr : loc.addressEn}</p>
               </div>
-              <div>
+              {typeof loc.lat === 'number' && typeof loc.lng === 'number' && hasCoordinates && <div>
                 <p className="text-[11px] font-mono text-neutral-400">{lang === 'ar' ? 'إحداثيات GPS' : 'GPS Coordinates'}</p>
                 <p className="text-xs font-mono font-bold text-amber-400">{loc.lat.toFixed(4)}, {loc.lng.toFixed(4)}</p>
-              </div>
+              </div>}
             </div>
 
             {/* Action buttons */}
@@ -93,7 +94,7 @@ export const MapModal: React.FC<MapModalProps> = ({ event, onClose }) => {
                 {lang === 'ar' ? 'إغلاق' : 'Close'}
               </button>
 
-              <a
+              {finalMapUrl && <a
                 href={finalMapUrl}
                 target="_blank"
                 rel="noopener noreferrer"
@@ -102,7 +103,7 @@ export const MapModal: React.FC<MapModalProps> = ({ event, onClose }) => {
                 <Navigation className="h-4 w-4" />
                 <span>{lang === 'ar' ? 'فتح في تطبيق Google Maps' : 'Open in Google Maps App'}</span>
                 <ExternalLink className="h-3.5 w-3.5 opacity-70" />
-              </a>
+              </a>}
             </div>
           </div>
         </motion.div>
