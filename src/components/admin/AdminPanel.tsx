@@ -673,9 +673,9 @@ export const AdminPanel: React.FC = () => {
     }
   };
 
-  const parseAdminCoordinates = (url: string): { lat: number; lng: number } => {
+  const parseAdminCoordinates = (url: string): { lat: number | null; lng: number | null } => {
     try {
-      if (!url) return { lat: 30.0444, lng: 31.2357 }; // Cairo defaults
+      if (!url) return { lat: null, lng: null };
       const coordsRegex = /@(-?\d+\.\d+),(-?\d+\.\d+)/;
       const match = url.match(coordsRegex);
       if (match) {
@@ -696,7 +696,7 @@ export const AdminPanel: React.FC = () => {
     } catch (e) {
       console.error('Error parsing coordinates:', e);
     }
-    return { lat: 30.0444, lng: 31.2357 }; // Cairo defaults
+    return { lat: null, lng: null };
   };
 
   const handleAdminPublish = async (e: React.FormEvent) => {
@@ -6708,8 +6708,11 @@ export const AdminPanel: React.FC = () => {
                               addressAr: adminAddressAr.trim(),
                               addressEn: adminAddressEn.trim(),
                               googleMapsUrl: adminGoogleMapsUrl.trim(),
-                              lat: 30.0444,
-                              lng: 31.2357
+                              ...parseAdminCoordinates(adminGoogleMapsUrl),
+                              governorateAr: adminGovernorateAr.trim(),
+                              governorateEn: adminGovernorateEn.trim(),
+                              areaAr: adminAreaAr.trim(),
+                              areaEn: adminAreaEn.trim()
                             },
                             contact: {
                               phone: adminPhone.trim(),
