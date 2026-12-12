@@ -135,10 +135,10 @@ export const Header: React.FC<HeaderProps> = ({
               whileHover={{ scale: 1.05 }}
               whileTap={{ scale: 0.95 }}
               onClick={onOpenAboutUs}
-              className="flex items-center justify-center px-3 py-1.5 sm:px-4 sm:py-2 rounded-full bg-[#6b101c]/8 hover:bg-[#6b101c]/14 border border-[#d4af67]/65 text-[#6b101c] transition-all cursor-pointer text-xs sm:text-sm font-bold whitespace-nowrap shadow-sm backdrop-blur-sm"
+              className="flex items-center justify-center px-3 py-2 sm:px-4 text-[#6b101c] hover:text-[#42030A] underline underline-offset-4 hover:decoration-2 cursor-pointer text-[11px] sm:text-xs font-medium whitespace-nowrap"
               title={lang === 'ar' ? 'عن التطبيق والمنصة' : 'About Platform'}
             >
-              <span className="text-[#42030A] font-bold">{lang === 'ar' ? 'من نحن' : 'About Us'}</span>
+              {lang === 'ar' ? 'من نحن' : 'About Us'}
             </motion.button>
           </div>
         )}
