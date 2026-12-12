@@ -848,7 +848,12 @@ export const CreateEventPage: React.FC<CreateEventPageProps> = ({ onComplete, on
           window.scrollTo({ top: 0, behavior: 'smooth' });
         }}
         onReviewTerms={() => setShowTermsModal(true)}
-        onSuccessComplete={renewal ? onComplete : handleFinalPublish}
+        onSuccessComplete={() => {
+          if (!renewal) {
+            try { localStorage.removeItem(CREATE_AD_DRAFT_KEY); } catch (e) {}
+          }
+          onComplete();
+        }}
       />
     );
   }
