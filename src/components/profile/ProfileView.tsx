@@ -8,7 +8,7 @@ import { isBookingForOccurrence } from '../../../shared/bookingOccurrence.js';
 import { EventEndFields, EventStartTimeField } from '../events/EventStartTimeField';
 import React, { useState, useEffect, useMemo } from 'react';
 import { useApp } from '../../context/AppContext';
-import { User, Users, PlusCircle, Heart, Ticket, ShieldAlert, ShieldCheck, Sparkles, Clock, Trash2, LogOut, CheckCircle, RotateCcw, FileText, Edit3, RefreshCw, AlertTriangle, Check, X, Upload, MessageSquare, Camera, Loader2, Info, Crown, ChevronDown } from 'lucide-react';
+import { User, Users, PlusCircle, Heart, Ticket, ShieldAlert, ShieldCheck, Sparkles, Clock, Trash2, LogOut, CheckCircle, RotateCcw, FileText, Edit3, RefreshCw, AlertTriangle, Check, X, Upload, MessageSquare, Camera, Loader2, Info, Crown, ChevronDown, LockKeyhole } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { EventCard } from '../events/EventCard';
 import { ActualAttendanceModal } from '../modals/ActualAttendanceModal';
@@ -80,6 +80,10 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
 
   const [adSubmissions, setAdSubmissions] = useState<AdSubmission[]>([]);
   const findLinkedEvent = (sub: AdSubmission) => findLinkedPublishedAd(events, sub, adSubmissions);
+  const canManageAdAttendance = (sub: AdSubmission, event = findLinkedEvent(sub)) =>
+    Boolean(contextUser?.isAdmin && !isAdminView) ||
+    Boolean(user?.id && sub.advertiserId === user.id && event?.showBookingButton === true
+      && (!event.creatorId || event.creatorId === user.id));
   // Strictly filter adSubmissions to ONLY show ads belonging to the logged in user
   const myUserAdSubmissions = useMemo(() => {
     if (!user) return [];
@@ -961,6 +965,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
               const canResubmit = rejectedSubmission && !isAdminView && canResubmitRejectedAd(sub, renewalNow);
               const isEditing = editingSubId === sub.id && (!rejectedSubmission || canResubmit);
               const associatedEvent = linkedEvent;
+              const attendanceEnabled = canManageAdAttendance(sub, associatedEvent);
               const eventReference = associatedEvent?.eventRef ?? sub.eventRef;
 
               return (
@@ -1082,7 +1087,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                         </span>
                       )}
                       
-                      {sub.status === 'approved' && associatedEvent && (
+                      {sub.status === 'approved' && associatedEvent && attendanceEnabled && (
                         <button
                           onClick={(e) => {
                             e.preventDefault();
@@ -1449,7 +1454,50 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                     </div>
                   )}
 
-                  {sub.status === 'approved' && (
+                  {sub.status === 'approved' && !attendanceEnabled && (
+                    <section className="relative mt-4 mb-4 overflow-hidden rounded-2xl border border-[#d4af67]/45 bg-[#FBF3E2] dark:bg-[#42030A]/30">
+                      <div aria-hidden="true" className="pointer-events-none select-none p-4 space-y-3 opacity-35">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <h5 className="flex items-center gap-1.5 text-xs font-bold text-[#7d2332] dark:text-[#f4d58d]">
+                            <Sparkles className="h-3.5 w-3.5" />
+                            {lang === 'ar' ? 'إحصائيات وحجوزات الفعالية' : 'Event Stats & Bookings'}
+                          </h5>
+                          <button type="button" disabled tabIndex={-1} className="flex items-center gap-1 rounded-xl border border-emerald-500/30 bg-emerald-500/10 px-3 py-1 text-xs font-bold text-emerald-700 dark:text-emerald-300">
+                            <Users className="h-3.5 w-3.5" />
+                            {lang === 'ar' ? 'تفاصيل الحضور' : 'Attendance Details'}
+                          </button>
+                        </div>
+                        <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+                          {[
+                            lang === 'ar' ? 'إجمالي الحجوزات' : 'Total Booked',
+                            lang === 'ar' ? 'الحاضرون فعليًا' : 'Actual Attended',
+                            lang === 'ar' ? 'إجمالي التحصيل' : 'Total Revenue'
+                          ].map((label, index) => (
+                            <div key={index} className={`rounded-xl border border-slate-200 bg-white p-3 dark:border-white/10 dark:bg-neutral-900 ${index === 2 ? 'col-span-2 sm:col-span-1' : ''}`}>
+                              <span className="block text-[10px] font-bold text-slate-600 dark:text-neutral-300">{label}</span>
+                              <span className="mt-1 block text-sm font-black text-[#7d2332] dark:text-[#f4d58d]">—</span>
+                            </div>
+                          ))}
+                        </div>
+                        <div className="flex flex-wrap items-center gap-2 border-t border-[#d4af67]/30 pt-3">
+                          <button type="button" disabled tabIndex={-1} className="flex items-center gap-1.5 rounded-xl border border-[#d4af67]/40 bg-[#d4af67]/15 px-3 py-2 text-xs font-bold text-[#7d2332] dark:text-[#f4d58d]">
+                            <ShieldCheck className="h-4 w-4" />
+                            {lang === 'ar' ? 'تعيين موظفي مسح التذاكر' : 'Gate Security Staff'}
+                          </button>
+                        </div>
+                      </div>
+                      <div className="pointer-events-none absolute inset-0 flex items-center justify-center p-3">
+                        <div className="flex max-w-full items-center justify-center gap-2 rounded-xl border border-[#d4af67]/60 bg-[#fff9ee]/85 px-3 py-2.5 text-center shadow-sm backdrop-blur-[2px] dark:bg-neutral-950/85">
+                          <LockKeyhole className="h-4 w-4 shrink-0 text-[#9a742e] dark:text-[#f4d58d]" />
+                          <span className="text-xs font-extrabold leading-relaxed text-[#7d2332] dark:text-[#f4d58d] sm:text-sm">
+                            {lang === 'ar' ? 'خاص بالمعلنين VIP والاتفاقيات الخاصة' : 'Exclusive to VIP advertisers and special agreements'}
+                          </span>
+                        </div>
+                      </div>
+                    </section>
+                  )}
+
+                  {sub.status === 'approved' && attendanceEnabled && (
                     (() => {
                       const eventBookings = getSubBookings(sub, bookings, events);
                       const totalBookedCount = eventBookings.length;
@@ -1543,7 +1591,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                         <span>{lang === 'ar' ? '✏️ تعديل البيانات' : '✏️ Edit Details'}</span>
                       </button>}
 
-                      {sub.status === 'approved' && (
+                      {sub.status === 'approved' && attendanceEnabled && (
                         <div className="flex items-center gap-2 flex-wrap">
                           <button
                             onClick={() => setManageStaffSub(sub)}
@@ -2647,7 +2695,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
         </div>
       )}
       <AnimatePresence>
-        {attendanceEventId && (
+        {attendanceEventId && attendanceSub && canManageAdAttendance(attendanceSub) && (
           <ActualAttendanceModal
             eventId={attendanceEventId}
             sub={attendanceSub}
@@ -2657,7 +2705,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
             }}
           />
         )}
-        {manageStaffSub && (
+        {manageStaffSub && canManageAdAttendance(manageStaffSub) && (
           <StaffManagementModal
             adSubmission={manageStaffSub}
             onClose={() => setManageStaffSub(null)}
