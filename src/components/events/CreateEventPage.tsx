@@ -162,6 +162,7 @@ function previousAdValues({ submission, event }: AdRenewalDraft): CreateAdDraft 
 
 function AdComparison() {
   const { lang, pricingConfig, loadPricingConfig } = useApp();
+  const [expanded, setExpanded] = useState(false);
   const [loading, setLoading] = useState(true);
   const ar = lang === 'ar';
   const price = (type: 'vip' | 'standard', media: 'image' | 'video') => {
@@ -185,12 +186,13 @@ function AdComparison() {
   return (
     <details className="mb-3 rounded-xl border border-amber-400/60 bg-white dark:bg-neutral-900 text-neutral-800 dark:text-neutral-100"
       onToggle={async event => {
+        setExpanded(event.currentTarget.open);
         if (!event.currentTarget.open) return;
         setLoading(true);
         try { await loadPricingConfig(); } finally { setLoading(false); }
       }}>
       <summary className="cursor-pointer rounded-xl bg-amber-400/20 p-3 text-center text-sm font-bold text-[#78101F] dark:text-amber-300">
-        {ar ? 'قارن المزايا والأسعار' : 'Compare features and prices'}
+        {expanded ? (ar ? 'إغلاق المقارنة' : 'Close comparison') : (ar ? 'قارن المزايا والأسعار' : 'Compare features and prices')}
       </summary>
       <table className="w-full table-fixed text-center text-xs sm:text-sm" aria-busy={loading}>
         <thead>
@@ -212,6 +214,19 @@ function AdComparison() {
         </tbody>
       </table>
       <p className="p-3 text-xs font-semibold">{ar ? 'تقدر تنشر إعلان مجاني واحد كل أسبوع.' : 'You can post one free ad per week.'}</p>
+      <button
+        type="button"
+        className="w-full min-h-11 rounded-b-xl border-t border-amber-400/50 bg-amber-400/10 hover:bg-amber-400/25 text-sm font-bold text-[#78101F] dark:text-amber-300 cursor-pointer"
+        onClick={event => {
+          const panel = event.currentTarget.closest('details');
+          if (!panel) return;
+          panel.open = false;
+          panel.querySelector('summary')?.focus();
+        }}
+      >
+        <span aria-hidden="true">× </span>
+        {ar ? 'إغلاق المقارنة' : 'Close comparison'}
+      </button>
     </details>
   );
 }
