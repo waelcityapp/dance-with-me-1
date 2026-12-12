@@ -160,6 +160,62 @@ function previousAdValues({ submission, event }: AdRenewalDraft): CreateAdDraft 
   };
 }
 
+function AdComparison() {
+  const { lang, pricingConfig, loadPricingConfig } = useApp();
+  const [loading, setLoading] = useState(true);
+  const ar = lang === 'ar';
+  const price = (type: 'vip' | 'standard', media: 'image' | 'video') => {
+    if (loading) return '…';
+    const quote = quoteAd(pricingConfig, type, minAdDays, media);
+    return quote ? `${quote.total} ${ar ? 'ج.م' : 'EGP'}` : '—';
+  };
+  const yes = ar ? 'متاح' : 'Yes';
+  const no = ar ? 'غير متاح' : 'No';
+  const regular = ar ? 'حسب التاريخ' : 'By date';
+  const duration = ar ? `${minAdDays}–${maxAdDays} يوم` : `${minAdDays}–${maxAdDays} days`;
+  const rows = [
+    [ar ? 'الظهور' : 'Placement', ar ? 'له الأولوية' : 'Priority', regular, regular],
+    [ar ? 'صورة لأسبوع' : 'Image, 1 week', price('vip', 'image'), price('standard', 'image'), ar ? 'مجانًا' : 'Free'],
+    [ar ? 'فيديو لأسبوع' : 'Video, 1 week', price('vip', 'video'), price('standard', 'video'), no],
+    [ar ? 'مدة الإعلان' : 'Duration', duration, duration, ar ? '٧ أيام' : '7 days'],
+    [ar ? 'تواصل مباشر' : 'Direct contact', yes, yes, no],
+    [ar ? 'الحفظ في المفضلة' : 'Save to favorites', yes, yes, no],
+  ];
+
+  return (
+    <details className="mb-3 rounded-xl border border-amber-400/60 bg-white dark:bg-neutral-900 text-neutral-800 dark:text-neutral-100"
+      onToggle={async event => {
+        if (!event.currentTarget.open) return;
+        setLoading(true);
+        try { await loadPricingConfig(); } finally { setLoading(false); }
+      }}>
+      <summary className="cursor-pointer rounded-xl bg-amber-400/20 p-3 text-center text-sm font-bold text-[#78101F] dark:text-amber-300">
+        {ar ? 'قارن المزايا والأسعار' : 'Compare features and prices'}
+      </summary>
+      <table className="w-full table-fixed text-center text-xs sm:text-sm" aria-busy={loading}>
+        <thead>
+          <tr>
+            {[ar ? 'الميزة' : 'Feature', 'VIP', ar ? 'عادي' : 'Standard', ar ? 'مجاني' : 'Free'].map(label =>
+              <th key={label} scope="col" className="py-3">{label}</th>
+            )}
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map(([feature, ...values]) => (
+            <tr key={feature} className="border-t border-neutral-200 dark:border-neutral-700">
+              <th scope="row" className="px-1 py-2">{feature}</th>
+              {values.map((value, i) => (
+                <td key={i} className="px-1 py-2 first-of-type:bg-amber-400/10"><bdi>{value}</bdi></td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <p className="p-3 text-xs font-semibold">{ar ? 'تقدر تنشر إعلان مجاني واحد كل أسبوع.' : 'You can post one free ad per week.'}</p>
+    </details>
+  );
+}
+
 export const CreateEventPage: React.FC<CreateEventPageProps> = ({ onComplete, onCancel, initialAdType = null, renewal }) => {
   const { lang, user, addNewEvent, updateEvent, editingEvent, setEditingEvent, isAdminUnlocked, pricingConfig, loadPricingConfig } = useApp();
   const [savedDraft] = useState<CreateAdDraft | null>(() => renewal ? previousAdValues(renewal) : editingEvent ? null : readCreateAdDraft());
@@ -951,6 +1007,7 @@ export const CreateEventPage: React.FC<CreateEventPageProps> = ({ onComplete, on
             </div>
           </div>
 
+          <AdComparison />
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 sm:gap-3">
             {/* VIP Ad Card */}
             <button
