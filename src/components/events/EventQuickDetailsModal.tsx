@@ -156,11 +156,6 @@ export const EventQuickDetailsModal: React.FC<EventQuickDetailsModalProps> = ({
             </div>
           </div>
 
-          {event.adType === 'free' && (
-            <p className="px-4 py-2 text-center text-xs text-neutral-300">
-              {lang === 'ar' ? 'الإضافة للمفضلة متاحة للإعلانات المدفوعة فقط.' : 'Adding to favorites is available for paid ads only.'}
-            </p>
-          )}
           {/* Scrollable Modal Body */}
           <div className="overflow-y-auto p-4 sm:p-6 space-y-5">
             {/* Media Box */}
