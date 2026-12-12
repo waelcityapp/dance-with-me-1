@@ -976,7 +976,7 @@ export const CreateEventPage: React.FC<CreateEventPageProps> = ({ onComplete, on
                   )}
                 </div>
                 <p className={`text-[11px] sm:text-xs leading-relaxed ${adType === 'vip' ? 'text-neutral-800 dark:text-neutral-200' : 'text-neutral-600 dark:text-neutral-300'}`}>
-                  {lang === 'ar' ? 'أولوية الظهور، صورة أو فيديو، تواصل مباشر، وتحديد مدة الإعلان.' : 'Priority placement, image or video, direct contact and your choice of duration.'}
+                  {lang === 'ar' ? 'أولوية الظهور، صورة أو فيديو، تواصل مباشر، تحديد مدة الإعلان، وإمكانية حفظ الإعلان في المفضلة.' : 'Priority placement, image or video, direct contact, your choice of duration, and the option to save the ad to favorites.'}
                 </p>
               </div>
               <div className="mt-2 pt-1.5 border-t border-black/5 dark:border-white/10 flex items-center justify-between">
@@ -1019,7 +1019,7 @@ export const CreateEventPage: React.FC<CreateEventPageProps> = ({ onComplete, on
                   )}
                 </div>
                 <p className={`text-[11px] sm:text-xs leading-relaxed ${adType === 'standard' ? 'text-neutral-800 dark:text-neutral-200' : 'text-neutral-600 dark:text-neutral-300'}`}>
-                  {lang === 'ar' ? 'ظهور حسب التاريخ، صورة أو فيديو، تواصل مباشر، وتحديد مدة الإعلان.' : 'Date-based listing, image or video, direct contact and your choice of duration.'}
+                  {lang === 'ar' ? 'ظهور حسب التاريخ، صورة أو فيديو، تواصل مباشر، تحديد مدة الإعلان، وإمكانية حفظ الإعلان في المفضلة.' : 'Date-based listing, image or video, direct contact, your choice of duration, and the option to save the ad to favorites.'}
                 </p>
               </div>
               <div className="mt-2 pt-1.5 border-t border-black/5 dark:border-white/10 flex items-center justify-between">
@@ -1063,7 +1063,7 @@ export const CreateEventPage: React.FC<CreateEventPageProps> = ({ onComplete, on
                   )}
                 </div>
                 <p className={`text-[11px] sm:text-xs leading-relaxed ${adType === 'free' ? 'text-neutral-800 dark:text-neutral-200' : 'text-neutral-600 dark:text-neutral-300'}`}>
-                  {lang === 'ar' ? 'نشر مجاني بصورة واحدة، مع التفاصيل والموعد والمكان. بدون فيديو.' : 'Free listing with one image, details, date and location. No video.'}
+                  {lang === 'ar' ? 'نشر مجاني بصورة واحدة، مع التفاصيل والموعد والمكان. بدون فيديو أو إضافة للمفضلة.' : 'Free listing with one image, details, date and location. No video or favorites.'}
                 </p>
               </div>
               <div className="mt-2 pt-1.5 border-t border-black/5 dark:border-white/10 flex items-center justify-between">

@@ -138,7 +138,7 @@ export const EventQuickDetailsModal: React.FC<EventQuickDetailsModalProps> = ({
               >
                 <Share2 className="h-4 w-4" />
               </button>
-              <button
+              {event.adType !== 'free' && <button
                 onClick={() => toggleLikeEvent(event.id)}
                 className={`p-2 rounded-full bg-neutral-800 hover:bg-neutral-700 transition-colors ${
                   isLiked ? 'text-red-500' : 'text-neutral-300 hover:text-red-400'
@@ -146,7 +146,7 @@ export const EventQuickDetailsModal: React.FC<EventQuickDetailsModalProps> = ({
                 title={lang === 'ar' ? 'إعجاب' : 'Like'}
               >
                 <Heart className={`h-4 w-4 ${isLiked ? 'fill-red-500' : ''}`} />
-              </button>
+              </button>}
               <button
                 onClick={onClose}
                 className="p-2 rounded-full bg-neutral-800 hover:bg-neutral-700 text-neutral-300 hover:text-white transition-colors"
