@@ -90,7 +90,7 @@ export function validateRenewalProposal(input, event, adId, config, mediaConfig,
       lat: coordinates(draft.location?.lat, 90), lng: coordinates(draft.location?.lng, 180),
     },
     contact: { organizerName: free ? '' : text(draft.contact?.organizerName), phone: free ? '' : text(draft.contact?.phone, 30), whatsapp: free ? '' : text(draft.contact?.whatsapp, 30) },
-    showBookingButton: !free && draft.showBookingButton !== false, showViewsCount: draft.showViewsCount !== false,
+    showBookingButton: !free && event.showBookingButton === true, showViewsCount: false,
   };
   if (!hasValidSubmissionEnd(next, now)) throw new Error('INVALID_RENEWAL_SCHEDULE');
   renewalExpiry(event, next, pricing.days, now);

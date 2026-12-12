@@ -1033,15 +1033,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const bookTicket = (eventId: string) => {
+    const ev = events.find(e => e.id === eventId);
+    if (!ev || ev.showBookingButton !== true || getPublishedAdState(ev) !== 'active') return;
     if (!user?.isAdmin) recordAdReportAction(eventId, 'booking');
     if (!user) {
       openGuestAlert('book');
       return;
     }
-    const ev = events.find(e => e.id === eventId);
-    if (ev) {
-      setSelectedBookingEvent(ev);
-    }
+    setSelectedBookingEvent(ev);
   };
 
   const submitBooking = async (bookingData: {

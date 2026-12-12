@@ -1,5 +1,5 @@
 import { adLanguageForDisplay, resolveEventLanguage } from '../../../shared/adLanguage.js';
-import { recordedEventDate } from '../../../shared/eventExpiry.js';
+import { getPublishedAdState, recordedEventDate } from '../../../shared/eventExpiry.js';
 import React, { useState, useRef, useEffect } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { 
@@ -67,6 +67,7 @@ export const EventQuickDetailsModal: React.FC<EventQuickDetailsModalProps> = ({
 
   if (!event) return null;
 
+  const canBook = event.showBookingButton === true && getPublishedAdState(event) === 'active';
   const isLiked = user?.likedEventIds.includes(event.id);
   const mediaUrl = event.mediaUrl || event.thumbnailUrl || '';
   const isVideo = event.mediaType === 'video' || /\.(mp4|webm|ogg|mov)$/i.test(mediaUrl);
@@ -78,6 +79,7 @@ export const EventQuickDetailsModal: React.FC<EventQuickDetailsModalProps> = ({
   };
 
   const handleBookClick = (click: React.MouseEvent<HTMLButtonElement>) => {
+    if (!canBook) return;
     recordInteraction(click, 'booking');
     onClose();
     setSelectedBookingEvent(event);
@@ -378,7 +380,7 @@ export const EventQuickDetailsModal: React.FC<EventQuickDetailsModalProps> = ({
           </div>
 
           {/* Sticky Bottom Actions Bar */}
-          <div className="sticky bottom-0 z-20 flex items-center gap-3 p-4 bg-neutral-900/95 backdrop-blur-md border-t border-neutral-800">
+          {canBook && <div className="sticky bottom-0 z-20 flex items-center gap-3 p-4 bg-neutral-900/95 backdrop-blur-md border-t border-neutral-800">
             <button
               onClick={handleBookClick}
               className="flex-1 flex items-center justify-center gap-2 py-3.5 px-6 rounded-2xl bg-gradient-to-r from-[#5B0813] via-[#78101F] to-[#5B0813] text-amber-300 font-black text-sm sm:text-base shadow-xl border border-amber-400/40 hover:brightness-110 transition-all cursor-pointer"
@@ -386,7 +388,7 @@ export const EventQuickDetailsModal: React.FC<EventQuickDetailsModalProps> = ({
               <Ticket className="h-5 w-5" />
               <span>{!event.priceAr?.trim() && !event.priceEn?.trim() ? (lang === 'ar' ? 'احجز باسمك' : 'Book by name') : (lang === 'ar' ? 'احجز تذكرتك الآن' : 'Book Your Ticket Now')}</span>
             </button>
-          </div>
+          </div>}
         </motion.div>
       </div>
 

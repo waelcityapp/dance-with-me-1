@@ -137,6 +137,8 @@ export interface DanceEvent {
   likesCount: number;
   viewsCount?: number;
   showViewsCount?: boolean;
+  /** Admin-granted permission for the ad owner to see the views counter. */
+  showViewsCountToAdvertiser?: boolean;
   isFeatured?: boolean;
   isWeeklyPromo?: boolean;
   isExpiredBy15DaysRule?: boolean; // Calculated or manually overridden

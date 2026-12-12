@@ -155,7 +155,7 @@ function previousAdValues({ submission, event }: AdRenewalDraft): CreateAdDraft 
     locationNameAr: location?.nameAr, locationNameEn: location?.nameEn, addressAr: location?.addressAr, addressEn: location?.addressEn,
     governorateAr: location?.governorateAr, governorateEn: location?.governorateEn, areaAr: location?.areaAr, areaEn: location?.areaEn,
     googleMapsUrl: location?.googleMapsUrl, selectedStyles: event.styles, searchKeywordsText: event.searchKeywords?.join(', '),
-    showViewsCount: event.showViewsCount !== false,
+    showViewsCount: event.showViewsCountToAdvertiser === true,
     subscriptionDays: Math.min(maxAdDays, Math.max(minAdDays, event.adDurationDays || submission.pricing?.days || minAdDays)),
   };
 }
@@ -230,7 +230,7 @@ export const CreateEventPage: React.FC<CreateEventPageProps> = ({ onComplete, on
   const [searchKeywordsText, setSearchKeywordsText] = useState<string>(savedDraft?.searchKeywordsText ?? (editingEvent?.searchKeywords || []).join(', '));
   const [position, setPosition] = useState<number>(savedDraft?.position ?? (editingEvent && editingEvent.position !== undefined ? editingEvent.position : 0));
   const [adNumber, setAdNumber] = useState<string>(savedDraft?.adNumber ?? (editingEvent && editingEvent.adNumber ? editingEvent.adNumber : ''));
-  const [showViewsCount, setShowViewsCount] = useState<boolean>(savedDraft?.showViewsCount ?? (editingEvent ? editingEvent.showViewsCount !== false : true));
+  const [showViewsCount, setShowViewsCount] = useState<boolean>(editingEvent?.showViewsCountToAdvertiser === true);
   const [uploadedFileName, setUploadedFileName] = useState<string | null>(null);
   const [isUploadingMedia, setIsUploadingMedia] = useState(false);
   const [uploadProgress, setUploadProgress] = useState<number>(0);
@@ -691,7 +691,8 @@ export const CreateEventPage: React.FC<CreateEventPageProps> = ({ onComplete, on
         },
         position: position !== undefined ? (Number(position) || 0) : (editingEvent.position || 0),
         adNumber: adNumber || editingEvent.adNumber,
-        showViewsCount
+        showViewsCount: false,
+        showViewsCountToAdvertiser: showViewsCount
       };
 
       if (!await updateEvent(updatedEv, true)) {
@@ -746,7 +747,9 @@ export const CreateEventPage: React.FC<CreateEventPageProps> = ({ onComplete, on
           position: position !== undefined ? (Number(position) || 0) : 0,
           adNumber: adNumber || `ADM-${Date.now()}`,
           adType: adType || undefined,
-          showViewsCount,
+          showViewsCount: false,
+          showViewsCountToAdvertiser: false,
+          showBookingButton: false,
           createdByAdmin: user?.isAdmin || false,
           creatorId: user?.id,
           creatorName: user?.name
@@ -839,7 +842,8 @@ export const CreateEventPage: React.FC<CreateEventPageProps> = ({ onComplete, on
           },
           isFeatured: false,
           isWeeklyPromo: false,
-          showViewsCount,
+          showViewsCount: false,
+          showBookingButton: false,
           adType: adType || undefined
         }}
         onBack={() => {
@@ -1356,7 +1360,8 @@ export const CreateEventPage: React.FC<CreateEventPageProps> = ({ onComplete, on
                       },
                       likesCount: 0,
                       viewsCount: 128,
-                      showViewsCount: showViewsCount,
+                      showViewsCount: false,
+                      showBookingButton: false,
                       isFeatured: false,
                       isWeeklyPromo: false,
                       position: Number(position) || 0,
@@ -2300,12 +2305,12 @@ export const CreateEventPage: React.FC<CreateEventPageProps> = ({ onComplete, on
                   <div className="space-y-1">
                     <label className="text-xs sm:text-sm font-bold text-neutral-900 dark:text-white flex items-center gap-2">
                       <Eye className="h-4 w-4 text-blue-500 shrink-0" />
-                      <span>{lang === 'ar' ? 'إظهار عدد المشاهدات' : 'Show view count'}</span>
+                      <span>{lang === 'ar' ? 'السماح لصاحب الإعلان برؤية عدد المشاهدات' : 'Allow advertiser to view the views count'}</span>
                     </label>
                     <p className="text-[11px] text-neutral-500 dark:text-neutral-400 leading-relaxed max-w-xl">
                       {lang === 'ar'
-                        ? 'اختار إذا كان عدد المشاهدات يظهر للناس أو يفضل متاح ليك وللإدارة فقط.'
-                        : 'Show the view count to everyone, or keep it visible only to you and the admin.'}
+                        ? 'عند التفعيل يظهر العداد لصاحب الإعلان والإدارة فقط. لا يظهر للجمهور.'
+                        : 'When enabled, only the advertiser and admin can see the views count. Never displayed publicly.'}
                     </p>
                   </div>
 

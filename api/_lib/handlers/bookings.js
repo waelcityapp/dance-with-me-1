@@ -148,7 +148,7 @@ export default async function handler(req, res) {
       const eventSnapshot = await eventRef.get();
       if (!eventSnapshot.exists) return reply(res, 404, { error: 'EVENT_NOT_FOUND' });
       const event = eventSnapshot.data() || {};
-      if (getPublishedAdState(event) !== 'active' || event.showBookingButton === false) return reply(res, 409, { error: 'EVENT_UNAVAILABLE' });
+      if (getPublishedAdState(event) !== 'active' || event.showBookingButton !== true) return reply(res, 409, { error: 'EVENT_UNAVAILABLE' });
       const occurrence = bookingOccurrenceId(event);
       if (occurrence !== bookingOccurrenceId(incoming)) return reply(res, 409, { error: 'EVENT_UNAVAILABLE' });
       const quantity = Math.max(1, Math.min(20, Math.trunc(Number(incoming.numberOfIndividuals || 1))));
@@ -202,7 +202,7 @@ export default async function handler(req, res) {
         const current = await tx.get(bookingRef);
         if (current.exists) return;
         const latestEvent = (await tx.get(eventRef)).data();
-        if (getPublishedAdState(latestEvent) !== 'active' || latestEvent.showBookingButton === false
+        if (getPublishedAdState(latestEvent) !== 'active' || latestEvent.showBookingButton !== true
           || occurrence !== bookingOccurrenceId(latestEvent)) throw new Error('EVENT_UNAVAILABLE');
         tx.create(bookingRef, booking);
         if (occurrence) tx.create(ticketScope, { eventId, userId: actor.uid, bookingOccurrenceId: occurrence });

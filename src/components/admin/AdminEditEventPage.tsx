@@ -73,8 +73,8 @@ export const AdminEditEventPage: React.FC<AdminEditEventPageProps> = ({ onComple
   const [adNumber, setAdNumber] = useState<string>(editingEvent?.adNumber || '');
   const [adType, setAdType] = useState<NonNullable<DanceEvent['adType']>>(editingEvent?.adType || 'standard');
   const [isFeatured, setIsFeatured] = useState<boolean>(editingEvent?.isFeatured || false);
-  const [showBookingButton, setShowBookingButton] = useState<boolean>(editingEvent?.showBookingButton !== false);
-  const [showViewsCount, setShowViewsCount] = useState<boolean>(editingEvent?.showViewsCount !== false);
+  const [showBookingButton, setShowBookingButton] = useState<boolean>(editingEvent?.showBookingButton === true);
+  const [showViewsCount, setShowViewsCount] = useState<boolean>(editingEvent?.showViewsCountToAdvertiser === true);
   const [bookingSubtextAr, setBookingSubtextAr] = useState<string>(editingEvent?.bookingSubtextAr || '');
   const [bookingSubtextEn, setBookingSubtextEn] = useState<string>(editingEvent?.bookingSubtextEn || '');
 
@@ -123,8 +123,8 @@ export const AdminEditEventPage: React.FC<AdminEditEventPageProps> = ({ onComple
     setAdNumber(editingEvent.adNumber || '');
     setAdType(editingEvent.adType || 'standard');
     setIsFeatured(editingEvent.isFeatured || false);
-    setShowBookingButton(editingEvent.showBookingButton !== false);
-    setShowViewsCount(editingEvent.showViewsCount !== false);
+    setShowBookingButton(editingEvent.showBookingButton === true);
+    setShowViewsCount(editingEvent.showViewsCountToAdvertiser === true);
     setBookingSubtextAr(editingEvent.bookingSubtextAr || '');
     setBookingSubtextEn(editingEvent.bookingSubtextEn || '');
   }, [editingEvent, onCancel]);
@@ -262,7 +262,8 @@ export const AdminEditEventPage: React.FC<AdminEditEventPageProps> = ({ onComple
         adType,
         isFeatured,
         showBookingButton,
-        showViewsCount,
+        showViewsCount: false,
+        showViewsCountToAdvertiser: showViewsCount,
         bookingSubtextAr: bookingSubtextAr.trim(),
         bookingSubtextEn: bookingSubtextEn.trim(),
         // Saving edits from the admin panel confirms this event is approved for public SEO.
@@ -651,12 +652,12 @@ export const AdminEditEventPage: React.FC<AdminEditEventPageProps> = ({ onComple
               <div>
                 <h5 className="text-xs sm:text-sm font-extrabold text-neutral-900 dark:text-white flex items-center gap-2">
                   <Eye className="w-4 h-4 text-blue-500 shrink-0" />
-                  <span>{lang === 'ar' ? 'إظهار عداد المشاهدات لمستخدمي التطبيق' : 'Show Views Count to App Users'}</span>
+                  <span>{lang === 'ar' ? 'السماح لصاحب الإعلان برؤية عدد المشاهدات' : 'Allow advertiser to view the views count'}</span>
                 </h5>
                 <p className="text-[11px] text-neutral-500 dark:text-neutral-400 mt-1 leading-relaxed">
                   {lang === 'ar'
-                    ? 'عند اختيار (أون) يظهر زر المشاهدات مع العداد لكافة مستخدمي التطبيق. عند (أوف) يتم إخفاء العداد عن الجمهور ويبقى متاحاً لك وللإدارة فقط.'
-                    : 'Toggle whether the views counter badge is publicly visible to users or private for admin/organizer.'}
+                    ? 'عند التفعيل يرى صاحب الإعلان عداد المشاهدات لإعلانه فقط. عند الإيقاف يظهر للإدارة وحدها. لا يظهر للجمهور في الحالتين.'
+                    : 'When enabled, only the ad owner and admin can see this count. When disabled, only admin can see it. Never displayed publicly.'}
                 </p>
               </div>
 
