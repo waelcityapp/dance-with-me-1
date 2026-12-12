@@ -147,6 +147,9 @@ async function reviewRequest(db, requestId, decision, actor, reviewNote, clock) 
       ])];
       const publishedChanges = {
         ...proposal.eventData,
+        showBookingButton: !newOccurrence && proposal.adType !== 'free' && event.showBookingButton === true,
+        showViewsCount: false,
+        showViewsCountToAdvertiser: event.showViewsCountToAdvertiser === true,
         ...(!newOccurrence ? pickFields(event, ['eventDate', 'eventStartTime', 'eventEndDate', 'eventEndTime', 'endDate']) : {}),
         adExpiresAt: expiresAt, adDurationDays: days, adSubmissionId: submission.id,
         lifecycleVersion: adLifecycleVersion, lifecycleDueAt: new Date(adRenewalDeadline(nextExpiry)).toISOString(),

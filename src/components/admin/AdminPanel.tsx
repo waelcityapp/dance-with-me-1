@@ -355,8 +355,8 @@ export const AdminPanel: React.FC = () => {
   }, [events, hasAutoSetPosition]);
   const [adminIsWeeklyPromo, setAdminIsWeeklyPromo] = useState(false);
   const [adminIsFeatured, setAdminIsFeatured] = useState(true);
-  const [adminShowBookingButton, setAdminShowBookingButton] = useState(true);
-  const [adminShowViewsCount, setAdminShowViewsCount] = useState(true);
+  const [adminShowBookingButton, setAdminShowBookingButton] = useState(false);
+  const [adminShowViewsCount, setAdminShowViewsCount] = useState(false);
   const [adminBookingSubtextAr, setAdminBookingSubtextAr] = useState('');
   const [adminBookingSubtextEn, setAdminBookingSubtextEn] = useState('');
   const [adminEventsFilter, setAdminEventsFilter] = useState<'all' | 'paused' | 'active' | 'available'>('all');
@@ -832,7 +832,8 @@ export const AdminPanel: React.FC = () => {
         isWeeklyPromo: !!adminIsWeeklyPromo,
         position: adminPosition ? (Number(adminPosition) || 999999) : 999999,
         showBookingButton: adminShowBookingButton,
-        showViewsCount: adminShowViewsCount,
+        showViewsCount: false,
+      showViewsCountToAdvertiser: adminShowViewsCount,
         bookingSubtextAr: adminBookingSubtextAr.trim(),
         bookingSubtextEn: adminBookingSubtextEn.trim(),
         // Admin-created events are published immediately and may be indexed.
@@ -6257,12 +6258,12 @@ export const AdminPanel: React.FC = () => {
                       <div>
                         <h5 className="text-xs sm:text-sm font-extrabold text-white flex items-center gap-2">
                           <Eye className="w-4 h-4 text-blue-400 shrink-0" />
-                          <span>{lang === 'ar' ? 'إظهار عداد المشاهدات لمستخدمي التطبيق' : 'Show Views Count to App Users'}</span>
+                          <span>{lang === 'ar' ? 'السماح لصاحب الإعلان برؤية عدد المشاهدات' : 'Allow advertiser to view the views count'}</span>
                         </h5>
                         <p className="text-[11px] text-neutral-400 mt-1 leading-relaxed">
                           {lang === 'ar'
-                            ? 'عند اختيار (أون) يظهر زر المشاهدات مع العداد لكافة مستخدمي التطبيق. عند (أوف) يتم إخفاء العداد عن الجمهور ويبقى متاحاً لك وللإدارة فقط.'
-                            : 'Toggle whether the views counter badge is publicly visible to users or private for admin/organizer.'}
+                            ? 'عند التفعيل يرى صاحب الإعلان عداد المشاهدات لإعلانه فقط. عند الإيقاف يظهر للإدارة وحدها. لا يظهر للجمهور في الحالتين.'
+                            : 'When enabled, only the ad owner and admin can see this count. When disabled, only admin can see it. Never displayed publicly.'}
                         </p>
                       </div>
 
@@ -6752,7 +6753,8 @@ export const AdminPanel: React.FC = () => {
                             priceAr: adminPriceAr.trim(),
                             priceEn: adminPriceEn.trim(),
                             showBookingButton: adminShowBookingButton,
-                            showViewsCount: adminShowViewsCount,
+                            showViewsCount: false,
+      showViewsCountToAdvertiser: adminShowViewsCount,
                             location: {
                               nameAr: adminLocationNameAr.trim(),
                               nameEn: adminLocationNameEn.trim(),

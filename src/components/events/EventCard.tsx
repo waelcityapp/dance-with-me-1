@@ -186,7 +186,7 @@ export const EventCard: React.FC<EventCardProps> = ({ event, index, onOpenMap, o
       }`} />
 
       {/* Top Header Labeling to mark beginning of the ad container */}
-      <div className={`px-4 py-2.5 flex items-center justify-between text-[11px] font-black tracking-wide uppercase border-b select-none shrink-0 ${
+      <div className={`px-4 py-2.5 min-h-[40px] flex items-center justify-between text-[11px] font-black tracking-wide uppercase border-b select-none shrink-0 ${
         displayAdType === 'vip'
           ? 'bg-gradient-to-r from-amber-500/15 via-amber-500/5 to-transparent border-amber-500/20 text-amber-700 dark:text-amber-400'
           : 'bg-neutral-100/70 dark:bg-neutral-950/40 border-neutral-200 dark:border-white/5 text-neutral-500 dark:text-neutral-400'
@@ -197,12 +197,7 @@ export const EventCard: React.FC<EventCardProps> = ({ event, index, onOpenMap, o
               <Crown className="h-3.5 w-3.5 text-amber-500 animate-pulse" />
               <span>{lang === 'ar' ? 'إعلان مميز VIP' : 'VIP FEATURED AD'}</span>
             </>
-          ) : (
-            <>
-              <Sparkles className="h-3.5 w-3.5 text-neutral-400" />
-              <span>{lang === 'ar' ? 'إعلان عادي' : 'STANDARD AD'}</span>
-            </>
-          )}
+          ) : null}
         </div>
         <div className="text-[10px] font-mono opacity-60">
           {event.adNumber ? `${lang === 'ar' ? 'رقم الإعلان' : 'AD'} #${event.adNumber}` : ''}
@@ -605,10 +600,9 @@ export const EventCard: React.FC<EventCardProps> = ({ event, index, onOpenMap, o
             {/* Views Counter Badge */}
             {(() => {
               const isAdmin = !!user?.isAdmin;
-              const isViewsVisible = event.showViewsCount !== false;
-              
-              if (!isViewsVisible && !isAdmin) return null;
-              if (hideAdminControls && !isAdmin && !isViewsVisible) return null;
+              const isViewsVisible = event.showViewsCountToAdvertiser === true;
+              const canAdvertiserView = Boolean(user?.id && event.creatorId === user.id && isViewsVisible);
+              if (isAdPreview || (!isAdmin && !canAdvertiserView)) return null;
 
               if (isAdmin) {
                 return (
@@ -626,7 +620,7 @@ export const EventCard: React.FC<EventCardProps> = ({ event, index, onOpenMap, o
                     }`}
                     title={
                       !isViewsVisible
-                        ? (lang === 'ar' ? '🔒 عداد المشاهدات مخفي عن الجمهور (مرئي للإدارة فقط) - انقر لعرض تقرير الإحصائيات 📊' : '🔒 Views count is hidden from users (Admin only) - Click for analytics 📊')
+                        ? (lang === 'ar' ? '🔒 عداد المشاهدات متاح للإدارة فقط - انقر لعرض تقرير الإحصائيات 📊' : '🔒 Views count is admin-only - Click for analytics 📊')
                         : (lang === 'ar' ? 'انقر لعرض تفاصيل وإحصائيات مشاهدات الإعلان (خاص بالإدارة) 📊' : 'Click to view ad views analytics (Admin only) 📊')
                     }
                   >
@@ -648,7 +642,7 @@ export const EventCard: React.FC<EventCardProps> = ({ event, index, onOpenMap, o
                 );
               }
 
-              // Regular public display badge (without admin analytics modal trigger)
+              // Only the authorized advertiser sees this count (without the admin report).
               return (
                 <div
                   className="flex h-10 items-center justify-center gap-1.5 rounded-xl px-2.5 sm:px-3 text-xs font-bold bg-blue-500/10 text-blue-600 dark:text-blue-400 border border-blue-500/20 shadow-2xs select-none shrink-0"
@@ -753,7 +747,7 @@ export const EventCard: React.FC<EventCardProps> = ({ event, index, onOpenMap, o
           </div>
 
           {/* Row 2: Book Now & Price/Promo Subtext (Full Width) */}
-          {active && event.showBookingButton !== false && (() => {
+          {active && event.showBookingButton === true && (() => {
             const rawSubtext = lang === 'ar'
               ? (event.bookingSubtextAr || event.priceAr || event.bookingSubtextEn || event.priceEn)
               : (event.bookingSubtextEn || event.priceEn || event.bookingSubtextAr || event.priceAr);

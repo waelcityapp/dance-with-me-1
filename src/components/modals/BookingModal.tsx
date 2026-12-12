@@ -96,7 +96,7 @@ export const BookingModal: React.FC = () => {
     return () => { cancelled = true; };
   }, [individuals, marketerCodeStatus, marketerCodeInput, selectedBookingEvent?.id]);
 
-  if (!selectedBookingEvent) return null;
+  if (!selectedBookingEvent || selectedBookingEvent.showBookingButton !== true) return null;
 
   // Extract event price and parse it to numerical value
   const parsePrice = (priceStrAr: string, priceStrEn: string): number => {
