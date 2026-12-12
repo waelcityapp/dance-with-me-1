@@ -138,7 +138,7 @@ export const EventQuickDetailsModal: React.FC<EventQuickDetailsModalProps> = ({
               >
                 <Share2 className="h-4 w-4" />
               </button>
-              <button
+              {event.adType !== 'free' && <button
                 onClick={() => toggleLikeEvent(event.id)}
                 className={`p-2 rounded-full bg-neutral-800 hover:bg-neutral-700 transition-colors ${
                   isLiked ? 'text-red-500' : 'text-neutral-300 hover:text-red-400'
@@ -146,7 +146,7 @@ export const EventQuickDetailsModal: React.FC<EventQuickDetailsModalProps> = ({
                 title={lang === 'ar' ? 'إعجاب' : 'Like'}
               >
                 <Heart className={`h-4 w-4 ${isLiked ? 'fill-red-500' : ''}`} />
-              </button>
+              </button>}
               <button
                 onClick={onClose}
                 className="p-2 rounded-full bg-neutral-800 hover:bg-neutral-700 text-neutral-300 hover:text-white transition-colors"
@@ -156,6 +156,11 @@ export const EventQuickDetailsModal: React.FC<EventQuickDetailsModalProps> = ({
             </div>
           </div>
 
+          {event.adType === 'free' && (
+            <p className="px-4 py-2 text-center text-xs text-neutral-300">
+              {lang === 'ar' ? 'الإضافة للمفضلة متاحة للإعلانات المدفوعة فقط.' : 'Adding to favorites is available for paid ads only.'}
+            </p>
+          )}
           {/* Scrollable Modal Body */}
           <div className="overflow-y-auto p-4 sm:p-6 space-y-5">
             {/* Media Box */}

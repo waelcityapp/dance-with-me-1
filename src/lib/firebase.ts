@@ -415,6 +415,7 @@ export async function setEventFavorite(
     const alreadyFavorite = (profile.get('likedEventIds') || []).includes(eventId);
     if (alreadyFavorite === favorite) return;
     if (favorite && !event.exists()) throw new Error('AD_UNAVAILABLE');
+    if (favorite && event.get('adType') === 'free') throw new Error('FAVORITES_PAID_ADS_ONLY');
     transaction.update(profileRef, { likedEventIds: favorite ? arrayUnion(eventId) : arrayRemove(eventId) });
     if (event.exists()) {
       const storedCount = event.get('likesCount');

@@ -1005,6 +1005,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const toggleLikeEvent = async (eventId: string, eventElement?: HTMLElement) => {
+    if (events.find(event => event.id === eventId)?.adType === 'free' && !user?.likedEventIds.includes(eventId)) return;
     if (!user) {
       openGuestAlert('favorite');
       return;

@@ -734,7 +734,7 @@ export const EventCard: React.FC<EventCardProps> = ({ event, index, onOpenMap, o
                   <Trash2 className="h-4 w-4 text-red-500 group-hover:text-white" />
                   <span>{lang === 'ar' ? 'إزالة' : 'Remove'}</span>
                 </motion.button>
-              ) : (
+              ) : displayAdType !== 'free' ? (
                 <motion.button
                   whileHover={{ scale: 1.05 }}
                   whileTap={{ scale: 0.95 }}
@@ -748,9 +748,14 @@ export const EventCard: React.FC<EventCardProps> = ({ event, index, onOpenMap, o
                   <Heart className={`h-4 w-4 ${isLiked ? 'fill-current' : ''}`} />
                   <span className="font-mono">{String(event.likesCount || 0)}</span>
                 </motion.button>
-              )}
+              ) : null}
             </div>
           </div>
+          {displayAdType === 'free' && !isFavoritesTab && (
+            <p className="w-full text-center text-xs text-neutral-600 dark:text-neutral-300">
+              {lang === 'ar' ? 'الإضافة للمفضلة متاحة للإعلانات المدفوعة فقط.' : 'Adding to favorites is available for paid ads only.'}
+            </p>
+          )}
 
           {/* Row 2: Book Now & Price/Promo Subtext (Full Width) */}
           {active && event.showBookingButton !== false && (() => {
