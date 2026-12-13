@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { ArrowLeft, ArrowRight, BadgeCheck, Ban, Copy, Search, Settings, UserCheck, Users, Wallet, X } from 'lucide-react';
 import { doc, setDoc } from 'firebase/firestore';
 import { useApp } from '../../context/AppContext';
@@ -14,14 +14,6 @@ interface MarketersManagementProps {
 
 const normalize = (value?: string) => (value || '').trim().toLowerCase();
 const normalizeSearch = (value?: string) => normalize(value).replace(/[\s-]/g, '');
-const OWNER_REFERENCE = 'CE1000';
-const FIRST_ACCOUNT_NUMBER = 10001;
-const isOfficialReference = (value?: string) => /^CE\d{5,}$/.test(String(value || '').trim());
-const getReferenceNumber = (value?: string) => {
-  const match = String(value || '').trim().match(/^CE-?(\d{5,})$/);
-  return match ? Number(match[1]) : null;
-};
-
 const createMarketingCode = (users: UserProfile[]) => {
   const existing = new Set(users.map((u) => normalize(u.marketerCode)));
   const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -72,7 +64,7 @@ export const MarketersManagement: React.FC<MarketersManagementProps> = ({ onBack
   const [statusReason, setStatusReason] = useState('');
   const [statusMessage, setStatusMessage] = useState('');
   const [settingsMarketer, setSettingsMarketer] = useState<UserProfile | null>(null);
-  const migrationStarted = useRef(false);
+
 
   useEffect(() => {
     const unsubscribe = subscribeToAllUsers(
@@ -90,12 +82,10 @@ export const MarketersManagement: React.FC<MarketersManagementProps> = ({ onBack
               phone: adminUser.phone || storedOwner.phone,
               avatar: adminUser.avatar || storedOwner.avatar,
               isAdmin: true,
-              accountReference: OWNER_REFERENCE,
             };
           } else {
             nextUsers.unshift({
               ...adminUser,
-              accountReference: OWNER_REFERENCE,
             });
           }
         }
@@ -110,106 +100,6 @@ export const MarketersManagement: React.FC<MarketersManagementProps> = ({ onBack
     );
     return unsubscribe;
   }, [lang, adminUser?.id, adminUser?.email, adminUser?.name, adminUser?.phone, adminUser?.avatar, adminUser?.isAdmin]);
-
-  useEffect(() => {
-    if (!adminUser?.isAdmin || !adminUser.id || loading || users.length === 0 || migrationStarted.current) return;
-
-    const ownerIndex = findOwnerIndex(users, adminUser);
-    const ownerInList = ownerIndex >= 0 ? users[ownerIndex] : null;
-    const ownerDocumentId = ownerInList?.id || adminUser.id;
-
-    const needsMigration = users.some((item) => {
-      if (item === ownerInList) return item.accountReference !== OWNER_REFERENCE;
-      const current = String(item.accountReference || '').trim();
-      return !isOfficialReference(current);
-    });
-
-    if (!needsMigration && ownerInList?.accountReference === OWNER_REFERENCE) return;
-    migrationStarted.current = true;
-
-    const migrateExistingUsers = async () => {
-      setMessage(lang === 'ar'
-        ? 'جاري تحديث أرقام الحسابات إلى الصيغة الجديدة بدون شرطة...'
-        : 'Updating account numbers to the new dashless format...');
-
-      let updatedCount = 0;
-      const failedAccounts: string[] = [];
-
-      try {
-        await setDoc(doc(db, 'users', ownerDocumentId), {
-          accountReference: OWNER_REFERENCE,
-          accountReferenceCreatedAt: ownerInList?.accountReference ? (ownerInList as any).accountReferenceCreatedAt || new Date().toISOString() : new Date().toISOString(),
-          accountReferenceUpdatedAt: new Date().toISOString(),
-          isAdmin: true,
-        }, { merge: true });
-        if (ownerInList?.accountReference !== OWNER_REFERENCE) updatedCount += 1;
-      } catch (error) {
-        console.error('Failed to reserve owner account reference:', error);
-        failedAccounts.push(adminUser.name || adminUser.email || adminUser.id);
-      }
-
-      const sortedUsers = [...users]
-        .filter((item) => item !== ownerInList && item.id !== ownerDocumentId)
-        .sort((a, b) => {
-          const aTime = new Date(a.createdAt || 0).getTime();
-          const bTime = new Date(b.createdAt || 0).getTime();
-          return aTime - bTime;
-        });
-
-      const existingNumbers = sortedUsers
-        .map((item) => getReferenceNumber(item.accountReference) || 0)
-        .filter((value) => Number.isFinite(value) && value >= FIRST_ACCOUNT_NUMBER);
-
-      let lastNumber = existingNumbers.length > 0
-        ? Math.max(...existingNumbers)
-        : FIRST_ACCOUNT_NUMBER - 1;
-
-      for (const item of sortedUsers) {
-        const current = String(item.accountReference || '').trim();
-        if (isOfficialReference(current)) continue;
-
-        const existingNumber = getReferenceNumber(current);
-        const numberToUse = existingNumber ?? (lastNumber + 1);
-        const accountReference = `CE${numberToUse}`;
-
-        try {
-          await setDoc(doc(db, 'users', item.id), {
-            accountReference,
-            accountReferenceCreatedAt: (item as any).accountReferenceCreatedAt || new Date().toISOString(),
-            accountReferenceUpdatedAt: new Date().toISOString(),
-          }, { merge: true });
-          lastNumber = Math.max(lastNumber, numberToUse);
-          updatedCount += 1;
-        } catch (error) {
-          console.error(`Failed to migrate account reference for ${item.id}:`, error);
-          failedAccounts.push(item.name || item.email || item.id);
-        }
-      }
-
-      try {
-        await setDoc(doc(db, 'system_counters', 'user_account_reference'), {
-          lastNumber: Math.max(lastNumber, FIRST_ACCOUNT_NUMBER - 1),
-          updatedAt: new Date().toISOString(),
-        }, { merge: true });
-      } catch (error) {
-        console.error('Failed to update account reference counter:', error);
-        failedAccounts.push(lang === 'ar' ? 'عداد الأرقام' : 'account counter');
-      }
-
-      if (failedAccounts.length === 0) {
-        setMessage(lang === 'ar'
-          ? `تم تحديث أرقام الحسابات بنجاح (${updatedCount} تحديث). رقم صاحب التطبيق CE1000.`
-          : `Account numbers updated successfully (${updatedCount} updates). Owner number is CE1000.`);
-      } else {
-        setMessage(lang === 'ar'
-          ? `تم تحديث معظم الحسابات (${updatedCount} تحديث)، وتعذر تحديث ${failedAccounts.length} فقط.`
-          : `Most accounts were updated (${updatedCount} updates); only ${failedAccounts.length} updates failed.`);
-        migrationStarted.current = false;
-      }
-    };
-
-    void migrateExistingUsers();
-  }, [adminUser, lang, loading, users]);
 
   const filteredUsers = useMemo(() => {
     const q = normalizeSearch(query);
@@ -254,7 +144,7 @@ export const MarketersManagement: React.FC<MarketersManagementProps> = ({ onBack
       const ref = doc(db, 'users', target.id);
       if (mode === 'activate') {
         const marketerCode = target.marketerCode || createMarketingCode(users);
-        const accountReference = target.accountReference || await ensureAccountReference(target.id, target.email);
+        const accountReference = target.accountReference || await ensureAccountReference(target.id);
 
         if (!accountReference) {
           throw new Error('Could not assign account reference');
@@ -460,7 +350,12 @@ export const MarketersManagement: React.FC<MarketersManagementProps> = ({ onBack
                       <div className="mt-1 grid gap-0.5 text-xs text-neutral-500 dark:text-neutral-400 break-all">
                         <span>{item.phone || '—'} · {item.email || '—'}</span>
                         <span className="font-mono font-bold text-amber-600 dark:text-amber-400">
-                          {lang === 'ar' ? 'رقم الحساب:' : 'Account ref:'} {item.accountReference || (lang === 'ar' ? 'جاري الإنشاء...' : 'Assigning...')}
+                          {lang === 'ar' ? 'رقم الحساب:' : 'Account ref:'} {item.accountReference || <button type="button" className="underline" disabled={!!actionUserId} onClick={async () => {
+                            setActionUserId(item.id);
+                            const assigned = await ensureAccountReference(item.id);
+                            setActionUserId(null);
+                            setMessage(assigned || (lang === 'ar' ? 'تعذر إصدار الرقم، راجع صلاحيات المالك.' : 'Unable to assign number. Check owner access.'));
+                          }}>{lang === 'ar' ? 'إصدار رقم للحساب' : 'Assign account number'}</button>}
                         </span>
                         <span className="font-mono text-[10px] opacity-70">ID: {item.id}</span>
                       </div>

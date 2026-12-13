@@ -437,6 +437,10 @@ export async function saveUserToFirestore(user: UserProfile): Promise<boolean> {
     const userId = String(user.id).trim();
     const docRef = doc(db, COLLECTIONS.USERS, userId);
     const { password: _discardedPassword, likedEventIds: _serverFavorites, ...userWithoutPassword } = user;
+    // Profile edits must never overwrite server-assigned references.
+    for (const field of ['accountReference', 'accountReferenceCreatedAt', 'accountReferenceUpdatedAt']) {
+      Reflect.deleteProperty(userWithoutPassword, field);
+    }
     // A profile loaded on another device may contain stale read receipts.
     Reflect.deleteProperty(userWithoutPassword, 'notificationReads');
     Reflect.deleteProperty(userWithoutPassword, 'previewNotificationReads');

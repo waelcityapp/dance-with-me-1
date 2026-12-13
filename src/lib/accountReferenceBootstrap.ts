@@ -1,104 +1,35 @@
 import { onAuthStateChanged } from 'firebase/auth';
-import { collection, doc, getDocs, onSnapshot, runTransaction } from 'firebase/firestore';
+import { doc, onSnapshot } from 'firebase/firestore';
 import { auth, db } from './firebase';
 
-const COUNTER_COLLECTION = 'system_counters';
-const COUNTER_DOCUMENT = 'user_account_reference';
-const FIRST_ACCOUNT_NUMBER = 10001;
 const LOCAL_USER_KEY = 'dwm_user_v1';
-const OWNER_ACCOUNT_REFERENCE = 'CE1000';
-const ADMIN_EMAIL = (((import.meta as any).env.VITE_ADMIN_EMAIL as string | undefined)?.trim().toLowerCase()) || 'waelvts@gmail.com';
-
-const completedUserIds = new Set<string>();
-const inFlightUserIds = new Set<string>();
-let legacyBackfillStarted = false;
 let liveUserId: string | null = null;
 let stopLiveUserSync: (() => void) | null = null;
+const pending = new Map<string, Promise<string | null>>();
 
-const isNumberedReference = (value?: string) => /^CE\d{5,}$/.test(String(value || '').trim());
-const getLegacyNumber = (value?: string) => {
-  const match = String(value || '').trim().match(/^CE-(\d{5,})$/);
-  return match ? Number(match[1]) : null;
-};
-const isOwner = (email?: string) => String(email || '').trim().toLowerCase() === ADMIN_EMAIL;
-
-export async function ensureAccountReference(userId: string, email?: string): Promise<string | null> {
-  const cleanUserId = String(userId || '').trim();
-  const cleanEmail = String(email || '').trim().toLowerCase();
-  if (!cleanUserId) return null;
-
-  if (inFlightUserIds.has(cleanUserId)) return null;
-  inFlightUserIds.add(cleanUserId);
-
-  try {
-    const userRef = doc(db, 'users', cleanUserId);
-    const counterRef = doc(db, COUNTER_COLLECTION, COUNTER_DOCUMENT);
-
-    const accountReference = await runTransaction(db, async (transaction) => {
-      const userSnapshot = await transaction.get(userRef);
-      const storedEmail = userSnapshot.exists()
-        ? String(userSnapshot.data()?.email || '').trim().toLowerCase()
-        : '';
-      const effectiveEmail = cleanEmail || storedEmail;
-      const currentReference = userSnapshot.exists()
-        ? String(userSnapshot.data()?.accountReference || '').trim()
-        : '';
-
-      if (isOwner(effectiveEmail)) {
-        if (currentReference !== OWNER_ACCOUNT_REFERENCE) {
-          transaction.set(userRef, {
-            id: cleanUserId,
-            accountReference: OWNER_ACCOUNT_REFERENCE,
-            accountReferenceCreatedAt: userSnapshot.data()?.accountReferenceCreatedAt || new Date().toISOString(),
-            accountReferenceUpdatedAt: new Date().toISOString(),
-          }, { merge: true });
-        }
-        return OWNER_ACCOUNT_REFERENCE;
-      }
-
-      if (isNumberedReference(currentReference)) return currentReference;
-
-      const legacyNumber = getLegacyNumber(currentReference);
-      if (legacyNumber !== null) {
-        const migratedReference = `CE${legacyNumber}`;
-        transaction.set(userRef, {
-          accountReference: migratedReference,
-          accountReferenceUpdatedAt: new Date().toISOString(),
-        }, { merge: true });
-        return migratedReference;
-      }
-
-      const counterSnapshot = await transaction.get(counterRef);
-      const storedLastNumber = counterSnapshot.exists()
-        ? Number(counterSnapshot.data()?.lastNumber)
-        : FIRST_ACCOUNT_NUMBER - 1;
-      const safeLastNumber = Number.isFinite(storedLastNumber)
-        ? Math.max(storedLastNumber, FIRST_ACCOUNT_NUMBER - 1)
-        : FIRST_ACCOUNT_NUMBER - 1;
-      const nextNumber = safeLastNumber + 1;
-      const nextReference = `CE${nextNumber}`;
-      const now = new Date().toISOString();
-
-      transaction.set(counterRef, { lastNumber: nextNumber, updatedAt: now }, { merge: true });
-      transaction.set(userRef, {
-        id: cleanUserId,
-        accountReference: nextReference,
-        accountReferenceCreatedAt: now,
-      }, { merge: true });
-
-      return nextReference;
+export function ensureAccountReference(userId: string): Promise<string | null> {
+  const actor = auth.currentUser;
+  if (!actor || !userId) return Promise.resolve(null);
+  const key = actor.uid + ':' + userId;
+  const existing = pending.get(key);
+  if (existing) return existing;
+  const request = actor.getIdToken().then(async token => {
+    const response = await fetch('/api/account-reference', {
+      method: 'POST',
+      headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ userId }),
     });
-
-    completedUserIds.add(cleanUserId);
-    syncCachedReference(cleanUserId, accountReference);
-    scheduleProfileBadgeRender();
+    if (!response.ok) throw new Error('REFERENCE_' + response.status);
+    const { accountReference } = await response.json();
+    if (typeof accountReference !== 'string') throw new Error('REFERENCE_MISSING');
+    syncCachedReference(userId, accountReference);
     return accountReference;
-  } catch (error) {
-    console.warn('Unable to assign CityEve account reference:', error);
+  }).catch(error => {
+    console.warn('Could not assign account reference', error);
     return null;
-  } finally {
-    inFlightUserIds.delete(cleanUserId);
-  }
+  }).finally(() => pending.delete(key));
+  pending.set(key, request);
+  return request;
 }
 
 function readCachedUser(): any | null {
@@ -119,7 +50,8 @@ function writeCachedUser(nextUser: any) {
 }
 
 function syncCachedReference(userId: string, accountReference: string | null) {
-  if (!accountReference) return;
+  if (!accountReference || auth.currentUser?.uid !== userId) return;
+  window.dispatchEvent(new CustomEvent('cityeve-reference', { detail: { userId, accountReference } }));
   const cachedUser = readCachedUser();
   if (cachedUser?.id === userId && cachedUser.accountReference !== accountReference) {
     writeCachedUser({ ...cachedUser, accountReference });
@@ -133,11 +65,33 @@ function ensureLiveUserSync(userId: string) {
   if (stopLiveUserSync) stopLiveUserSync();
   liveUserId = cleanUserId;
 
-  stopLiveUserSync = onSnapshot(
+  let attempted = false;
+  let retry: number | undefined;
+  let published = '';
+  const unsubscribe = onSnapshot(
     doc(db, 'users', cleanUserId),
+    { includeMetadataChanges: true },
     (snapshot) => {
       if (!snapshot.exists()) return;
+      if (auth.currentUser?.uid !== cleanUserId) return;
       const firestoreUser = snapshot.data();
+      // Wait for the saved profile, including registrations completed after auth.
+      if (!snapshot.metadata.fromCache && !snapshot.metadata.hasPendingWrites) {
+        const ref = String(firestoreUser.accountReference || '').trim();
+        if (ref && !ref.startsWith('CE-') && published !== ref) {
+          published = ref;
+          syncCachedReference(cleanUserId, ref);
+        } else if ((!ref || ref.startsWith('CE-')) && !attempted) {
+          attempted = true;
+          void ensureAccountReference(cleanUserId).then(value => {
+            // One retry for a transient outage, never an idle polling loop.
+            if (value || published || stopLiveUserSync !== stop) return;
+            retry = window.setTimeout(() => {
+              if (!published && auth.currentUser?.uid === cleanUserId) void ensureAccountReference(cleanUserId);
+            }, 3000);
+          });
+        }
+      }
       const cachedUser = readCachedUser();
       if (!cachedUser || cachedUser.id !== cleanUserId) return;
 
@@ -173,58 +127,11 @@ function ensureLiveUserSync(userId: string) {
     },
     (error) => console.warn('Unable to sync current CityEve user status:', error)
   );
-}
-
-const ensureCachedUserReference = () => {
-  const cachedUser = readCachedUser();
-  if (!cachedUser) return;
-
-  const id = String(cachedUser?.id || '').trim();
-  const email = String(cachedUser?.email || '').trim().toLowerCase();
-  const current = String(cachedUser?.accountReference || '').trim();
-  if (!id) return;
-
-  ensureLiveUserSync(id);
-
-  if (isOwner(email)) void backfillLegacyUsers();
-
-  const alreadyCorrect = isOwner(email)
-    ? current === OWNER_ACCOUNT_REFERENCE
-    : isNumberedReference(current);
-
-  if (completedUserIds.has(id) || alreadyCorrect) {
-    scheduleProfileBadgeRender();
-    return;
+  function stop() {
+    window.clearTimeout(retry);
+    unsubscribe();
   }
-
-  void ensureAccountReference(id, email);
-};
-
-async function backfillLegacyUsers() {
-  if (legacyBackfillStarted) return;
-  legacyBackfillStarted = true;
-
-  try {
-    const snapshot = await getDocs(collection(db, 'users'));
-    const users = snapshot.docs.map((userDoc) => ({
-      id: userDoc.id,
-      ...userDoc.data(),
-    })) as Array<{ id: string; email?: string; accountReference?: string; createdAt?: string }>;
-
-    users.sort((a, b) => new Date(a.createdAt || 0).getTime() - new Date(b.createdAt || 0).getTime());
-
-    for (const user of users) {
-      const current = String(user.accountReference || '').trim();
-      const email = String(user.email || '').trim().toLowerCase();
-      const needsReference = isOwner(email)
-        ? current !== OWNER_ACCOUNT_REFERENCE
-        : !isNumberedReference(current);
-      if (needsReference) await ensureAccountReference(user.id, email);
-    }
-  } catch (error) {
-    console.warn('Unable to backfill legacy CityEve account references:', error);
-    legacyBackfillStarted = false;
-  }
+  stopLiveUserSync = stop;
 }
 
 function ensureWalletTab(hasMarketerHistory: boolean, lang: 'ar' | 'en') {
@@ -371,15 +278,14 @@ function scheduleProfileBadgeRender() {
 }
 
 onAuthStateChanged(auth, (firebaseUser) => {
-  if (!firebaseUser?.uid) return;
-  const email = String(firebaseUser.email || '').trim().toLowerCase();
-  ensureLiveUserSync(firebaseUser.uid);
-  void ensureAccountReference(firebaseUser.uid, email);
-  if (isOwner(email)) void backfillLegacyUsers();
+  stopLiveUserSync?.();
+  stopLiveUserSync = null;
+  liveUserId = null;
+  if (firebaseUser) ensureLiveUserSync(firebaseUser.uid);
 });
 
-ensureCachedUserReference();
-window.setInterval(ensureCachedUserReference, 5000);
+// Local badge rendering only. No database work on a timer.
+window.setInterval(scheduleProfileBadgeRender, 5000);
 
 const observer = new MutationObserver(scheduleProfileBadgeRender);
 observer.observe(document.documentElement, { childList: true, subtree: true });

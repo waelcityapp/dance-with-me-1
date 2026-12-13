@@ -157,10 +157,14 @@ service cloud.firestore {
 
     match /users/{userId} {
       allow read, delete: if isAdmin() || (isSignedIn() && request.auth.uid == userId);
-      allow create: if isAdmin() || (isSignedIn() && request.auth.uid == userId
-        && request.resource.data.get('isAdmin', false) == false);
-      allow update: if isAdmin() || (isSignedIn() && request.auth.uid == userId
-        && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['isAdmin']));
+      // Only the server assigns account numbers, including manual owner repairs.
+      allow create: if !request.resource.data.keys().hasAny(['accountReference', 'accountReferenceCreatedAt', 'accountReferenceUpdatedAt'])
+        && (isAdmin() || (isSignedIn() && request.auth.uid == userId
+          && request.resource.data.get('isAdmin', false) == false));
+      allow update: if !request.resource.data.diff(resource.data).affectedKeys()
+          .hasAny(['accountReference', 'accountReferenceCreatedAt', 'accountReferenceUpdatedAt'])
+        && (isAdmin() || (isSignedIn() && request.auth.uid == userId
+          && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['isAdmin'])));
     }
 
     match /app_assets/{assetId} {

@@ -598,6 +598,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return success;
   };
 
+  useEffect(() => {
+    const sync = (event: Event) => {
+      const { userId, accountReference } = (event as CustomEvent).detail;
+      setUser(previous => previous?.id === userId && previous && previous.accountReference !== accountReference
+        ? { ...previous, accountReference } : previous);
+    };
+    window.addEventListener('cityeve-reference', sync);
+    return () => window.removeEventListener('cityeve-reference', sync);
+  }, []);
+
   // Save other state to localStorage whenever state changes
 
   useEffect(() => {
