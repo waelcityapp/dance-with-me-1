@@ -195,8 +195,10 @@ export const EventCard: React.FC<EventCardProps> = ({ event, index, onOpenMap, o
           {displayAdType === 'vip' ? (
             <>
               <Crown className="h-3.5 w-3.5 text-amber-500 animate-pulse" />
-              <span>{lang === 'ar' ? 'إعلان مميز VIP' : 'VIP FEATURED AD'}</span>
+              <span>{lang === 'ar' ? 'إعلان VIP' : 'VIP AD'}</span>
             </>
+          ) : displayAdType === 'standard' ? (
+            <span>{lang === 'ar' ? 'إعلان مميز' : 'Featured ad'}</span>
           ) : null}
         </div>
         <div className="text-[10px] font-mono opacity-60">

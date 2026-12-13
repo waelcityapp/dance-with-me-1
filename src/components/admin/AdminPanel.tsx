@@ -2047,7 +2047,7 @@ export const AdminPanel: React.FC = () => {
                 {adminSection === 'users' && (lang === 'ar' ? 'البحث عن الحسابات بالأرقام السرية أو الإيميل، تجميد أو حذف الأعضاء.' : 'Audit member profiles, passwords, registration dates, suspend or delete records.')}
                 {adminSection === 'security' && (lang === 'ar' ? 'تغيير العبارة السرية، مراقبة محاولات الاختراق، عناوين الـ IP للمهاجمين.' : 'Update VIP secret code, monitor unauthorized access logs, and block IPs.')}
                 {adminSection === 'branding' && (lang === 'ar' ? 'تعديل وتخصيص أسماء التطبيق وشعاراته وأيقوناته وروابط الاتصال.' : 'Modify app names, icons, brand logos, support contact phone, and other static assets.')}
-                {adminSection === 'pricing' && (lang === 'ar' ? 'تعديل وتحديد قيمة حجز الإعلان المميز والعادي لكل أسبوع أو يوم.' : 'Configure prices for VIP and Standard ads per week/day, and set video surcharge.')}
+                {adminSection === 'pricing' && (lang === 'ar' ? 'تعديل وتحديد قيمة حجز إعلان VIP والإعلان المميز لكل أسبوع أو يوم.' : 'Configure prices for VIP and Featured ads per week/day, and set video surcharge.')}
                 {adminSection === 'analytics' && (lang === 'ar' ? 'تحليل حركة المرور الحية، واهتمامات الراقصين بالأنماط المختلفة.' : 'Live traffic insights, style-specific popularity heatmaps, and click rates.')}
                 {adminSection === 'create_ad_admin' && (lang === 'ar' ? 'نموذج لوحة الإدارة المتكامل لإنشاء ونشر الفعاليات وتثبيتها وتحديد ترتيب ظهورها.' : 'Admin panel integrated form to compose, publish, pin, and prioritize events directly.')}
                 {adminSection === 'bookings' && (lang === 'ar' ? 'التحقق من إيصالات تحويل فودافون كاش وإنستاباي ومطابقة المبالغ وإصدار الباركود.' : 'Verify transfer receipts, match paid amounts, and activate barcodes/entry keys.')}
@@ -3630,7 +3630,7 @@ export const AdminPanel: React.FC = () => {
                                     )}
                                   </div>
                                   <h4 className="font-bold text-white text-sm mt-1">
-                                    {lang === 'ar' ? (pos <= 19 ? 'مساحة إعلانية VIP متاحة' : 'مساحة إعلانية عادية متاحة') : (pos <= 19 ? 'Available VIP Ad Slot' : 'Available Normal Ad Slot')}
+                                    {lang === 'ar' ? (pos <= 19 ? 'مساحة إعلانية VIP متاحة' : 'مساحة إعلانية مميزة متاحة') : (pos <= 19 ? 'Available VIP Ad Slot' : 'Available Featured Ad Slot')}
                                   </h4>
                                 </div>
                               </div>
@@ -5101,7 +5101,7 @@ export const AdminPanel: React.FC = () => {
               <span>{lang === 'ar' ? '💰 التحكم في أسعار الإعلانات' : '💰 Manage Ad Prices'}</span>
             </h3>
             <p className="text-xs text-neutral-600 dark:text-neutral-400 mb-6">
-              {lang === 'ar' ? 'تعديل وتحديد قيمة حجز الإعلان المميز والعادي لكل أسبوع أو يوم، مع تحديد نسبة الزيادة الخاصة بإعلانات الفيديو.' : 'Configure prices for VIP and Standard ads per week/day, and set video surcharge percentage.'}
+              {lang === 'ar' ? 'تعديل وتحديد قيمة حجز إعلان VIP والإعلان المميز لكل أسبوع أو يوم، مع تحديد نسبة الزيادة الخاصة بإعلانات الفيديو.' : 'Configure prices for VIP and Featured ads per week/day, and set video surcharge percentage.'}
             </p>
             
             {priceLoadError ? (
@@ -5120,7 +5120,7 @@ export const AdminPanel: React.FC = () => {
               <div className="bg-neutral-50 dark:bg-neutral-950 p-5 rounded-2xl border border-amber-500/30 shadow-xs">
                 <h4 className="text-amber-600 dark:text-amber-400 font-bold flex items-center gap-2 mb-4">
                   <Crown className="h-4 w-4" />
-                  {lang === 'ar' ? 'أسعار الإعلان المميز (VIP)' : 'VIP Ad Pricing'}
+                  {lang === 'ar' ? 'أسعار إعلان VIP' : 'VIP Ad Pricing'}
                 </h4>
                 <div className="space-y-4">
                   <div>
@@ -5163,7 +5163,7 @@ export const AdminPanel: React.FC = () => {
               <div className="bg-neutral-50 dark:bg-neutral-950 p-5 rounded-2xl border border-neutral-300 dark:border-neutral-700 shadow-xs">
                 <h4 className="text-neutral-900 dark:text-white font-bold flex items-center gap-2 mb-4">
                   <FileText className="h-4 w-4 text-neutral-600 dark:text-neutral-400" />
-                  {lang === 'ar' ? 'أسعار الإعلان العادي (Standard)' : 'Standard Ad Pricing'}
+                  {lang === 'ar' ? 'أسعار الإعلان المميز' : 'Featured Ad Pricing'}
                 </h4>
                 <div className="space-y-4">
                   <div>
@@ -6617,7 +6617,7 @@ export const AdminPanel: React.FC = () => {
                     </div>
                     <p className="text-[10px] text-neutral-400 leading-relaxed text-right">
                       {lang === 'ar' 
-                        ? '💡 الأرقام الصغيرة تظهر أولاً (مثال: الإعلانات ذات الرقم 1 أو 2 أو 3 تظهر دائماً في بداية الصفحة الرئيسية وتتفوق على الإعلانات العادية).' 
+                        ? '💡 الأرقام الصغيرة تظهر أولاً (مثال: الإعلانات ذات الرقم 1 أو 2 أو 3 تظهر دائماً في بداية الصفحة الرئيسية وتتفوق على الإعلانات المميزة).'
                         : '💡 Lower numbers appear first. Setting this to 1, 2, or 3 will force this ad to remain pinned at the very top of the homepage.'}
                     </p>
                   </div>

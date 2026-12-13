@@ -164,7 +164,7 @@ export const AdViewsDetailsModal: React.FC<AdViewsDetailsModalProps> = ({
                     ? (isAr ? '👑 إعلان VIP في الصدارة' : '👑 VIP Top Featured') 
                     : event.adType === 'free' 
                     ? (isAr ? '🎁 إعلان تجريبي مجاني' : '🎁 Free Trial Ad') 
-                    : (isAr ? '⭐ إعلان ستاندرد' : '⭐ Standard Ad')}
+                    : (isAr ? '⭐ إعلان مميز' : '⭐ Featured Ad')}
                 </span>
               </div>
             </div>

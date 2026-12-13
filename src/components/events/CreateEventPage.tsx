@@ -176,8 +176,8 @@ function AdComparison() {
   const duration = ar ? `${minAdDays}–${maxAdDays} يوم` : `${minAdDays}–${maxAdDays} days`;
   const rows = [
     [ar ? 'الظهور' : 'Placement', ar ? 'له الأولوية' : 'Priority', regular, regular],
-    [ar ? 'صورة لأسبوع' : 'Image, 1 week', price('vip', 'image'), price('standard', 'image'), ar ? 'مجانًا' : 'Free'],
-    [ar ? 'فيديو لأسبوع' : 'Video, 1 week', price('vip', 'video'), price('standard', 'video'), no],
+    [ar ? 'سعر الإعلان بصورة' : 'Image ad price', price('vip', 'image'), price('standard', 'image'), ar ? 'مجانًا' : 'Free'],
+    [ar ? 'سعر الإعلان بفيديو' : 'Video ad price', price('vip', 'video'), price('standard', 'video'), no],
     [ar ? 'مدة الإعلان' : 'Duration', duration, duration, ar ? '٧ أيام' : '7 days'],
     [ar ? 'تواصل مباشر' : 'Direct contact', yes, yes, no],
     [ar ? 'الحفظ في المفضلة' : 'Save to favorites', yes, yes, no],
@@ -195,9 +195,12 @@ function AdComparison() {
         {expanded ? (ar ? 'إغلاق المقارنة' : 'Close comparison') : (ar ? 'قارن المزايا والأسعار' : 'Compare features and prices')}
       </summary>
       <table className="w-full table-fixed text-center text-xs sm:text-sm" aria-busy={loading}>
+        <caption className="py-2 font-bold text-[#78101F] dark:text-amber-300">
+          {ar ? `الأسعار لمدة ${minAdDays} أيام (الحد الأدنى)` : `Prices shown are for the minimum duration of ${minAdDays} days.`}
+        </caption>
         <thead>
           <tr>
-            {[ar ? 'الميزة' : 'Feature', 'VIP', ar ? 'عادي' : 'Standard', ar ? 'مجاني' : 'Free'].map(label =>
+            {[ar ? 'الميزة' : 'Feature', 'VIP', ar ? 'مميز' : 'Featured', ar ? 'مجاني' : 'Free'].map(label =>
               <th key={label} scope="col" className="py-3">{label}</th>
             )}
           </tr>
@@ -1047,7 +1050,7 @@ export const CreateEventPage: React.FC<CreateEventPageProps> = ({ onComplete, on
                       👑
                     </span>
                     <span className={`font-black text-sm sm:text-base ${adType === 'vip' ? 'text-amber-950 dark:text-amber-300' : 'text-neutral-900 dark:text-white'}`}>
-                      {lang === 'ar' ? 'إعلان مميز VIP' : 'VIP ad'}
+                      {lang === 'ar' ? 'إعلان VIP' : 'VIP ad'}
                     </span>
                   </div>
                   {adType === 'vip' ? (
@@ -1090,7 +1093,7 @@ export const CreateEventPage: React.FC<CreateEventPageProps> = ({ onComplete, on
                       ⚡
                     </span>
                     <span className={`font-black text-sm sm:text-base ${adType === 'standard' ? 'text-[#5B0813] dark:text-amber-300' : 'text-neutral-900 dark:text-white'}`}>
-                      {lang === 'ar' ? 'إعلان عادي' : 'Standard Ad'}
+                      {lang === 'ar' ? 'إعلان مميز' : 'Featured Ad'}
                     </span>
                   </div>
                   {adType === 'standard' ? (
@@ -1105,7 +1108,7 @@ export const CreateEventPage: React.FC<CreateEventPageProps> = ({ onComplete, on
               </div>
               <div className="mt-2 pt-1.5 border-t border-black/5 dark:border-white/10 flex items-center justify-between">
                 <span className="text-[10px] font-bold text-[#5B0813] dark:text-amber-300 bg-[#5B0813]/10 dark:bg-amber-500/20 px-2 py-0.5 rounded-md border border-[#78101F]/30 dark:border-amber-400/40">
-                  {lang === 'ar' ? '⚡ ظهور قياسي' : '⚡ Standard'}
+                  {lang === 'ar' ? '⚡ ظهور حسب التاريخ' : '⚡ By date'}
                 </span>
               </div>
             </button>
@@ -1176,9 +1179,9 @@ export const CreateEventPage: React.FC<CreateEventPageProps> = ({ onComplete, on
                   <span>{adType === 'vip' ? '👑' : adType === 'standard' ? '⚡' : '🎁'}</span>
                   <span className="truncate">
                     {adType === 'vip' 
-                      ? (lang === 'ar' ? 'إعلان مميز VIP' : 'VIP ad') 
+                      ? (lang === 'ar' ? 'إعلان VIP' : 'VIP ad')
                       : adType === 'standard' 
-                      ? (lang === 'ar' ? (renewal ? 'إعلان مميز' : 'إعلان عادي') : 'Standard Ad')
+                      ? (lang === 'ar' ? 'إعلان مميز' : 'Featured Ad')
                       : (lang === 'ar' ? 'إعلان مجاني' : 'Free Ad')}
                   </span>
                 </div>
@@ -2433,11 +2436,11 @@ export const CreateEventPage: React.FC<CreateEventPageProps> = ({ onComplete, on
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                 <div>
                   <label className="block text-xs sm:text-sm font-bold text-neutral-900 dark:text-white mb-1">
-                    {lang === 'ar' ? `اختر مدة اشتراك الإعلان (${adType === 'vip' ? 'مميز' : 'عادي'}) (بالأيام):` : `Select Ad Duration (${adType === 'vip' ? 'VIP' : 'Standard'}) (in Days):`}
+                    {lang === 'ar' ? `اختر مدة اشتراك الإعلان (${adType === 'vip' ? 'VIP' : 'مميز'}) (بالأيام):` : `Select Ad Duration (${adType === 'vip' ? 'VIP' : 'Featured'}) (in Days):`}
                   </label>
                   <p className="text-xs text-neutral-600 dark:text-neutral-400">
                     {(lang === 'ar'
-                          ? `الأسبوع الأول 7 أيام بقيمة ${pricing.basePrice} ج.م، وكل يوم إضافي بزيادة ${pricing.extraDayRate} ج.م`
+                          ? `الحد الأدنى 7 أيام بقيمة ${pricing.basePrice} ج.م، وكل يوم إضافي بزيادة ${pricing.extraDayRate} ج.م`
                           : `First 7 days for ${pricing.basePrice} EGP, each extra day is +${pricing.extraDayRate} EGP`)}
                   </p>
                 </div>

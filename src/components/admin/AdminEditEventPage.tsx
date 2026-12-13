@@ -796,7 +796,7 @@ export const AdminEditEventPage: React.FC<AdminEditEventPageProps> = ({ onComple
               >
                 <option value="vip">VIP 👑</option>
                 <option value="free">{lang === 'ar' ? 'مجاني' : 'Free'}</option>
-                  <option value="standard">{lang === 'ar' ? 'عادي' : 'Standard'}</option>
+                  <option value="standard">{lang === 'ar' ? 'مميز' : 'Featured'}</option>
               </select>
             </div>
             

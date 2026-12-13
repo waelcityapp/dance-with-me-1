@@ -57,7 +57,7 @@ const copy = {
     edit: 'تعديل', renew: 'تجديد', republish: 'إعادة نشر', reactivate: 'إعادة تفعيل',
     current: 'الإعلان الحالي', proposed: 'التغيير المطلوب',
     mediaEdit: 'تعديل وسائط',
-    vip: 'VIP', standard: 'عادي', free: 'مجاني', unknownType: 'نوع غير محدد', untitled: 'طلب بلا عنوان',
+    vip: 'VIP', standard: 'مميز', free: 'مجاني', unknownType: 'نوع غير محدد', untitled: 'طلب بلا عنوان',
     missingPreview: 'لا يوجد محتوى مرفق للمعاينة.', parentMissing: 'تعذر عرض بيانات الإعلان الأصلي.', ticket: 'سعر التذكرة',
   },
   en: {
@@ -71,7 +71,7 @@ const copy = {
     edit: 'Edit', renew: 'Renew', republish: 'Republish', reactivate: 'Reactivate',
     current: 'Current ad', proposed: 'Requested change',
     mediaEdit: 'Media edit',
-    vip: 'VIP', standard: 'Standard', free: 'Free', unknownType: 'Unspecified type', untitled: 'Untitled request',
+    vip: 'VIP', standard: 'Featured', free: 'Free', unknownType: 'Unspecified type', untitled: 'Untitled request',
     missingPreview: 'No content attached for preview.', parentMissing: 'The original ad details could not be shown.', ticket: 'Ticket price',
   },
 };

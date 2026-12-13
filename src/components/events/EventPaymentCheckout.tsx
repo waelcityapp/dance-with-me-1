@@ -479,7 +479,7 @@ export const EventPaymentCheckout: React.FC<EventPaymentCheckoutProps> = ({
               <h3 className="text-lg sm:text-xl font-extrabold text-neutral-900 dark:text-white flex items-center gap-2">
                 <span>{lang === 'ar' ? 'صفحة الدفع للمعاينة وتأكيد الإعلان' : 'Payment Review & Checkout'}</span>
                 <span className="text-xs px-2.5 py-0.5 rounded-full bg-gradient-to-r from-[#5B0813] to-[#78101F] text-amber-300 border border-amber-400/40 font-mono font-bold">
-                  {adType === 'vip' ? 'VIP' : adType === 'free' ? (lang === 'ar' ? 'مجاني' : 'Free') : (lang === 'ar' ? 'عادي' : 'Standard')}
+                  {adType === 'vip' ? 'VIP' : adType === 'free' ? (lang === 'ar' ? 'مجاني' : 'Free') : (lang === 'ar' ? 'مميز' : 'Featured')}
                 </span>
               </h3>
               <p className="text-xs text-[#78101F] dark:text-amber-400/90 font-bold mt-0.5">

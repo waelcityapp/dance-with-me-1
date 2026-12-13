@@ -927,8 +927,8 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
               const linkedEvent = findLinkedEvent(sub);
               const adType: unknown = sub.adType ?? sub.eventData?.adType ?? linkedEvent?.adType;
               const typeLabels = lang === 'ar'
-                ? { free: 'إعلان مجاني', standard: 'إعلان عادي', vip: 'إعلان مميز VIP' }
-                : { free: 'Free ad', standard: 'Standard ad', vip: 'VIP ad' };
+                ? { free: 'إعلان مجاني', standard: 'إعلان مميز', vip: 'إعلان VIP' }
+                : { free: 'Free ad', standard: 'Featured ad', vip: 'VIP ad' };
               const adTypeLabel = adType === 'free' || adType === 'standard' || adType === 'vip'
                 ? typeLabels[adType]
                 : (lang === 'ar' ? 'نوع الإعلان غير مسجل' : 'Ad type not recorded');
