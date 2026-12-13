@@ -1,4 +1,4 @@
-import { applyReads, listenReads, receiptKey, saveReads } from '../lib/notificationReads';
+import { applyReads, bellItems, hideFromBell, listenReads, receiptKey, saveReads } from '../lib/notificationReads';
 import { isLocalQa } from '../lib/localQa';
 import { adminApi, detachAdminDevice } from '../lib/adminAlerts';
 import { requestedEventId, requestedLanguage } from '../utils/seoUrl';
@@ -100,6 +100,8 @@ interface AppContextType {
   openAdReport: (event: DanceEvent) => void;
   recordEventView: (eventId: string) => void;
   notifications: NotificationItem[];
+  bellNotifications: NotificationItem[];
+  dismissNotifications: (items: NotificationItem[]) => Promise<void>;
   setNotifications: React.Dispatch<React.SetStateAction<NotificationItem[]>>;
   activePushToast: NotificationItem | null;
   setActivePushToast: (item: NotificationItem | null) => void;
@@ -412,6 +414,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     : standardNotifications;
   const receiptKeys = receipts && receipts.owner === readOwner ? receipts.keys : undefined;
   const notifications = applyReads(rawNotifications, receiptKeys ?? new Set<string>());
+  // Admin management must retain the full list, even for messages hidden from the admin's own bell.
+  const bellNotifications = receiptKeys ? bellItems(notifications, receiptKeys)
+    .filter(n => isNotificationForUser(n, user?.id, lang, user?.isAdmin)) : [];
+  const dismissNotifications = async (items: NotificationItem[]) => {
+    if (!readOwner || !receiptKeys) throw new Error('ACCOUNT_NOT_READY');
+    const visible = new Set(bellNotifications.map(receiptKey));
+    if (items.some(n => !visible.has(receiptKey(n)))) throw new Error('NOT_VISIBLE');
+    await hideFromBell(readOwner, items);
+  };
   useEffect(() => {
     setAdminItems([]);
     if (!adminUid || isLocalQa) return;
@@ -904,7 +915,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const cleanUpDuplicateAds = countImagelessAds;
 
-  const unreadCount = !receiptKeys ? 0 : notifications.filter(n => !n.read && isNotificationForUser(n, user?.id, lang, user?.isAdmin)).length;
+  const unreadCount = bellNotifications.filter(n => !n.read).length;
 
   // Actions
   const loginUser = async (name: string, email: string, avatar?: string, customId?: string, password?: string, accountTier?: AccountTier) => {
@@ -1456,7 +1467,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     window.history.replaceState(window.history.state, '', url.pathname + url.search + url.hash);
     void markNotificationRead(item);
   }, [receiptKeys, standardNotifications, lang, user?.id]);
-  const markAllNotificationsAsRead = () => { void markRead(notifications); };
+  const markAllNotificationsAsRead = () => { void markRead(bellNotifications); };
 
   const updatingPushPreference = useRef(false);
   const togglePushNotifications = async () => {
@@ -1566,8 +1577,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       openAdReport,
       recordEventView,
       notifications,
+      bellNotifications,
+      dismissNotifications,
       setNotifications,
-      activePushToast,
+      activePushToast: activePushToast && receiptKeys?.has('hidden:' + receiptKey(activePushToast)) ? null : activePushToast,
       setActivePushToast,
       triggerPushToast,
       unreadCount,

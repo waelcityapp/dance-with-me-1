@@ -41,13 +41,15 @@ function device(db, uid, production = false) {
     localStorage: { getItem: k => stored.get(k), setItem: (k,v) => stored.set(k,v) },
     require: name => name === './firebase' ? { auth } : name === 'firebase/firestore' ? db : { isCityEvePublicHost: () => production },
   });
-  const { listenReads, saveReads, receiptKey, applyReads } = module.exports;
+  const { listenReads, saveReads, receiptKey, applyReads, bellItems, hideFromBell } = module.exports;
   let keys;
   listenReads(uid, state => { keys = state; }, assert.fail);
   return {
     auth, saveReads,
+    hide: items => hideFromBell(uid, items),
+    bell: items => bellItems(applyReads(items, keys), keys),
     read: (...items) => saveReads(uid, items.map(receiptKey)),
-    unread: (items, admin = false) => applyReads(items, keys).filter(n => !n.read && isNotificationForUser(n, uid, 'ar', admin)).length,
+    unread: (items, admin = false) => bellItems(applyReads(items, keys), keys).filter(n => !n.read && isNotificationForUser(n, uid, 'ar', admin)).length,
   };
 }
 const first = { id: 'shared', publicAnnouncement: true, read: true };
@@ -92,4 +94,37 @@ test('guest receipts stay local, stale sessions cannot write another account', a
   assert.equal(user.unread(both), 2);
   user.auth.currentUser = { uid: 'new-account' };
   await assert.rejects(user.read(first), /ACCOUNT_CHANGED/);
+});
+
+test('single, selected and clear-all removals sync only to the same preview account', async () => {
+  const db = database();
+  const phone = device(db, 'admin'), pc = device(db, 'admin'), customer = device(db, 'customer');
+  const privateItem = { id: 'private', userId: 'admin' };
+  const adminAlert = { id: first.id, userId: 'admin', adminTarget: { kind: 'booking' } };
+  const items = [first, second, privateItem, adminAlert].map(item => Object.freeze(item));
+  await phone.hide([first]);
+  assert.equal(pc.unread(items, true), 3);
+  assert.equal(pc.bell(items).some(n => n.adminTarget), true);
+  assert.equal(customer.unread(both), 2);
+  assert.equal(device(db, 'admin', true).unread(items, true), 4);
+  await Promise.all([pc.hide([privateItem, adminAlert]), phone.read(second)]);
+  assert.equal(phone.bell(items).length, 1);
+  assert.equal(phone.unread(items, true), 0);
+  const confirmed = phone.bell(items);
+  const newArrival = { ...second, id: 'after-confirmation' };
+  await phone.hide(confirmed);
+  assert.equal(device(db, 'admin').bell(items).length, 0);
+  assert.equal(pc.unread([...items, newArrival], true), 1);
+  assert.equal(customer.unread(both), 2);
+  assert.equal(items.length, 4);
+});
+
+test('a stale confirmation cannot remove alerts from a new account or a guest session', async () => {
+  const db = database();
+  const phone = device(db, 'a');
+  phone.auth.currentUser = { uid: 'b' };
+  await assert.rejects(phone.hide(both), /ACCOUNT_CHANGED/);
+  await assert.rejects(device(db, null).hide(both), /ACCOUNT_CHANGED/);
+  assert.equal(device(db, 'b').unread(both), 2);
+  assert.equal(device(db, 'a').unread(both), 2);
 });

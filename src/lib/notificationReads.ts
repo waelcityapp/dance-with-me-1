@@ -55,3 +55,13 @@ export async function saveReads(uid: string | null, keys: string[]) {
   // Atomic union keeps simultaneous reads from multiple devices.
   await updateDoc(doc(db, 'users', uid), { [field]: arrayUnion(...keys) });
 }
+
+// Hidden entries share the account's atomic sync channel, but never change the source inbox.
+export function bellItems(items: NotificationItem[], keys: ReadonlySet<string>) {
+  return items.filter(item => !keys.has('hidden:' + receiptKey(item)));
+}
+
+export async function hideFromBell(uid: string, items: NotificationItem[]) {
+  if (!uid || auth.currentUser?.uid !== uid) throw new Error('ACCOUNT_CHANGED');
+  await saveReads(uid, items.map(item => 'hidden:' + receiptKey(item)));
+}

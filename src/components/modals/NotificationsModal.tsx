@@ -1,7 +1,8 @@
-import { isNotificationForUser } from '../../lib/liveNotifications';
+import { receiptKey } from '../../lib/notificationReads';
+import type { NotificationItem } from '../../types';
 import React, { useState } from 'react';
 import { useApp } from '../../context/AppContext';
-import { X, Bell, BellRing, CheckCircle, Sparkles, Calendar, BookOpen, Volume2, Info, Smartphone, Check } from 'lucide-react';
+import { X, Bell, BellRing, CheckCircle, Sparkles, Calendar, BookOpen, Volume2, Info, Smartphone, Check, Trash2, ListChecks } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { formatRelativeTime } from '../../utils/dateUtils';
 import { showTestNotification, playNotificationChime } from '../../lib/pushNotifications';
@@ -12,10 +13,37 @@ interface NotificationsModalProps {
 }
 
 export const NotificationsModal: React.FC<NotificationsModalProps> = ({ isOpen, onClose }) => {
-  const { lang, notifications, markNotificationRead, markAllNotificationsAsRead, pushEnabled, togglePushNotifications, user } = useApp();
+  const { lang, bellNotifications: visibleNotifications, dismissNotifications, triggerConfirm, markNotificationRead, markAllNotificationsAsRead, pushEnabled, togglePushNotifications, user } = useApp();
   const [testingChime, setTestingChime] = useState(false);
   
-  const visibleNotifications = notifications.filter(n => isNotificationForUser(n, user?.id, lang, user?.isAdmin));
+  const [selection, setSelection] = useState<Set<string> | null>(null);
+  const [deleting, setDeleting] = useState(false);
+  const [feedback, setFeedback] = useState('');
+  const selected = visibleNotifications.filter(n => selection?.has(receiptKey(n)));
+  React.useEffect(() => {
+    setSelection(null);
+    setFeedback('');
+  }, [isOpen, user?.id, lang]);
+
+  async function remove(items: NotificationItem[]) {
+    if (!items.length || deleting) return;
+    const count = items.length;
+    const ar = lang === 'ar';
+    const detail = count === 1 ? ' «' + (ar ? items[0].titleAr : items[0].titleEn) + '»' : '';
+    setDeleting(true);
+    setFeedback('');
+    try {
+      const confirmed = await triggerConfirm(ar
+        ? `حذف ${count} من إشعاراتك${detail}؟ هتختفي من جرس حسابك على كل أجهزتك بس، وهتفضل ظاهرة لباقي المستخدمين.`
+        : `Remove ${count} notification(s)${detail} from your bell on all your devices? Other accounts won't be affected.`);
+      if (!confirmed) return;
+      await dismissNotifications(items);
+      setSelection(null);
+      setFeedback(ar ? `تم حذف ${count} من جرس حسابك فقط.` : `Removed ${count} from your bell only.`);
+    } catch {
+      setFeedback(ar ? 'تعذّر تأكيد الحذف. راجع الحساب والاتصال وحاول تاني.' : 'Could not confirm removal. Check your account and connection.');
+    } finally { setDeleting(false); }
+  }
 
   if (!isOpen) return null;
 
@@ -155,6 +183,25 @@ export const NotificationsModal: React.FC<NotificationsModalProps> = ({ isOpen, 
             </div>
           </div>
 
+          {user && (visibleNotifications.length > 0 || feedback || deleting) && (
+            <div className="shrink-0 border-b border-white/10 bg-neutral-900 px-4 py-2 text-xs font-bold" dir={isRtl ? 'rtl' : 'ltr'}>
+              {visibleNotifications.length > 0 && <div className="flex flex-wrap items-center justify-between gap-2">
+                <button type="button" disabled={deleting} onClick={() => { setSelection(selection ? null : new Set()); setFeedback(''); }}
+                  className="inline-flex items-center gap-1.5 rounded-lg px-2 py-2 text-amber-300 hover:bg-amber-400/10">
+                  <ListChecks className="h-4 w-4" />
+                  {selection ? (isRtl ? 'إلغاء التحديد' : 'Cancel') : (isRtl ? 'تحديد إشعارات' : 'Select')}
+                </button>
+                <button type="button" disabled={deleting || (!!selection && !selected.length)}
+                  onClick={() => void remove(selection ? selected : visibleNotifications)}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-red-400/30 px-2 py-2 text-red-300 hover:bg-red-500/10 disabled:opacity-40">
+                  <Trash2 className="h-4 w-4" />
+                  {selection ? (isRtl ? 'حذف المحدد' : 'Remove selected') : (isRtl ? 'حذف الكل من جرسي' : 'Clear my bell')}
+                  <span>({selection ? selected.length : visibleNotifications.length})</span>
+                </button>
+              </div>}
+              <div role="status" className="text-center text-neutral-200">{deleting ? (isRtl ? 'جارٍ التأكيد…' : 'Confirming…') : feedback}</div>
+            </div>
+          )}
           {/* Notifications List */}
           <div className="overflow-y-auto p-5 space-y-3.5 flex-1 custom-scrollbar">
             {visibleNotifications.length === 0 ? (
@@ -182,7 +229,7 @@ export const NotificationsModal: React.FC<NotificationsModalProps> = ({ isOpen, 
                   <motion.div
                     initial={{ opacity: 0, y: 5 }}
                     animate={{ opacity: 1, y: 0 }}
-                    key={notif.id}
+                    key={receiptKey(notif)}
                     className={`relative flex gap-4 rounded-2xl p-4 border transition-all ${
                       isUnread
                         ? 'bg-neutral-800/90 border-amber-500/30 shadow-lg gold-glow-sm'
@@ -194,9 +241,19 @@ export const NotificationsModal: React.FC<NotificationsModalProps> = ({ isOpen, 
                       <span className={`absolute top-0 bottom-0 w-1 bg-amber-500 rounded-full my-3 ${isRtl ? 'right-0' : 'left-0'}`} />
                     )}
 
-                    <div className={`flex h-11 w-11 items-center justify-center rounded-xl border shrink-0 ${iconConf.color} ${isRtl ? 'mr-1' : 'ml-1'}`}>
+                    {selection ? <label className="grid h-10 w-10 shrink-0 cursor-pointer place-items-center">
+                      <input type="checkbox" className="h-5 w-5 accent-amber-400" disabled={deleting}
+                        aria-label={isRtl ? notif.titleAr : notif.titleEn} checked={selection.has(receiptKey(notif))}
+                        onChange={() => {
+                          const next = new Set(selection);
+                          const key = receiptKey(notif);
+                          if (next.has(key)) next.delete(key);
+                          else next.add(key);
+                          setSelection(next);
+                        }} />
+                    </label> : <div className={`flex h-11 w-11 items-center justify-center rounded-xl border shrink-0 ${iconConf.color} ${isRtl ? 'mr-1' : 'ml-1'}`}>
                       <Icon className="h-5 w-5" />
-                    </div>
+                    </div>}
 
                     <div className={`flex-1 overflow-hidden ${isRtl ? 'text-right' : 'text-left'}`}>
                       <div className={`flex items-start justify-between gap-3 mb-1.5 ${isRtl ? 'flex-row-reverse' : ''}`}>
@@ -211,11 +268,16 @@ export const NotificationsModal: React.FC<NotificationsModalProps> = ({ isOpen, 
                       <p className="text-xs text-neutral-300 leading-relaxed font-medium">
                         {lang === 'ar' ? notif.messageAr : notif.messageEn}
                       </p>
-                      {isUnread && <button type="button" onClick={() => void markNotificationRead(notif)}
+                      {user && !selection && <button type="button" disabled={deleting} onClick={() => void remove([notif])}
+                        aria-label={(isRtl ? 'حذف من جرسي ' : 'Remove from my bell ') + (isRtl ? notif.titleAr : notif.titleEn)}
+                        className="mt-2 me-2 inline-flex items-center gap-1 rounded-lg px-2 py-1.5 text-xs font-bold text-red-300 hover:bg-red-400/10">
+                        <Trash2 className="h-4 w-4" />{isRtl ? 'حذف' : 'Remove'}
+                      </button>}
+                      {isUnread && !selection && <button type="button" onClick={() => void markNotificationRead(notif)}
                         className="mt-2 me-3 inline-flex items-center gap-1 rounded-lg border border-amber-400/40 px-2 py-1 text-xs font-bold text-amber-300 hover:bg-amber-500/10">
                         <Check className="h-4 w-4" />{isRtl ? 'تحديد كمقروء' : 'Mark as read'}
                       </button>}
-                      {notif.adminTarget && user?.isAdmin && <a className="mt-2 inline-block text-sm underline text-amber-400"
+                      {!selection && notif.adminTarget && user?.isAdmin && <a className="mt-2 inline-block text-sm underline text-amber-400"
                         href={'/?adminAlert=' + encodeURIComponent(notif.id)}>{lang === 'ar' ? 'فتح الطلب' : 'Open request'}</a>}
                     </div>
                   </motion.div>
