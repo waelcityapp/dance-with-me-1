@@ -161,6 +161,8 @@ function previousAdValues({ submission, event }: AdRenewalDraft): CreateAdDraft 
   };
 }
 
+const videoLimitSeconds = { vip: 60, standard: 30 } as const;
+
 function AdComparison() {
   const { lang } = useApp();
   const [expanded, setExpanded] = useState(false);
@@ -189,14 +191,22 @@ function AdComparison() {
     const amount = field === 'extraDayRate' ? quote.extraDayRate : quote.total;
     return `${amount} ${ar ? 'ج.م' : 'EGP'}`;
   };
+  const videoPrice = (tier: keyof typeof videoLimitSeconds) => (
+    <>
+      {price(tier, 'video')}
+      <small className="mt-0.5 block text-[11px] leading-snug text-neutral-600 dark:text-neutral-300">
+        {ar ? `حد أقصى ${videoLimitSeconds[tier]} ثانية` : `Max ${videoLimitSeconds[tier]} seconds`}
+      </small>
+    </>
+  );
   const yes = ar ? 'متاح' : 'Yes';
   const no = ar ? 'غير متاح' : 'No';
   const regular = ar ? 'حسب التاريخ' : 'By date';
   const duration = ar ? `${minAdDays}–${maxAdDays} يوم` : `${minAdDays}–${maxAdDays} days`;
-  const rows = [
+  const rows: [string, React.ReactNode, React.ReactNode, React.ReactNode][] = [
     [ar ? 'الظهور' : 'Placement', ar ? 'له الأولوية' : 'Priority', regular, regular],
     [ar ? 'سعر الإعلان بصورة' : 'Image ad price', price('vip', 'image'), price('standard', 'image'), ar ? 'مجانًا' : 'Free'],
-    [ar ? 'سعر الإعلان بفيديو' : 'Video ad price', price('vip', 'video'), price('standard', 'video'), no],
+    [ar ? 'سعر الإعلان بفيديو' : 'Video ad price', videoPrice('vip'), videoPrice('standard'), no],
     [ar ? 'سعر اليوم الإضافي' : 'Base price per extra day', price('vip', 'extraDayRate'), price('standard', 'extraDayRate'), no],
     [ar ? 'نسبة زيادة الفيديو' : 'Video surcharge', price('vip', 'videoSurchargePercentage'), price('standard', 'videoSurchargePercentage'), no],
     [ar ? 'مدة الإعلان' : 'Duration', duration, duration, ar ? '٧ أيام' : '7 days'],
