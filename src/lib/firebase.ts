@@ -15,6 +15,7 @@ import {
   onSnapshot, 
   getDocs, 
   getDoc,
+  getDocFromServer,
   query, 
   orderBy,
   where,
@@ -1008,6 +1009,17 @@ export async function updatePricingConfigToFirestore(config: any): Promise<boole
   }
 }
 
+
+export async function fetchAdminPricing() {
+  const snapshot = await getDocFromServer(doc(db, 'app_config', 'pricing'));
+  const data = snapshot.data();
+  if (!data || snapshot.metadata.hasPendingWrites || !['vip', 'standard', 'free'].every(tier =>
+    ['basePrice', 'extraDayPrice', 'videoSurchargePercentage'].every(key =>
+      Number.isFinite(data[tier]?.[key]) && data[tier][key] >= 0
+    )
+  )) throw new Error('Could not verify saved ad prices');
+  return data as import('../types').PricingConfig;
+}
 
 export async function fetchPricingConfigOnce() {
   try {

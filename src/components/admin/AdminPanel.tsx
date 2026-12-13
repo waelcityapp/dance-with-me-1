@@ -78,6 +78,7 @@ import {
   deleteAllNotificationsFromFirestore,
   subscribeToAllUsers,
   deleteUserFromFirestore,
+  fetchAdminPricing,
   toggleUserSuspensionInFirestore,
   updateUserTierInFirestore,
   getAdminSecretCodes,
@@ -124,7 +125,7 @@ export const AdminPanel: React.FC = () => {
     cleanUpDuplicateAds, 
     appAssets, 
     updateBrandingAssets, 
-    pricingConfig, 
+
     updatePricingConfig,
     bookings,
     approveBooking,
@@ -282,10 +283,24 @@ export const AdminPanel: React.FC = () => {
   const [isUploadingHeroBannerMobile, setIsUploadingHeroBannerMobile] = useState(false);
   const [isUploadingHeroBannerMobileEn, setIsUploadingHeroBannerMobileEn] = useState(false);
   const brandingUploading = isUploadingHeaderIcon || isUploadingIcon || isUploadingLogo || isUploadingHeroBanner || isUploadingHeroBannerEn || isUploadingHeroBannerMobile || isUploadingHeroBannerMobileEn;
-  const [localPricingConfig, setLocalPricingConfig] = useState(pricingConfig);
+  const [localPricingConfig, setLocalPricingConfig] = useState<Awaited<ReturnType<typeof fetchAdminPricing>> | null>(null);
+  const [priceLoadError, setPriceLoadError] = useState(false);
+  const [priceRetry, setPriceRetry] = useState(0);
   const [priceSave, setPriceSave] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
   const savingPricing = priceSave === 'saving';
-  useEffect(() => { setLocalPricingConfig(pricingConfig); }, [pricingConfig]);
+  useEffect(() => {
+    setLocalPricingConfig(null);
+    setPriceLoadError(false);
+    if (adminSection !== 'pricing') return;
+    setPriceSave('idle');
+    let active = true;
+    fetchAdminPricing().then(config => {
+      if (active) setLocalPricingConfig(config);
+    }).catch(() => {
+      if (active) setPriceLoadError(true);
+    });
+    return () => { active = false; };
+  }, [adminSection, priceRetry]);
 
   // Booked Ads Review & Cancellations State
   const [viewingBookedAds, setViewingBookedAds] = useState(false);
@@ -5089,6 +5104,17 @@ export const AdminPanel: React.FC = () => {
               {lang === 'ar' ? 'تعديل وتحديد قيمة حجز الإعلان المميز والعادي لكل أسبوع أو يوم، مع تحديد نسبة الزيادة الخاصة بإعلانات الفيديو.' : 'Configure prices for VIP and Standard ads per week/day, and set video surcharge percentage.'}
             </p>
             
+            {priceLoadError ? (
+              <div role="alert" className="text-sm text-red-700 dark:text-red-300">
+                {lang === 'ar' ? 'تعذّر تحميل الأسعار المحفوظة.' : 'Could not load saved prices.'}
+                <button type="button" className="mx-3 font-bold underline" onClick={() => setPriceRetry(n => n + 1)}>
+                  {lang === 'ar' ? 'إعادة المحاولة' : 'Retry'}
+                </button>
+              </div>
+            ) : !localPricingConfig ? (
+              <p role="status">{lang === 'ar' ? 'جارٍ تحميل الأسعار المحفوظة…' : 'Loading saved prices…'}</p>
+            ) : (
+            <>
             <fieldset disabled={savingPricing} onChange={() => setPriceSave('idle')} className="mt-4 min-w-0 grid grid-cols-1 lg:grid-cols-3 gap-6">
               {/* VIP Pricing Form */}
               <div className="bg-neutral-50 dark:bg-neutral-950 p-5 rounded-2xl border border-amber-500/30 shadow-xs">
@@ -5103,8 +5129,8 @@ export const AdminPanel: React.FC = () => {
                     </label>
                     <input 
                       type="number"
-                      value={localPricingConfig?.vip?.basePrice ?? 100}
-                      onChange={(e) => setLocalPricingConfig({ ...localPricingConfig, vip: { ...localPricingConfig?.vip, basePrice: Number(e.target.value) }})}
+                      value={localPricingConfig.vip.basePrice}
+                      onChange={(e) => setLocalPricingConfig({ ...localPricingConfig, vip: { ...localPricingConfig.vip, basePrice: Number(e.target.value) }})}
                       className="w-full bg-white dark:bg-neutral-900 border border-neutral-300 dark:border-neutral-800 rounded-xl px-3 py-2 text-sm text-neutral-900 dark:text-white focus:outline-none focus:border-emerald-500 shadow-xs"
                     />
                   </div>
@@ -5114,8 +5140,8 @@ export const AdminPanel: React.FC = () => {
                     </label>
                     <input 
                       type="number"
-                      value={localPricingConfig?.vip?.extraDayPrice ?? 20}
-                      onChange={(e) => setLocalPricingConfig({ ...localPricingConfig, vip: { ...localPricingConfig?.vip, extraDayPrice: Number(e.target.value) }})}
+                      value={localPricingConfig.vip.extraDayPrice}
+                      onChange={(e) => setLocalPricingConfig({ ...localPricingConfig, vip: { ...localPricingConfig.vip, extraDayPrice: Number(e.target.value) }})}
                       className="w-full bg-white dark:bg-neutral-900 border border-neutral-300 dark:border-neutral-800 rounded-xl px-3 py-2 text-sm text-neutral-900 dark:text-white focus:outline-none focus:border-emerald-500 shadow-xs"
                     />
                   </div>
@@ -5125,8 +5151,8 @@ export const AdminPanel: React.FC = () => {
                     </label>
                     <input 
                       type="number"
-                      value={localPricingConfig?.vip?.videoSurchargePercentage ?? 20}
-                      onChange={(e) => setLocalPricingConfig({ ...localPricingConfig, vip: { ...localPricingConfig?.vip, videoSurchargePercentage: Number(e.target.value) }})}
+                      value={localPricingConfig.vip.videoSurchargePercentage}
+                      onChange={(e) => setLocalPricingConfig({ ...localPricingConfig, vip: { ...localPricingConfig.vip, videoSurchargePercentage: Number(e.target.value) }})}
                       className="w-full bg-white dark:bg-neutral-900 border border-neutral-300 dark:border-neutral-800 rounded-xl px-3 py-2 text-sm text-neutral-900 dark:text-white focus:outline-none focus:border-emerald-500 shadow-xs"
                     />
                   </div>
@@ -5146,8 +5172,8 @@ export const AdminPanel: React.FC = () => {
                     </label>
                     <input 
                       type="number"
-                      value={localPricingConfig?.standard?.basePrice ?? 50}
-                      onChange={(e) => setLocalPricingConfig({ ...localPricingConfig, standard: { ...localPricingConfig?.standard, basePrice: Number(e.target.value) }})}
+                      value={localPricingConfig.standard.basePrice}
+                      onChange={(e) => setLocalPricingConfig({ ...localPricingConfig, standard: { ...localPricingConfig.standard, basePrice: Number(e.target.value) }})}
                       className="w-full bg-white dark:bg-neutral-900 border border-neutral-300 dark:border-neutral-800 rounded-xl px-3 py-2 text-sm text-neutral-900 dark:text-white focus:outline-none focus:border-emerald-500 shadow-xs"
                     />
                   </div>
@@ -5157,8 +5183,8 @@ export const AdminPanel: React.FC = () => {
                     </label>
                     <input 
                       type="number"
-                      value={localPricingConfig?.standard?.extraDayPrice ?? 10}
-                      onChange={(e) => setLocalPricingConfig({ ...localPricingConfig, standard: { ...localPricingConfig?.standard, extraDayPrice: Number(e.target.value) }})}
+                      value={localPricingConfig.standard.extraDayPrice}
+                      onChange={(e) => setLocalPricingConfig({ ...localPricingConfig, standard: { ...localPricingConfig.standard, extraDayPrice: Number(e.target.value) }})}
                       className="w-full bg-white dark:bg-neutral-900 border border-neutral-300 dark:border-neutral-800 rounded-xl px-3 py-2 text-sm text-neutral-900 dark:text-white focus:outline-none focus:border-emerald-500 shadow-xs"
                     />
                   </div>
@@ -5168,8 +5194,8 @@ export const AdminPanel: React.FC = () => {
                     </label>
                     <input 
                       type="number"
-                      value={localPricingConfig?.standard?.videoSurchargePercentage ?? 10}
-                      onChange={(e) => setLocalPricingConfig({ ...localPricingConfig, standard: { ...localPricingConfig?.standard, videoSurchargePercentage: Number(e.target.value) }})}
+                      value={localPricingConfig.standard.videoSurchargePercentage}
+                      onChange={(e) => setLocalPricingConfig({ ...localPricingConfig, standard: { ...localPricingConfig.standard, videoSurchargePercentage: Number(e.target.value) }})}
                       className="w-full bg-white dark:bg-neutral-900 border border-neutral-300 dark:border-neutral-800 rounded-xl px-3 py-2 text-sm text-neutral-900 dark:text-white focus:outline-none focus:border-emerald-500 shadow-xs"
                     />
                   </div>
@@ -5189,8 +5215,8 @@ export const AdminPanel: React.FC = () => {
                     </label>
                     <input 
                       type="number"
-                      value={localPricingConfig?.free?.basePrice ?? 0}
-                      onChange={(e) => setLocalPricingConfig({ ...localPricingConfig, free: { ...localPricingConfig?.free, basePrice: Number(e.target.value) }})}
+                      value={localPricingConfig.free.basePrice}
+                      onChange={(e) => setLocalPricingConfig({ ...localPricingConfig, free: { ...localPricingConfig.free, basePrice: Number(e.target.value) }})}
                       className="w-full bg-white dark:bg-neutral-900 border border-neutral-300 dark:border-neutral-800 rounded-xl px-3 py-2 text-sm text-neutral-900 dark:text-white focus:outline-none focus:border-emerald-500 shadow-xs"
                     />
                   </div>
@@ -5200,8 +5226,8 @@ export const AdminPanel: React.FC = () => {
                     </label>
                     <input 
                       type="number"
-                      value={localPricingConfig?.free?.extraDayPrice ?? 0}
-                      onChange={(e) => setLocalPricingConfig({ ...localPricingConfig, free: { ...localPricingConfig?.free, extraDayPrice: Number(e.target.value) }})}
+                      value={localPricingConfig.free.extraDayPrice}
+                      onChange={(e) => setLocalPricingConfig({ ...localPricingConfig, free: { ...localPricingConfig.free, extraDayPrice: Number(e.target.value) }})}
                       className="w-full bg-white dark:bg-neutral-900 border border-neutral-300 dark:border-neutral-800 rounded-xl px-3 py-2 text-sm text-neutral-900 dark:text-white focus:outline-none focus:border-emerald-500 shadow-xs"
                     />
                   </div>
@@ -5211,8 +5237,8 @@ export const AdminPanel: React.FC = () => {
                     </label>
                     <input 
                       type="number"
-                      value={localPricingConfig?.free?.videoSurchargePercentage ?? 0}
-                      onChange={(e) => setLocalPricingConfig({ ...localPricingConfig, free: { ...localPricingConfig?.free, videoSurchargePercentage: Number(e.target.value) }})}
+                      value={localPricingConfig.free.videoSurchargePercentage}
+                      onChange={(e) => setLocalPricingConfig({ ...localPricingConfig, free: { ...localPricingConfig.free, videoSurchargePercentage: Number(e.target.value) }})}
                       className="w-full bg-white dark:bg-neutral-900 border border-neutral-300 dark:border-neutral-800 rounded-xl px-3 py-2 text-sm text-neutral-900 dark:text-white focus:outline-none focus:border-emerald-500 shadow-xs"
                     />
                   </div>
@@ -5257,6 +5283,8 @@ export const AdminPanel: React.FC = () => {
                   : (lang === 'ar' ? 'حفظ الأسعار في قاعدة البيانات' : 'Save Prices to Database')}
               </button>
             </div>
+            </>
+            )}
           </div>
         </div>
       )}
