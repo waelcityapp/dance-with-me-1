@@ -1,3 +1,4 @@
+import { isPublicBroadcast } from '../../../shared/publicNotifications.js';
 import { createHash } from 'node:crypto';
 import webPush from 'web-push';
 import { admin, getAdminApp, getAdminDb, isAdminProfile, verifyRequestUser } from '../firebaseAdmin.js';
@@ -91,6 +92,29 @@ export function adminAlertsHandler({ getDb = getAdminDb, verify = verifyRequestU
         return res.status(ok ? 200 : 403).json({ ok });
       }
       if (!await authorized(db, actor.uid, getUser, actor.auth_time)) return res.status(403).json({ ok: false });
+      if (action === 'delete-public') {
+        const { selected } = req.body;
+        if (!Array.isArray(selected) || !selected.length || selected.length > 200
+          || selected.some(item => typeof item?.id !== 'string' || !item.id || item.id.includes('/')
+            || /^\.{1,2}$/.test(item.id) || typeof item.date !== 'string')
+          || new Set(selected.map(item => item.id)).size !== selected.length) {
+          return res.status(400).json({ ok: false });
+        }
+        // Never accept a collection path, recipient or public flag from the client.
+        const refs = selected.map(item => db.collection('notifications').doc(item.id));
+        const deleted = await db.runTransaction(async tx => {
+          const docs = await Promise.all(refs.map(ref => tx.get(ref)));
+          const eligible = docs.every((doc, index) => {
+            const current = doc.data();
+            return isPublicBroadcast(current) && current.date === selected[index].date;
+          });
+          if (!eligible) return false;
+          for (const ref of refs) tx.delete(ref);
+          return true;
+        });
+        if (!deleted) return res.status(409).json({ ok: false });
+        return res.json({ ok: true, deleted: refs.length });
+      }
       if (action === 'open' && typeof key === 'string' && /^[a-f0-9]{64}$/.test(key)) {
         const item = (await db.collection(inbox).doc(key).get()).data();
         return res.json({ target: item?.adminTarget });

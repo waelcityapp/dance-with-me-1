@@ -1256,19 +1256,6 @@ export async function markSupportMessagesAsRead(userId: string) {
   } catch (e) {}
 }
 
-export async function deleteAllNotificationsFromFirestore(): Promise<boolean> {
-  try {
-    const q = query(collection(db, COLLECTIONS.NOTIFICATIONS));
-    const snapshot = await getDocs(q);
-    const deletePromises = snapshot.docs.map(docSnap => deleteDoc(doc(db, COLLECTIONS.NOTIFICATIONS, docSnap.id)));
-    await Promise.all(deletePromises);
-    return true;
-  } catch (error) {
-    console.error('Error deleting all notifications from Firestore:', error);
-    return false;
-  }
-}
-
 export async function reorderAdsStartingFrom20(): Promise<void> {
   try {
     const eventsRef = collection(db, COLLECTIONS.EVENTS);

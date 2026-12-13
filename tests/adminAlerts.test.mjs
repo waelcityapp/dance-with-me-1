@@ -122,3 +122,38 @@ test('worker drops stale deliveries after device removal and never shows details
   assert.ok(!shown[0].body.includes('secret'));
   assert.equal(shown[0].data.url, '/?adminAlert=' + payload.adminWake);
 });
+
+test('only confirmed public IDs are deleted, never new arrivals or either private inbox', async () => {
+  const { put, call, tables } = fixture();
+  const date = '2026-12-13T12:00:00Z';
+  const broadcast = { publicAnnouncement: true, date, type: 'system' };
+  for (const id of ['one','two','three','new']) put('notifications', id, broadcast);
+  put('notifications', 'personal', { userId: 'customer', date });
+  put('notifications', 'admin', { type: 'system', date });
+  put('admin_inbox', 'one', { adminTarget: { kind: 'booking' } });
+  const remove = (...ids) => call('boss', 'delete-public', { selected: ids.map(id => ({ id, date })) });
+  assert.equal((await remove('one')).body.deleted, 1);
+  assert.equal((await remove('two','three')).body.deleted, 2);
+  assert.deepEqual([...tables.notifications.keys()], ['new','personal','admin']);
+  assert.equal(tables.admin_inbox.size, 1);
+});
+
+test('private, admin, reclassified and malformed records block the entire transaction', async () => {
+  const { put, call, tables } = fixture();
+  const date = '2026-12-13T12:00:00Z';
+  const broadcast = { publicAnnouncement: true, type: 'system', date };
+  put('notifications', 'ok', broadcast);
+  const selected = ['ok','protected'].map(id => ({ id, date, publicAnnouncement: true }));
+  for (const changed of [{ publicAnnouncement: false }, { publicAnnouncement: 'true' }, { userId: 'customer' },
+    { userId: null }, { adminTarget: {} }, { adminOnly: true }, { type: 'support_reply' }, { date: 'changed' }]) {
+    put('notifications', 'protected', { ...broadcast, ...changed });
+    assert.equal((await call('boss', 'delete-public', { selected })).code, 409);
+    assert.equal(tables.notifications.size, 2);
+  }
+  assert.equal((await call('customer', 'delete-public', { selected: [selected[0]] })).code, 403);
+  assert.equal((await call(null, 'delete-public', { selected })).code, 401);
+  for (const invalid of [[], [selected[0], selected[0]], [{ id: 'admin_inbox/one', date }], undefined]) {
+    assert.equal((await call('boss', 'delete-public', { selected: invalid })).code, 400);
+  }
+  assert.equal(tables.notifications.size, 2);
+});

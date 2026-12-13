@@ -1,3 +1,4 @@
+import { PublicNotifications } from './PublicNotifications';
 import { adminApi } from '../../lib/adminAlerts';
 import { AdminDevice } from './AdminDevice';
 import { broadcastReport } from '../../../shared/broadcastReport.js';
@@ -79,7 +80,6 @@ import {
   saveAdSubmissionToFirestore, 
   saveEventToFirestore, 
   saveNotificationToFirestore,
-  deleteAllNotificationsFromFirestore,
   subscribeToAllUsers,
   deleteUserFromFirestore,
   fetchVerifiedPricing,
@@ -1631,21 +1631,6 @@ export const AdminPanel: React.FC = () => {
     }
   };
 
-  const handleDeleteAllNotifications = async () => {
-    const confirmed = await triggerConfirm(lang === 'ar' ? 'هل أنت متأكد من حذف جميع الإشعارات السابقة من قاعدة البيانات؟ لا يمكن التراجع عن هذه العملية.' : 'Are you sure you want to delete all previous notifications from the database? This cannot be undone.');
-    if (confirmed) {
-      setNotifSending(true);
-      try {
-        await deleteAllNotificationsFromFirestore();
-        alert(lang === 'ar' ? 'تم حذف جميع الإشعارات السابقة بنجاح' : 'All previous notifications deleted successfully');
-      } catch (err) {
-        console.error('Error deleting notifications:', err);
-        alert(lang === 'ar' ? 'حدث خطأ أثناء الحذف' : 'Error deleting notifications');
-      } finally {
-        setNotifSending(false);
-      }
-    }
-  };
   return (
     <div className="w-full max-w-5xl mx-auto pt-2 pb-36 sm:pb-44" dir={lang === 'ar' ? 'rtl' : 'ltr'}>
       {/* Receipt & JSON Preview Modals */}
@@ -7605,15 +7590,9 @@ export const AdminPanel: React.FC = () => {
                 {lang === 'ar' ? 'الإشعار سيظهر فوراً في جرس التنبيهات أعلى الموقع لجميع المستخدمين.' : 'Notification will appear immediately in the top bell icon for all users.'}
               </p>
             </div>
-            <button
-              onClick={handleDeleteAllNotifications}
-              disabled={notifSending}
-              className="flex items-center gap-2 px-4 py-2 rounded-xl bg-red-500/10 text-red-500 hover:bg-red-500/20 border border-red-500/30 transition-colors shrink-0"
-            >
-              <Trash2 className="w-4 h-4" />
-              <span className="text-sm font-bold">{lang === 'ar' ? 'حذف جميع الإشعارات السابقة' : 'Delete All Old Notifications'}</span>
-            </button>
           </div>
+
+          <PublicNotifications items={notifications} lang={lang} confirm={triggerConfirm} />
 
           <form onSubmit={handleSendNotification} className="bg-neutral-900 border border-white/5 p-6 rounded-3xl shadow-xl space-y-6 relative overflow-hidden">
             <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
