@@ -178,7 +178,12 @@ self.addEventListener('notificationclick', (event) => {
   }
 
   const rawUrl = event.notification.data?.url || '/';
-  const targetUrl = rawUrl.startsWith('http') ? rawUrl : new URL(rawUrl, self.location.origin).href;
+  const destination = new URL(rawUrl, self.location.origin);
+  const tag = event.notification.tag;
+  if (destination.origin === self.location.origin && tag && !tag.startsWith('admin-') && !tag.startsWith('cityeve-alert-')) {
+    destination.searchParams.set('readNotice', tag);
+  }
+  const targetUrl = destination.href;
 
   event.waitUntil(
     clients.matchAll({ type: 'window', includeUncontrolled: true }).then((clientList) => {

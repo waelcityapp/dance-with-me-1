@@ -98,6 +98,8 @@ test('service worker displays the same publication alert once from live and back
   assert.equal(shown[0].options.actions[0].title, 'Open ad 🎟️');
   await dispatch('notificationclick', { action: 'open', notification: { close() {}, data: shown[0].options.data } });
   assert.deepEqual(visited, ['https://cityeve.online/e/ad-en?lang=en']);
+  await dispatch('notificationclick', { action: 'open', notification: { close() {}, tag: 'notif-new-ad-en', data: shown[0].options.data } });
+  assert.equal(visited[1], 'https://cityeve.online/e/ad-en?lang=en&readNotice=notif-new-ad-en');
 });
 
 test('device preference follows confirmed subscription and unsubscription', async () => {

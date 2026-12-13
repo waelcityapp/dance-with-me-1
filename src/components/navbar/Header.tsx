@@ -176,12 +176,14 @@ export const Header: React.FC<HeaderProps> = ({
             whileTap={{ scale: 0.94 }}
             onClick={onOpenNotifications}
             className="relative flex h-10 w-10 items-center justify-center rounded-xl border border-[#D4AF37]/60 bg-[#42030A] text-amber-200 hover:text-white transition-all cursor-pointer shadow-sm shrink-0"
-            aria-label="Notifications"
+            aria-label={lang === 'ar' ? `الإشعارات غير المقروءة ${unreadCount}` : `${unreadCount} unread notifications`}
             title={lang === 'ar' ? 'الإشعارات' : 'Notifications'}
           >
             <Bell className="h-4.5 w-4.5" />
             {unreadCount > 0 && (
-              <span className="absolute top-1.5 end-1.5 flex h-2.5 w-2.5 rounded-full bg-red-500 ring-2 ring-[#42030A] animate-ping" />
+              <span dir="ltr" className="absolute -top-1 -end-1 flex h-5 min-w-5 items-center justify-center rounded-full bg-red-600 px-1 text-[11px] font-bold leading-none text-white ring-2 ring-[#42030A]">
+                {unreadCount}
+              </span>
             )}
           </motion.button>
 

@@ -62,6 +62,7 @@ const AppContent: React.FC = () => {
     setEditingEvent, 
     editingEvent, 
     feedViewMode,
+    markNotificationRead,
     activePushToast,
     setActivePushToast,
     selectedViewsEvent,
@@ -498,7 +499,8 @@ const AppContent: React.FC = () => {
       <FloatingNotificationBanner 
         notification={activePushToast} 
         onClose={() => setActivePushToast(null)} 
-        onOpenNotification={(notif) => {
+        onOpenNotification={async (notif) => {
+          await markNotificationRead(notif);
           if (notif.relatedEventId || notif.targetEventId) {
             window.location.assign(`/e/${encodeURIComponent(notif.relatedEventId || notif.targetEventId || '')}?lang=${lang}`);
           }

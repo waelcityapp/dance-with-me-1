@@ -1,3 +1,4 @@
+import { applyReads, listenReads, receiptKey, saveReads } from '../lib/notificationReads';
 import { isLocalQa } from '../lib/localQa';
 import { adminApi, detachAdminDevice } from '../lib/adminAlerts';
 import { requestedEventId, requestedLanguage } from '../utils/seoUrl';
@@ -21,7 +22,6 @@ import {
   saveUserToFirestore,
   setEventFavorite,
   saveNotificationToFirestore,
-  markNotificationAsReadInFirestore,
   saveSupportMessageToFirestore,
   checkAndSeedEvents,
   countImagelessAds,
@@ -105,6 +105,8 @@ interface AppContextType {
   setActivePushToast: (item: NotificationItem | null) => void;
   triggerPushToast: (item: NotificationItem) => void;
   unreadCount: number;
+  markAdminAlertRead: (key: string) => void;
+  markNotificationRead: (item: NotificationItem) => Promise<void>;
   markAllNotificationsAsRead: () => void;
   pushEnabled: boolean;
   togglePushNotifications: () => void;
@@ -396,9 +398,20 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [notificationAuthUid, setNotificationAuthUid] = useState(auth.currentUser?.uid);
   const [adminItems, setAdminItems] = useState<NotificationItem[]>([]);
   const adminUid = user?.isAdmin && notificationAuthUid === user.id ? notificationAuthUid : undefined;
-  const notifications = adminUid && adminItems.length
+  const readOwner = user ? (notificationAuthUid === user.id ? user.id : undefined) : (notificationAuthUid ? undefined : null);
+  const [receipts, setReceipts] = useState<{ owner: string | null; keys: Set<string> }>();
+  useEffect(() => {
+    setReceipts(undefined);
+    if (readOwner === undefined) return;
+    return listenReads(readOwner, keys => setReceipts({ owner: readOwner, keys }), () => {
+      triggerAlert(lang === 'ar' ? 'تعذّرت مزامنة قراءة الإشعارات.' : 'Could not sync read status.');
+    });
+  }, [readOwner]);
+  const rawNotifications = adminUid && adminItems.length
     ? [...adminItems.filter(n => n.userId === adminUid), ...standardNotifications].sort((a,b) => Date.parse(b.date) - Date.parse(a.date))
     : standardNotifications;
+  const receiptKeys = receipts && receipts.owner === readOwner ? receipts.keys : undefined;
+  const notifications = applyReads(rawNotifications, receiptKeys ?? new Set<string>());
   useEffect(() => {
     setAdminItems([]);
     if (!adminUid || isLocalQa) return;
@@ -891,7 +904,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const cleanUpDuplicateAds = countImagelessAds;
 
-  const unreadCount = notifications.filter(n => !n.read && isNotificationForUser(n, user?.id, lang, user?.isAdmin)).length;
+  const unreadCount = !receiptKeys ? 0 : notifications.filter(n => !n.read && isNotificationForUser(n, user?.id, lang, user?.isAdmin)).length;
 
   // Actions
   const loginUser = async (name: string, email: string, avatar?: string, customId?: string, password?: string, accountTier?: AccountTier) => {
@@ -1415,15 +1428,35 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return saved;
   };
 
-  const markAllNotificationsAsRead = () => {
-    if (adminUid) {
-      for (const n of adminItems) localStorage.setItem('admin-read-' + adminUid + n.id, '1');
-      setAdminItems(items => items.map(n => ({ ...n, read: true })));
+  const markKeys = async (keys: string[]) => {
+    if (!keys.length) return;
+    try {
+      if (readOwner === undefined) throw new Error('ACCOUNT_NOT_READY');
+      await saveReads(readOwner, keys);
+    } catch {
+      triggerAlert(lang === 'ar' ? 'تعذّر حفظ حالة القراءة. راجع تسجيل الدخول والاتصال وحاول تاني.' : 'Could not save read status. Check your sign-in and connection.');
     }
-    const unreadIds = new Set(standardNotifications.filter(n => !n.read && isNotificationForUser(n, user?.id, lang, user?.isAdmin)).map(n => n.id));
-    setNotifications(prev => prev.map(n => unreadIds.has(n.id) ? { ...n, read: true } : n));
-    for (const id of unreadIds) void markNotificationAsReadInFirestore(id);
   };
+  const markRead = (items: NotificationItem[]) => markKeys(items
+    .filter(n => !n.read && isNotificationForUser(n, user?.id, lang, user?.isAdmin)).map(receiptKey));
+  const markNotificationRead = (item: NotificationItem) => markRead([item]);
+  const markAdminAlertRead = (key: string) => {
+    if (adminUid) void markKeys(['admin:' + key]);
+  };
+
+  // A device push can open a fresh tab before the account and inbox have loaded.
+  useEffect(() => {
+    if (!receiptKeys) return;
+    const url = new URL(window.location.href);
+    const id = url.searchParams.get('readNotice');
+    if (!id) return;
+    const item = notifications.find(n => !n.adminTarget && n.id === id && isNotificationForUser(n, user?.id, lang, user?.isAdmin));
+    if (!item) return;
+    url.searchParams.delete('readNotice');
+    window.history.replaceState(window.history.state, '', url.pathname + url.search + url.hash);
+    void markNotificationRead(item);
+  }, [receiptKeys, standardNotifications, lang, user?.id]);
+  const markAllNotificationsAsRead = () => { void markRead(notifications); };
 
   const updatingPushPreference = useRef(false);
   const togglePushNotifications = async () => {
@@ -1538,6 +1571,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setActivePushToast,
       triggerPushToast,
       unreadCount,
+      markAdminAlertRead,
+      markNotificationRead,
       markAllNotificationsAsRead,
       pushEnabled,
       togglePushNotifications,

@@ -437,6 +437,9 @@ export async function saveUserToFirestore(user: UserProfile): Promise<boolean> {
     const userId = String(user.id).trim();
     const docRef = doc(db, COLLECTIONS.USERS, userId);
     const { password: _discardedPassword, likedEventIds: _serverFavorites, ...userWithoutPassword } = user;
+    // A profile loaded on another device may contain stale read receipts.
+    Reflect.deleteProperty(userWithoutPassword, 'notificationReads');
+    Reflect.deleteProperty(userWithoutPassword, 'previewNotificationReads');
     const safeUser = sanitizeForFirestore({
       ...userWithoutPassword,
       id: userId,
@@ -535,16 +538,6 @@ export function subscribeToNotifications(
   } catch (error) {
     console.warn('Failed to setup notifications subscription:', error);
     return () => {};
-  }
-}
-
-export async function markNotificationAsReadInFirestore(id: string): Promise<void> {
-  try {
-    await updateDoc(doc(db, COLLECTIONS.NOTIFICATIONS, id), { read: true });
-  } catch (error) {
-    if ((error as { code?: string })?.code !== 'not-found') {
-      console.warn('Error marking notification as read:', error);
-    }
   }
 }
 

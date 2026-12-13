@@ -119,7 +119,7 @@ export const AdminPanel: React.FC = () => {
     lang, 
     setActiveTab, 
     user, 
-    isAdminUnlocked, pushEnabled,
+    markAdminAlertRead, isAdminUnlocked, pushEnabled,
     announcePublishedAd,
     events, adVisibilityNow, togglePauseEvent,
     adminSelectedUserId,
@@ -186,6 +186,7 @@ export const AdminPanel: React.FC = () => {
     adminApi('open', { key }).then(({ target }) => {
       if (cancelled) return;
       if (!target) throw new Error('NO_REQUEST');
+      markAdminAlertRead(key);
       history.replaceState(history.state, '', location.pathname);
       if (target.kind === 'support') {
         setAdminSection('support');

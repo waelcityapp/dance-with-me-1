@@ -12,7 +12,7 @@ interface NotificationsModalProps {
 }
 
 export const NotificationsModal: React.FC<NotificationsModalProps> = ({ isOpen, onClose }) => {
-  const { lang, notifications, markAllNotificationsAsRead, pushEnabled, togglePushNotifications, user } = useApp();
+  const { lang, notifications, markNotificationRead, markAllNotificationsAsRead, pushEnabled, togglePushNotifications, user } = useApp();
   const [testingChime, setTestingChime] = useState(false);
   
   const visibleNotifications = notifications.filter(n => isNotificationForUser(n, user?.id, lang, user?.isAdmin));
@@ -79,7 +79,7 @@ export const NotificationsModal: React.FC<NotificationsModalProps> = ({ isOpen, 
             </div>
 
             <div className={`flex items-center gap-2 ${isRtl ? 'flex-row-reverse' : ''}`}>
-              {visibleNotifications.length > 0 && (
+              {visibleNotifications.some(n => !n.read) && (
                 <motion.button
                   whileHover={{ scale: 1.02, backgroundColor: '#262626' }}
                   whileTap={{ scale: 0.98 }}
@@ -211,6 +211,10 @@ export const NotificationsModal: React.FC<NotificationsModalProps> = ({ isOpen, 
                       <p className="text-xs text-neutral-300 leading-relaxed font-medium">
                         {lang === 'ar' ? notif.messageAr : notif.messageEn}
                       </p>
+                      {isUnread && <button type="button" onClick={() => void markNotificationRead(notif)}
+                        className="mt-2 me-3 inline-flex items-center gap-1 rounded-lg border border-amber-400/40 px-2 py-1 text-xs font-bold text-amber-300 hover:bg-amber-500/10">
+                        <Check className="h-4 w-4" />{isRtl ? 'تحديد كمقروء' : 'Mark as read'}
+                      </button>}
                       {notif.adminTarget && user?.isAdmin && <a className="mt-2 inline-block text-sm underline text-amber-400"
                         href={'/?adminAlert=' + encodeURIComponent(notif.id)}>{lang === 'ar' ? 'فتح الطلب' : 'Open request'}</a>}
                     </div>
