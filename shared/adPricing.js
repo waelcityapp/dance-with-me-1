@@ -13,6 +13,7 @@ export const minAdDays = 7;
 export const maxAdDays = 365;
 
 export function adDisplayTier(event) {
+  if (event.adType === 'free') return 2;
   if (event.adType) return event.adType === 'vip' ? 0 : 1;
   return event.isFeatured || (event.position > 0 && event.position < 20) ? 0 : 1;
 }

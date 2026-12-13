@@ -3,6 +3,9 @@ import webPush from 'web-push';
 import { eventSupportsLanguage } from '../../../shared/adLanguage.js';
 import { getAdminDb, isAdminProfile, verifyRequestUser } from '../firebaseAdmin.js';
 
+// Preview shares Firestore with production. Never broadcast to production subscribers from preview.
+const subscribersCollection = process.env.VERCEL_ENV === 'preview' || process.env.CITYEVE_PUSH_PREVIEW === 'true'
+  ? 'push_subscribers_preview' : 'push_subscribers';
 const language = value => value === 'ar' || value === 'en' ? value : null;
 const hash = value => createHash('sha256').update(value).digest('hex');
 const base64url = /^[A-Za-z0-9_-]+$/;
@@ -68,7 +71,7 @@ export function createPushHandlers({ getDb = getAdminDb, verifyUser = verifyRequ
     if (!subscription || (active && !lang)) return res.status(400).json({ error: 'INVALID_PUSH_SUBSCRIPTION' });
     try {
       const db = getDb();
-      const doc = db.collection('push_subscribers').doc(hash(subscription.endpoint));
+      const doc = db.collection(subscribersCollection).doc(hash(subscription.endpoint));
       const authorized = await db.runTransaction(async transaction => {
         const current = await transaction.get(doc);
         if (current.exists && current.get('subscription.keys.auth') !== subscription.keys.auth) return false;
@@ -97,8 +100,11 @@ export function createPushHandlers({ getDb = getAdminDb, verifyUser = verifyRequ
     }
     const event = eventId ? (await db.collection('events').doc(eventId).get()).data() : null;
     if (eventId && !event) return res.status(404).json({ error: 'AD_NOT_FOUND' });
+    if (eventId && tag === `notif-new-${eventId}` && event.adType !== 'vip') {
+      return res.status(400).json({ error: 'VIP_REQUIRED' });
+    }
     const subscribers = new Map();
-    const snapshot = await db.collection('push_subscribers').get();
+    const snapshot = await db.collection(subscribersCollection).get();
     for (const doc of snapshot.docs) {
       const data = doc.data();
       const subscription = storedSubscription(data.subscription);
@@ -154,7 +160,7 @@ export function createPushHandlers({ getDb = getAdminDb, verifyUser = verifyRequ
     '/push-unsubscribe': (req, res) => changeSubscription(req, res, false),
     '/push-stats': (req, res) => req.method !== 'GET' ? res.status(405).end()
       : adminOnly(req, res, async db => {
-        const count = await db.collection('push_subscribers').where('active', '==', true).count().get();
+        const count = await db.collection(subscribersCollection).where('active', '==', true).count().get();
         return res.status(200).json({ success: true, count: count.data().count });
       }),
     '/send-push': (req, res) => req.method !== 'POST' ? res.status(405).end()

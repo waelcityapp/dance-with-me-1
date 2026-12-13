@@ -86,7 +86,7 @@ interface AppContextType {
   clearAllLikedEvents: () => void;
   bookTicket: (eventId: string) => void;
   addNewEvent: (newEv: Omit<DanceEvent, 'id' | 'likesCount' | 'uploadDate'>) => Promise<DanceEvent>;
-  announcePublishedAd: (event: Pick<DanceEvent, 'id' | 'titleAr' | 'titleEn' | 'descriptionAr' | 'descriptionEn' | 'mediaUrl'>) => void;
+  announcePublishedAd: (event: Pick<DanceEvent, 'id' | 'titleAr' | 'titleEn' | 'descriptionAr' | 'descriptionEn' | 'mediaUrl' | 'mediaType' | 'thumbnailUrl' | 'adType'>) => void;
   updateEvent: (updatedEv: DanceEvent, editSchedule?: boolean) => Promise<boolean>;
   togglePauseEvent: (eventId: string) => void;
   updateEventPosition: (eventId: string, position: number) => void;
@@ -718,7 +718,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       if (!incoming.length) return;
       triggerPushToast(incoming[0]);
       if (deviceAlertsEnabled()) {
-        for (const item of incoming) void showNotificationItem(item, viewer.lang);
+        for (const item of incoming) {
+          // Publication alerts use Web Push only. Keep the in-app toast for every tier.
+          if (item.id === `notif-new-${item.relatedEventId}`) continue;
+          void showNotificationItem(item, viewer.lang);
+        }
       }
     }, viewerId, viewerId !== undefined && user?.isAdmin === true);
     return unsubNotifs;
@@ -1332,14 +1336,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       type: 'new_party',
       relatedEventId: createdEvent.id,
     };
-    void saveNotificationToFirestore(notification).then(saved => {
-      if (!saved) return;
-      return sendBroadcastPushNotification({
-        titleAr: notification.titleAr, titleEn: notification.titleEn,
-        bodyAr: notification.messageAr, bodyEn: notification.messageEn,
-        image: createdEvent.mediaUrl, eventId: createdEvent.id, tag: notification.id,
-      });
-    }).catch(error => console.warn('Ad notification failed:', error));
+    void saveNotificationToFirestore(notification);
+    if (createdEvent.adType !== 'vip') return;
+    void sendBroadcastPushNotification({
+      titleAr: notification.titleAr, titleEn: notification.titleEn,
+      bodyAr: notification.messageAr, bodyEn: notification.messageEn,
+      image: createdEvent.mediaType === 'video' ? createdEvent.thumbnailUrl : createdEvent.mediaUrl,
+      eventId: createdEvent.id, tag: notification.id,
+    }).then(result => {
+      if (!result.success) console.warn('VIP notification failed:', result.error);
+    });
   };
 
   const togglePauseEvent = (eventId: string) => {

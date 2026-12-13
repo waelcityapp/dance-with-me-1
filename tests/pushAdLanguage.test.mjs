@@ -160,3 +160,18 @@ test('device preference follows confirmed subscription and unsubscription', asyn
   serverAccepts = false;
   assert.equal(await unsubscribeUserFromPush(), true);
 });
+
+test('automatic publication push requires a VIP event in Firestore', async () => {
+  const { request, sent, collections } = fixture();
+  await request('/push-subscribe', { subscription: subscription('subscriber'), language: 'en' });
+  const payload = { eventId: 'ad-en', tag: 'notif-new-ad-en' };
+  const ad = collections.events.get('ad-en');
+  for (const adType of ['free', 'standard', undefined]) {
+    ad.adType = adType;
+    assert.equal((await request('/send-push', payload, 'admin')).body.error, 'VIP_REQUIRED');
+  }
+  assert.equal(sent.length, 0);
+  ad.adType = 'vip';
+  assert.equal((await request('/send-push', payload, 'admin')).body.sentCount, 1);
+  assert.equal(sent[0].payload.url, '/e/ad-en?lang=en');
+});

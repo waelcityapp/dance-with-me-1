@@ -330,11 +330,11 @@ export const HomeFeed: React.FC<HomeFeedProps> = ({ onOpenMap, onOpenShare, onOp
       return true;
     })
     .sort((a, b) => {
+      const tier = adDisplayTier(a.ev) - adDisplayTier(b.ev);
+      if (tier) return tier;
       if (normalizedSearchQuery && b.searchScore !== a.searchScore) {
         return b.searchScore - a.searchScore;
       }
-      const tier = adDisplayTier(a.ev) - adDisplayTier(b.ev);
-      if (tier) return tier;
       const posA = a.ev.position != null && a.ev.position > 0 ? a.ev.position : 999999;
       const posB = b.ev.position != null && b.ev.position > 0 ? b.ev.position : 999999;
       if (posA !== posB) return posA - posB;

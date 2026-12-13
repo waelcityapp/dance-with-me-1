@@ -12,3 +12,9 @@ test('the exclusive banner requires explicit selection and admin creation', () =
   assert.equal(adDisplayTier(rankedVip), 0);
   assert.equal(selectExclusiveAd([rankedVip, approvedVip, unverified, exclusive]), exclusive);
 });
+
+test('paid ads precede free listings even with a legacy featured flag or position', () => {
+  const ads = [{ adType: 'free', isFeatured: true, position: 1 }, { adType: 'standard' }, { adType: 'vip' }];
+  ads.sort((a, b) => adDisplayTier(a) - adDisplayTier(b));
+  assert.deepEqual(ads.map(ad => ad.adType), ['vip', 'standard', 'free']);
+});

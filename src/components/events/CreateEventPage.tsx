@@ -229,15 +229,15 @@ function AdComparison() {
   );
   const yes = ar ? 'متاح' : 'Yes';
   const no = ar ? 'غير متاح' : 'No';
-  const regular = ar ? 'حسب التاريخ' : 'By date';
   const duration = ar ? `${minAdDays}–${maxAdDays} يوم` : `${minAdDays}–${maxAdDays} days`;
   const rows: [string, React.ReactNode, React.ReactNode, React.ReactNode][] = [
-    [ar ? 'الظهور' : 'Placement', ar ? 'له الأولوية' : 'Priority', regular, regular],
+    [ar ? 'الظهور' : 'Placement', ar ? 'في الصدارة' : 'First', ar ? 'بعد VIP' : 'After VIP', ar ? 'بعد المدفوع' : 'After paid ads'],
     [ar ? 'سعر الإعلان بصورة' : 'Image ad price', price('vip', 'image'), price('standard', 'image'), ar ? 'مجانًا' : 'Free'],
     [ar ? 'سعر الإعلان بفيديو' : 'Video ad price', videoPrice('vip'), videoPrice('standard'), no],
     [ar ? 'سعر اليوم الإضافي' : 'Base price per extra day', price('vip', 'extraDayRate'), price('standard', 'extraDayRate'), no],
     [ar ? 'نسبة زيادة الفيديو' : 'Video surcharge', price('vip', 'videoSurchargePercentage'), price('standard', 'videoSurchargePercentage'), no],
     [ar ? 'مدة الإعلان' : 'Duration', duration, duration, ar ? '٧ أيام' : '7 days'],
+    [ar ? 'إشعار على الموبايل' : 'Mobile notification', ar ? 'عند النشر للمشتركين في التنبيهات' : 'At publication for opted-in users', no, no],
     [ar ? 'تواصل مباشر' : 'Direct contact', yes, yes, no],
     [ar ? 'الحفظ في المفضلة' : 'Save to favorites', yes, yes, no],
   ];
@@ -1172,8 +1172,9 @@ export const CreateEventPage: React.FC<CreateEventPageProps> = ({ onComplete, on
                     <div className="w-4 h-4 rounded-full border border-neutral-400 dark:border-neutral-500 shrink-0" />
                   )}
                 </div>
+                <strong className="block mt-2 mb-1 text-sm">{lang === 'ar' ? 'خليك في الصدارة' : 'Stay on top'}</strong>
                 <p className={`text-[11px] sm:text-xs leading-relaxed ${adType === 'vip' ? 'text-neutral-800 dark:text-neutral-200' : 'text-neutral-600 dark:text-neutral-300'}`}>
-                  {lang === 'ar' ? 'أولوية الظهور، صورة أو فيديو، تواصل مباشر، تحديد مدة الإعلان، وإمكانية حفظ الإعلان في المفضلة.' : 'Priority placement, image or video, direct contact, your choice of duration, and the option to save the ad to favorites.'}
+                  {lang === 'ar' ? 'إعلانك بيظهر الأول، وبنبعت إشعار على الموبايل للي فعّلوا التنبيهات بلغة الإعلان. صورة أو فيديو، تواصل مباشر، تحديد مدة الإعلان، وإمكانية حفظ الإعلان في المفضلة.' : 'Top placement and a mobile alert for subscribers in the ad’s language. Image or video, direct contact, your choice of duration, and the option to save the ad to favorites.'}
                 </p>
               </div>
               <div className="mt-2 pt-1.5 border-t border-black/5 dark:border-white/10 flex items-center justify-between">
@@ -1215,13 +1216,14 @@ export const CreateEventPage: React.FC<CreateEventPageProps> = ({ onComplete, on
                     <div className="w-4 h-4 rounded-full border border-neutral-400 dark:border-neutral-500 shrink-0" />
                   )}
                 </div>
+                <strong className="block mt-2 mb-1 text-sm">{lang === 'ar' ? 'زوّد فرص التواصل معاك' : 'Make it easier to reach you'}</strong>
                 <p className={`text-[11px] sm:text-xs leading-relaxed ${adType === 'standard' ? 'text-neutral-800 dark:text-neutral-200' : 'text-neutral-600 dark:text-neutral-300'}`}>
-                  {lang === 'ar' ? 'ظهور حسب التاريخ، صورة أو فيديو، تواصل مباشر، تحديد مدة الإعلان، وإمكانية حفظ الإعلان في المفضلة.' : 'Date-based listing, image or video, direct contact, your choice of duration, and the option to save the ad to favorites.'}
+                  {lang === 'ar' ? 'إعلانك بيظهر بعد VIP وقبل المجاني. صورة أو فيديو، تواصل مباشر، تحديد مدة الإعلان، وإمكانية حفظ الإعلان في المفضلة.' : 'Listed after VIP and before free ads. Image or video, direct contact, your choice of duration, and the option to save the ad to favorites.'}
                 </p>
               </div>
               <div className="mt-2 pt-1.5 border-t border-black/5 dark:border-white/10 flex items-center justify-between">
                 <span className="text-[10px] font-bold text-[#5B0813] dark:text-amber-300 bg-[#5B0813]/10 dark:bg-amber-500/20 px-2 py-0.5 rounded-md border border-[#78101F]/30 dark:border-amber-400/40">
-                  {lang === 'ar' ? '⚡ ظهور حسب التاريخ' : '⚡ By date'}
+                  {lang === 'ar' ? '⚡ قبل المجاني' : '⚡ Before free ads'}
                 </span>
               </div>
             </button>
@@ -1259,8 +1261,9 @@ export const CreateEventPage: React.FC<CreateEventPageProps> = ({ onComplete, on
                     <div className="w-4 h-4 rounded-full border border-neutral-400 dark:border-neutral-500 shrink-0" />
                   )}
                 </div>
+                <strong className="block mt-2 mb-1 text-sm">{lang === 'ar' ? 'جرّب CityEve' : 'Try CityEve'}</strong>
                 <p className={`text-[11px] sm:text-xs leading-relaxed ${adType === 'free' ? 'text-neutral-800 dark:text-neutral-200' : 'text-neutral-600 dark:text-neutral-300'}`}>
-                  {lang === 'ar' ? 'نشر مجاني بصورة واحدة، مع التفاصيل والموعد والمكان. بدون فيديو أو إضافة للمفضلة.' : 'Free listing with one image, details, date and location. No video or favorites.'}
+                  {lang === 'ar' ? 'إعلانك بيظهر بعد الإعلانات المدفوعة بصورة واحدة، مع التفاصيل والموعد والمكان. بدون فيديو أو إضافة للمفضلة.' : 'Listed after paid ads with one image, details, date and location. No video or favorites.'}
                 </p>
               </div>
               <div className="mt-2 pt-1.5 border-t border-black/5 dark:border-white/10 flex items-center justify-between">
