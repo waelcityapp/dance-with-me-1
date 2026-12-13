@@ -4,6 +4,7 @@ import { adContentLanguages, normalizeAdContent, resolveEventLanguage } from '..
 import { cairoEventStart } from '../../../shared/eventStartTime.js';
 import type { AdRenewalDraft } from '../../types';
 import { adCategories as AD_CATEGORIES } from '../../../shared/adCategories.js';
+import { fetchVerifiedPricing } from '../../lib/firebase';
 import { maxAdDays, minAdDays, quoteAd } from '../../../shared/adPricing.js';
 import { dateMillis, hasValidSubmissionEnd, recordedEventDate, scheduledEventEnd } from '../../../shared/eventExpiry.js';
 import { prepareLifecycleUpload, retainReplacedMedia } from '../../utils/cloudinary';
@@ -161,14 +162,32 @@ function previousAdValues({ submission, event }: AdRenewalDraft): CreateAdDraft 
 }
 
 function AdComparison() {
-  const { lang, pricingConfig, loadPricingConfig } = useApp();
+  const { lang } = useApp();
   const [expanded, setExpanded] = useState(false);
+  const [pricing, setPricing] = useState<Awaited<ReturnType<typeof fetchVerifiedPricing>> | null>(null);
   const [loading, setLoading] = useState(true);
+  const request = useRef(0);
   const ar = lang === 'ar';
-  const price = (type: 'vip' | 'standard', media: 'image' | 'video') => {
+  const refresh = async () => {
+    const id = ++request.current;
+    setLoading(true);
+    try {
+      const config = await fetchVerifiedPricing();
+      if (id === request.current) setPricing(config);
+    } catch {
+      if (id === request.current) setPricing(null);
+    } finally {
+      if (id === request.current) setLoading(false);
+    }
+  };
+  const price = (type: 'vip' | 'standard', field: 'image' | 'video' | 'extraDayRate' | 'videoSurchargePercentage') => {
     if (loading) return '…';
-    const quote = quoteAd(pricingConfig, type, minAdDays, media);
-    return quote ? `${quote.total} ${ar ? 'ج.م' : 'EGP'}` : '—';
+    if (!pricing) return '—';
+    const quote = quoteAd(pricing, type, minAdDays, field === 'video' ? 'video' : 'image');
+    if (!quote) return '—';
+    if (field === 'videoSurchargePercentage') return `${quote.videoSurchargePercentage}%`;
+    const amount = field === 'extraDayRate' ? quote.extraDayRate : quote.total;
+    return `${amount} ${ar ? 'ج.م' : 'EGP'}`;
   };
   const yes = ar ? 'متاح' : 'Yes';
   const no = ar ? 'غير متاح' : 'No';
@@ -178,6 +197,8 @@ function AdComparison() {
     [ar ? 'الظهور' : 'Placement', ar ? 'له الأولوية' : 'Priority', regular, regular],
     [ar ? 'سعر الإعلان بصورة' : 'Image ad price', price('vip', 'image'), price('standard', 'image'), ar ? 'مجانًا' : 'Free'],
     [ar ? 'سعر الإعلان بفيديو' : 'Video ad price', price('vip', 'video'), price('standard', 'video'), no],
+    [ar ? 'سعر اليوم الإضافي' : 'Base price per extra day', price('vip', 'extraDayRate'), price('standard', 'extraDayRate'), no],
+    [ar ? 'نسبة زيادة الفيديو' : 'Video surcharge', price('vip', 'videoSurchargePercentage'), price('standard', 'videoSurchargePercentage'), no],
     [ar ? 'مدة الإعلان' : 'Duration', duration, duration, ar ? '٧ أيام' : '7 days'],
     [ar ? 'تواصل مباشر' : 'Direct contact', yes, yes, no],
     [ar ? 'الحفظ في المفضلة' : 'Save to favorites', yes, yes, no],
@@ -185,15 +206,20 @@ function AdComparison() {
 
   return (
     <details className="mb-3 rounded-xl border border-amber-400/60 bg-white dark:bg-neutral-900 text-neutral-800 dark:text-neutral-100"
-      onToggle={async event => {
+      onToggle={event => {
         setExpanded(event.currentTarget.open);
-        if (!event.currentTarget.open) return;
-        setLoading(true);
-        try { await loadPricingConfig(); } finally { setLoading(false); }
+        if (event.currentTarget.open) void refresh();
+        else setLoading(true);
       }}>
       <summary className="cursor-pointer rounded-xl bg-amber-400/20 p-3 text-center text-sm font-bold text-[#78101F] dark:text-amber-300">
         {expanded ? (ar ? 'إغلاق المقارنة' : 'Close comparison') : (ar ? 'قارن المزايا والأسعار' : 'Compare features and prices')}
       </summary>
+      {!loading && !pricing && (
+        <p role="alert" className="p-2 text-center text-sm">
+          {ar ? 'تعذّر تحميل الأسعار.' : 'Could not load prices.'}
+          <button type="button" className="mx-2 underline" onClick={refresh}>{ar ? 'إعادة المحاولة' : 'Retry'}</button>
+        </p>
+      )}
       <table className="w-full table-fixed text-center text-xs sm:text-sm" aria-busy={loading}>
         <caption className="py-2 font-bold text-[#78101F] dark:text-amber-300">
           {ar ? `الأسعار لمدة ${minAdDays} أيام (الحد الأدنى)` : `Prices shown are for the minimum duration of ${minAdDays} days.`}
@@ -216,6 +242,11 @@ function AdComparison() {
           ))}
         </tbody>
       </table>
+      <p className="mx-2 mt-2 rounded-lg bg-amber-400/10 p-2 text-start text-xs font-semibold leading-relaxed">
+        {ar
+          ? 'تُحسب زيادة الفيديو على إجمالي سعر الإعلان، بما فيه تكلفة كل الأيام الإضافية. سعر الفيديو في الجدول يشمل الزيادة بالفعل.'
+          : 'The video surcharge applies to the full ad price, including all extra days. The video price shown already includes it.'}
+      </p>
       <p className="p-3 text-xs font-semibold">{ar ? 'تقدر تنشر إعلان مجاني واحد كل أسبوع.' : 'You can post one free ad per week.'}</p>
       <button
         type="button"

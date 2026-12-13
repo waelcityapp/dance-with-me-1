@@ -1010,7 +1010,7 @@ export async function updatePricingConfigToFirestore(config: any): Promise<boole
 }
 
 
-export async function fetchAdminPricing() {
+export async function fetchVerifiedPricing() {
   const snapshot = await getDocFromServer(doc(db, 'app_config', 'pricing'));
   const data = snapshot.data();
   if (!data || snapshot.metadata.hasPendingWrites || !['vip', 'standard', 'free'].every(tier =>

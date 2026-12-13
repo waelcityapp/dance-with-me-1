@@ -78,7 +78,7 @@ import {
   deleteAllNotificationsFromFirestore,
   subscribeToAllUsers,
   deleteUserFromFirestore,
-  fetchAdminPricing,
+  fetchVerifiedPricing,
   toggleUserSuspensionInFirestore,
   updateUserTierInFirestore,
   getAdminSecretCodes,
@@ -283,7 +283,7 @@ export const AdminPanel: React.FC = () => {
   const [isUploadingHeroBannerMobile, setIsUploadingHeroBannerMobile] = useState(false);
   const [isUploadingHeroBannerMobileEn, setIsUploadingHeroBannerMobileEn] = useState(false);
   const brandingUploading = isUploadingHeaderIcon || isUploadingIcon || isUploadingLogo || isUploadingHeroBanner || isUploadingHeroBannerEn || isUploadingHeroBannerMobile || isUploadingHeroBannerMobileEn;
-  const [localPricingConfig, setLocalPricingConfig] = useState<Awaited<ReturnType<typeof fetchAdminPricing>> | null>(null);
+  const [localPricingConfig, setLocalPricingConfig] = useState<Awaited<ReturnType<typeof fetchVerifiedPricing>> | null>(null);
   const [priceLoadError, setPriceLoadError] = useState(false);
   const [priceRetry, setPriceRetry] = useState(0);
   const [priceSave, setPriceSave] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
@@ -294,7 +294,7 @@ export const AdminPanel: React.FC = () => {
     if (adminSection !== 'pricing') return;
     setPriceSave('idle');
     let active = true;
-    fetchAdminPricing().then(config => {
+    fetchVerifiedPricing().then(config => {
       if (active) setLocalPricingConfig(config);
     }).catch(() => {
       if (active) setPriceLoadError(true);
