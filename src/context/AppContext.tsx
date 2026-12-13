@@ -1,3 +1,4 @@
+import { watchAdminInbox } from '../lib/adminInboxRefresh';
 import { applyReads, bellItems, hideFromBell, listenReads, receiptKey, saveReads } from '../lib/notificationReads';
 import { isLocalQa } from '../lib/localQa';
 import { adminApi, detachAdminDevice } from '../lib/adminAlerts';
@@ -107,6 +108,7 @@ interface AppContextType {
   setActivePushToast: (item: NotificationItem | null) => void;
   triggerPushToast: (item: NotificationItem) => void;
   unreadCount: number;
+  refreshAdminInbox: () => void;
   markAdminAlertRead: (key: string) => void;
   markNotificationRead: (item: NotificationItem) => Promise<void>;
   markAllNotificationsAsRead: () => void;
@@ -423,13 +425,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (items.some(n => !visible.has(receiptKey(n)))) throw new Error('NOT_VISIBLE');
     await hideFromBell(readOwner, items);
   };
+  const adminInbox = useRef<ReturnType<typeof watchAdminInbox> | null>(null);
+  const refreshAdminInbox = useCallback(() => { void adminInbox.current?.openBell(); }, []);
   useEffect(() => {
     setAdminItems([]);
     if (!adminUid || isLocalQa) return;
     let cancelled = false;
     let since: string | undefined;
-    const refresh = async () => {
-      if (document.hidden) return;
+    const watcher = watchAdminInbox(async () => {
       try {
         const { items } = await adminApi('list', { since });
         if (cancelled || !items.length) return;
@@ -440,19 +443,22 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setAdminItems(previous => Array.from(new Map([...previous, ...latest].map(n => [n.id, n])).values())
           .sort((a,b) => b.date.localeCompare(a.date)).slice(0, 50));
       } catch (error) {
-        if (!cancelled) { since = undefined; setAdminItems([]); }
-        if (String(error).includes('ALERT_REQUEST_403')) void detachAdminDevice().catch(() => {});
+        if (cancelled) return;
+        const code = String(error);
+        if (code.includes('ALERT_REQUEST_403') || code.includes('ALERT_REQUEST_401') || code.includes('LOGIN_REQUIRED')) {
+          since = undefined;
+          setAdminItems([]);
+          if (code.includes('ALERT_REQUEST_403')) void detachAdminDevice().catch(() => {});
+        }
+        // Keep the existing cursor on transient failures instead of fetching all 50 again.
+        throw error;
       }
-    };
-    void refresh();
-    const timer = window.setInterval(refresh, 60000);
-    window.addEventListener('focus', refresh);
-    navigator.serviceWorker?.addEventListener('message', refresh);
+    });
+    adminInbox.current = watcher;
     return () => {
       cancelled = true;
-      clearInterval(timer);
-      window.removeEventListener('focus', refresh);
-      navigator.serviceWorker?.removeEventListener('message', refresh);
+      watcher.stop();
+      adminInbox.current = null;
     };
   }, [adminUid]);
   const [activePushToast, setActivePushToast] = useState<NotificationItem | null>(null);
@@ -1584,6 +1590,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setActivePushToast,
       triggerPushToast,
       unreadCount,
+      refreshAdminInbox,
       markAdminAlertRead,
       markNotificationRead,
       markAllNotificationsAsRead,
