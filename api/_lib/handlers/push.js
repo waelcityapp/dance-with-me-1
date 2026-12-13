@@ -146,7 +146,7 @@ export function createPushHandlers({ getDb = getAdminDb, verifyUser = verifyRequ
         }
       }));
     }
-    return res.status(200).json({ success: true, sentCount, failCount, totalSubscribers: queue.length });
+    return res.status(200).json({ success: sentCount > 0 && failCount === 0, sentCount, failCount, totalSubscribers: queue.length });
   }
 
   return {

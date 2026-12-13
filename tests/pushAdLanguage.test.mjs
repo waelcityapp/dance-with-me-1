@@ -1,3 +1,4 @@
+import { broadcastReport } from "../shared/broadcastReport.js";
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import test from 'node:test';
@@ -14,7 +15,7 @@ function response() {
     json(body) { this.body = body; return this; }, setHeader() {}, end() {},
   };
 }
-function fixture() {
+function fixture(shouldFail = () => false) {
   const collections = {
     users: new Map([['admin', { isAdmin: true }]]),
     events: new Map([['ad-en', { contentLangMode: 'en', titleEn: 'English title', descriptionEn: 'English details' }]]),
@@ -38,7 +39,10 @@ function fixture() {
     getDb: () => db,
     verifyUser: async req => ({ uid: req.actor || 'visitor' }),
     getConfig: () => ({ enabled: true, broadcast: true, publicKey: 'test-key', privateKey: 'test-key' }),
-    send: async (device, payload) => { sent.push({ device, payload }); },
+    send: async (device, payload) => {
+      if (shouldFail(device)) throw new Error("Simulated push rejection");
+      sent.push({ device, payload });
+    },
   });
   const request = async (route, body, actor) => {
     const res = response();
@@ -174,4 +178,33 @@ test('automatic publication push requires a VIP event in Firestore', async () =>
   ad.adType = 'vip';
   assert.equal((await request('/send-push', payload, 'admin')).body.sentCount, 1);
   assert.equal(sent[0].payload.url, '/e/ad-en?lang=en');
+});
+
+for (const accepted of [0, 8, 10]) {
+  test(`broadcast report distinguishes ${accepted} accepted requests out of 10`, async () => {
+    const { request, collections } = fixture(device => Number(device.endpoint.split('/').pop()) >= accepted);
+    collections.push_subscribers.clear();
+    for (let id = 0; id < 10; id++) {
+      await request('/push-subscribe', { subscription: subscription(id), language: 'en' });
+    }
+    const { body } = await request('/send-push', { titleEn: 'Example' }, 'admin');
+    assert.deepEqual(body, { success: accepted === 10, sentCount: accepted, failCount: 10 - accepted, totalSubscribers: 10 });
+    const report = broadcastReport(true, body, 'ar');
+    assert.equal(report.status, accepted === 10 ? 'success' : accepted ? 'warning' : 'error');
+    assert.ok(report.message.includes(`${accepted} من 10`));
+    assert.notEqual(broadcastReport(false, body, 'en').status, 'success');
+  });
+}
+
+test('no recipients, unavailable push and inbox-only sends are distinct', async () => {
+  const { request, collections } = fixture();
+  collections.push_subscribers.clear();
+  const { body } = await request('/send-push', { titleEn: 'Example' }, 'admin');
+  assert.equal(body.success, false);
+  assert.match(broadcastReport(true, body, 'ar').message, /لا توجد أجهزة/);
+  for (const result of [{ success: false, error: 'offline' }, { success: true }, undefined]) {
+    assert.equal(broadcastReport(true, result, 'en').status, 'error');
+  }
+  assert.equal(broadcastReport(true, null, 'en').status, 'success');
+  assert.equal(broadcastReport(false, null, 'en').status, 'error');
 });

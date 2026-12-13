@@ -1,3 +1,5 @@
+import { broadcastReport } from '../../../shared/broadcastReport.js';
+import { BroadcastReport } from '../BroadcastReport';
 import { eventSupportsLanguage, resolveEventLanguage } from '../../../shared/adLanguage.js';
 import React, { useState, useEffect } from 'react';
 import { useApp } from '../../context/AppContext';
@@ -5,7 +7,6 @@ import { DanceEvent } from '../../types';
 import { 
   Radio, 
   X, 
-  CheckCircle2, 
   Users, 
   Loader2, 
   Smartphone, 
@@ -33,7 +34,7 @@ export const BroadcastPushModal: React.FC<BroadcastPushModalProps> = ({
   onClose,
   event
 }) => {
-  const { lang, setNotifications } = useApp();
+  const { lang } = useApp();
 
   const [titleAr, setTitleAr] = useState('');
   const [titleEn, setTitleEn] = useState('');
@@ -42,7 +43,7 @@ export const BroadcastPushModal: React.FC<BroadcastPushModalProps> = ({
   const [isSending, setIsSending] = useState(false);
   const [isActivatingDevice, setIsActivatingDevice] = useState(false);
   const [subscribersCount, setSubscribersCount] = useState<number>(0);
-  const [successResult, setSuccessResult] = useState<{ sentCount: number; subscribers: number } | null>(null);
+  const [report, setReport] = useState<ReturnType<typeof broadcastReport> | null>(null);
 
   const handleActivateMyDevice = async () => {
     setIsActivatingDevice(true);
@@ -83,7 +84,7 @@ export const BroadcastPushModal: React.FC<BroadcastPushModalProps> = ({
       setTitleEn(defaultTitleEn);
       setBodyAr(defaultBodyAr);
       setBodyEn(defaultBodyEn);
-      setSuccessResult(null);
+      setReport(null);
 
       // Fetch active subscribers
       getPushSubscribersCount().then(count => setSubscribersCount(count));
@@ -104,25 +105,11 @@ export const BroadcastPushModal: React.FC<BroadcastPushModalProps> = ({
       const notificationId = `notif-push-${Date.now()}`;
       const arabic = eventSupportsLanguage(event, 'ar');
       const english = eventSupportsLanguage(event, 'en');
-      // 1. Send Web Push to all phones & devices
-      let result: { success: boolean; sentCount?: number; totalSubscribers?: number; error?: string } = {
-        success: true,
-        sentCount: 0,
-        totalSubscribers: 0
-      };
-      try {
-        result = await sendBroadcastPushNotification({
-          titleAr: arabic ? titleAr : '', titleEn: english ? titleEn : '',
-          bodyAr: arabic ? bodyAr : '', bodyEn: english ? bodyEn : '',
-          tag: notificationId,
-          image: event.mediaUrl,
-          eventId: event.id
-        });
-      } catch (pushErr) {
-        console.warn('Push delivery note:', pushErr);
-      }
-
-      // 2. Save in-app notification for all users in Firestore and Context
+      const result = await sendBroadcastPushNotification({
+        titleAr: arabic ? titleAr : '', titleEn: english ? titleEn : '',
+        bodyAr: arabic ? bodyAr : '', bodyEn: english ? bodyEn : '',
+        tag: notificationId, image: event.mediaUrl, eventId: event.id
+      });
       const newNotif = {
         id: notificationId,
         publicAnnouncement: true,
@@ -136,22 +123,10 @@ export const BroadcastPushModal: React.FC<BroadcastPushModalProps> = ({
         type: 'new_party' as const,
         targetEventId: event.id
       };
-      if (typeof setNotifications === 'function') {
-        setNotifications(prev => [newNotif, ...prev]);
-      }
-      try {
-        await saveNotificationToFirestore(newNotif);
-      } catch (dbErr) {
-        console.warn('Firestore notification save note:', dbErr);
-      }
-
-      // 3. Play chime
-      playNotificationChime();
-
-      setSuccessResult({ 
-        sentCount: result.sentCount || 0,
-        subscribers: result.totalSubscribers || subscribersCount || 0
-      });
+      const saved = await saveNotificationToFirestore(newNotif);
+      const outcome = broadcastReport(saved, result, lang);
+      setReport(outcome);
+      if (outcome.status === 'success') playNotificationChime();
     } catch (err: any) {
       console.error('Error broadcasting event push:', err);
       alert(lang === 'ar' ? `حدث خطأ: ${err?.message || 'تعذر إرسال الإشعار'}` : `Error: ${err?.message || 'Could not send notification'}`);
@@ -196,27 +171,9 @@ export const BroadcastPushModal: React.FC<BroadcastPushModalProps> = ({
 
         {/* Content Body */}
         <div className="p-5 space-y-5">
-          {successResult ? (
-            <motion.div 
-              initial={{ scale: 0.9, opacity: 0 }}
-              animate={{ scale: 1, opacity: 1 }}
-              className="py-8 text-center space-y-4"
-            >
-              <div className="w-16 h-16 rounded-full bg-emerald-500/20 border border-emerald-500/40 text-emerald-400 flex items-center justify-center mx-auto shadow-lg">
-                <CheckCircle2 className="w-9 h-9" />
-              </div>
-              <h4 className="text-xl font-bold text-white">
-                {lang === 'ar' ? 'تم إرسال الإشعار بنجاح! 🚀' : 'Notification Broadcast Successfully! 🚀'}
-              </h4>
-              <p className="text-sm text-neutral-300 max-w-md mx-auto leading-relaxed">
-                {lang === 'ar' 
-                  ? successResult.sentCount > 0
-                    ? `تم تسليم التنبيه الفوري لشاشات الهواتف (${successResult.sentCount} أجهزة مستلمة). عند ضغط أي مستخدم على الإشعار سيتم توجيهه مباشرة لهذه الفاعلية.`
-                    : `تم حفظ ونشر الإشعار بنجاح في مركز الإشعارات لكل مستخدمي التطبيق. (عدد أجهزة Web Push المفعّلة حالياً: ${successResult.subscribers} جهاز).`
-                  : successResult.sentCount > 0
-                    ? `Delivered to (${successResult.sentCount} subscriber devices). Tapping the notification will immediately open this event inside the app.`
-                    : `Notification published to in-app Notification Center for all users. (Active Web Push devices: ${successResult.subscribers}).`}
-              </p>
+          {report ? (
+            <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="py-8 text-center space-y-4">
+              <BroadcastReport report={report} />
               <div className="pt-3">
                 <button
                   onClick={onClose}

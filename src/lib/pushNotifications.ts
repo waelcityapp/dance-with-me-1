@@ -304,7 +304,7 @@ export async function sendBroadcastPushNotification(payload: {
   url?: string;
   image?: string;
   eventId?: string;
-}): Promise<{ success: boolean; sentCount?: number; totalSubscribers?: number; error?: string }> {
+}): Promise<{ success: boolean; sentCount?: number; failCount?: number; totalSubscribers?: number; error?: string }> {
   if (isLocalQa) return { success: false, error: 'LOCAL_QA_NOTIFICATIONS_DISABLED' };
   try {
     const token = await auth.currentUser?.getIdToken();
@@ -315,6 +315,7 @@ export async function sendBroadcastPushNotification(payload: {
       body: JSON.stringify(payload)
     });
     const data = await res.json();
+    if (!res.ok || !data) return { success: false, error: data?.error || 'PUSH_UNAVAILABLE' };
     return data;
   } catch (err: any) {
     console.error('Error broadcasting push notification:', err);

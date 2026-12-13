@@ -1,3 +1,5 @@
+import { broadcastReport } from '../../../shared/broadcastReport.js';
+import { BroadcastReport } from '../BroadcastReport';
 import { useAdTranslation } from '../events/useAdTranslation';
 import { AdLanguageSelect } from '../events/AdLanguageSelect';
 import type { AdContentLanguage } from '../../types';
@@ -177,6 +179,7 @@ export const AdminPanel: React.FC = () => {
   const [notifMessageAr, setNotifMessageAr] = useState('');
   const [notifMessageEn, setNotifMessageEn] = useState('');
   const [notifType, setNotifType] = useState<'system' | 'new_party' | 'course_alert' | 'trip' | 'expiry_warning'>('system');
+  const [report, setReport] = useState<ReturnType<typeof broadcastReport> | null>(null);
   const [notifSending, setNotifSending] = useState(false);
   const [sendMobilePush, setSendMobilePush] = useState(true);
   const [pushSubscribersCount, setPushSubscribersCount] = useState<number>(0);
@@ -1546,10 +1549,11 @@ export const AdminPanel: React.FC = () => {
       alert(lang === 'ar' ? 'يرجى ملء جميع الحقول المطلوبة' : 'Please fill all required fields');
       return;
     }
+    setReport(null);
     setNotifSending(true);
     try {
       const notificationId = `notif_admin_${Date.now()}`;
-      await saveNotificationToFirestore({
+      const saved = await saveNotificationToFirestore({
         id: notificationId,
         publicAnnouncement: true,
         titleAr: notifTitleAr,
@@ -1561,22 +1565,15 @@ export const AdminPanel: React.FC = () => {
         read: false
       });
 
-      let pushStatusMsg = '';
-      if (sendMobilePush) {
-        const pushRes = await sendBroadcastPushNotification({
-          titleAr: notifTitleAr, titleEn: notifTitleEn,
-          bodyAr: notifMessageAr, bodyEn: notifMessageEn, tag: notificationId,
-          url: '/'
-        });
-        if (pushRes.success) {
-          pushStatusMsg = lang === 'ar' 
-            ? `\n📱 وتم إرسال إشعار فوري للشاشات (${pushRes.sentCount || 0} جهاز متصل)`
-            : `\n📱 Push alert delivered to (${pushRes.sentCount || 0} devices)`;
-        }
-      }
-
+      const push = sendMobilePush ? await sendBroadcastPushNotification({
+        titleAr: notifTitleAr, titleEn: notifTitleEn,
+        bodyAr: notifMessageAr, bodyEn: notifMessageEn, tag: notificationId,
+        url: '/'
+      }) : null;
+      const outcome = broadcastReport(saved, push, lang);
+      setReport(outcome);
+      if (outcome.status !== 'success') return;
       playNotificationChime();
-      alert((lang === 'ar' ? 'تم إرسال الإشعار بنجاح!' : 'Notification sent successfully!') + pushStatusMsg);
       setNotifTitleAr('');
       setNotifTitleEn('');
       setNotifMessageAr('');
@@ -7669,6 +7666,7 @@ export const AdminPanel: React.FC = () => {
               </div>
             </div>
             
+            {report && <BroadcastReport report={report} />}
             <button
               type="submit"
               disabled={notifSending}
