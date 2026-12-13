@@ -1,3 +1,4 @@
+import { recordEventView } from '../lib/useViewCount';
 import { watchAdminInbox } from '../lib/adminInboxRefresh';
 import { applyReads, bellItems, hideFromBell, listenReads, receiptKey, saveReads } from '../lib/notificationReads';
 import { isLocalQa } from '../lib/localQa';
@@ -39,7 +40,6 @@ import {
   subscribeToBookings,
   subscribeToAdSubmissions,
   deleteBookingFromFirestore,
-  incrementEventViewsInFirestore
 } from '../lib/firebase';
 import { PricingConfig } from '../types';
 import { MODERN_FEATURED_EVENTS } from '../data/defaultEvents';
@@ -498,17 +498,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setActiveTab('ad_reports');
     window.scrollTo(0, 0);
   };
-  const viewedEventsSessionRef = React.useRef<Set<string>>(new Set());
-
-  const recordEventView = (eventId: string) => {
-    if (!eventId) return;
-    if (viewedEventsSessionRef.current.has(eventId)) return;
-    viewedEventsSessionRef.current.add(eventId);
-
-    // Increment in Firestore in background without blocking
-    incrementEventViewsInFirestore(eventId).catch(() => {});
-  };
-
   // App Assets / Branding state loaded from localStorage immediately, then synced with Firestore
   const [appAssets, setAppAssets] = useState<any>(() => {
     try {

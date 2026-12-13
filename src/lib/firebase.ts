@@ -352,24 +352,6 @@ export async function saveEventToFirestore(event: DanceEvent, options: {
 }
 
 /**
- * Increment ad / event views in Firestore in real-time
- */
-export async function incrementEventViewsInFirestore(eventId: string): Promise<void> {
-  if (typeof window === 'undefined' || !isCityEvePublicHost(window.location.hostname)
-    || isCampaignLanding(window.location, eventId)) return;
-  try {
-    if (!eventId || typeof eventId !== 'string' || !eventId.trim()) {
-      return;
-    }
-    const safeId = eventId.trim();
-    const docRef = doc(db, COLLECTIONS.EVENTS, safeId);
-    await updateDoc(docRef, { viewsCount: increment(1) });
-  } catch (error) {
-    console.warn('Error incrementing event views:', error);
-  }
-}
-
-/**
  * Check if database is empty, and seed initial admin codes if needed (no mock events seeded anymore for clean production)
  */
 export async function checkAndSeedEvents(initialEvents: DanceEvent[]): Promise<void> {

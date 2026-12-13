@@ -1,3 +1,4 @@
+import { useViewCount } from '../../lib/useViewCount';
 import { recordAdReportAction, useAdReportVisit } from '../../lib/adReporting';
 import React, { useRef, useState, useEffect } from 'react';
 import { useApp } from '../../context/AppContext';
@@ -40,6 +41,7 @@ export const WeeklyPromoBanner: React.FC<WeeklyPromoBannerProps> = ({ promoEvent
       recordEventView(promoEvent.id);
     }
   }, [promoEvent?.id]);
+  const viewCount = useViewCount(promoEvent.id, promoEvent.viewsCount);
   const reportCardRef = useAdReportVisit(promoEvent.id, !user?.isAdmin && !promoEvent.isPaused);
   const videoRef = useRef<HTMLVideoElement>(null);
   const playbackCountedRef = useRef(false);
@@ -577,7 +579,7 @@ export const WeeklyPromoBanner: React.FC<WeeklyPromoBannerProps> = ({ promoEvent
                     <span className="text-[11px] sm:text-xs font-bold">
                       {lang === 'ar' ? 'عدد المشاهدات' : 'Views'}
                     </span>
-                    <span className="font-mono font-black">{promoEvent.viewsCount || 0}</span>
+                    <span className="font-mono font-black">{viewCount}</span>
                     {!isViewsVisible && (
                       <span className="text-[9px] font-bold px-1 py-0.5 rounded bg-neutral-200 dark:bg-neutral-800 text-neutral-600 dark:text-neutral-400 leading-none">
                         {lang === 'ar' ? 'مخفي' : 'Hidden'}
@@ -591,13 +593,13 @@ export const WeeklyPromoBanner: React.FC<WeeklyPromoBannerProps> = ({ promoEvent
               return (
                 <div
                   className="flex h-10 items-center justify-center gap-1.5 rounded-xl px-2.5 sm:px-3 text-xs font-bold bg-blue-500/10 text-blue-600 dark:text-blue-400 border border-blue-500/20 shadow-2xs select-none shrink-0"
-                  title={lang === 'ar' ? `عدد المشاهدات: ${promoEvent.viewsCount || 0}` : `Views: ${promoEvent.viewsCount || 0}`}
+                  title={lang === 'ar' ? `عدد المشاهدات: ${viewCount}` : `Views: ${viewCount}`}
                 >
                   <Eye className="h-4 w-4 shrink-0 text-blue-500" />
                   <span className="text-[11px] sm:text-xs font-bold text-neutral-700 dark:text-neutral-300">
                     {lang === 'ar' ? 'عدد المشاهدات' : 'Views'}
                   </span>
-                  <span className="font-mono font-black text-blue-600 dark:text-blue-400">{promoEvent.viewsCount || 0}</span>
+                  <span className="font-mono font-black text-blue-600 dark:text-blue-400">{viewCount}</span>
                 </div>
               );
             })()}

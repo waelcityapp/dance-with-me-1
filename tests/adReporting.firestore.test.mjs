@@ -517,6 +517,7 @@ test('authorized lifecycle cron deletes a verified event and all its reports, wi
     retiredReceiptUrls: [`https://res.cloudinary.com/isolated-cloud/image/upload/v123/${retiredReceipt}.jpg`] });
   await forged.set({ status: 'archived', eventData: { id: 'unrelated-event' }, archivedAt: '2026-10-01' });
   await report.set({ campaigns: { [campaignId]: { ...sample, createdAt: 1 } } });
+  await report.collection('public').doc('views').set({ delta: 12 });
   await report.collection('days').doc('2026-11-28').set({ google_visit: 1 });
   await report.collection('days').doc(day).set({ google_visit: 2 });
   const profile = db.doc('users/purge-test-ad-link');
@@ -567,6 +568,7 @@ test('authorized lifecycle cron deletes a verified event and all its reports, wi
   assert.equal((await expiring.get()).get('status'), 'approved');
   assert.equal((await report.get()).exists, false);
   assert.equal((await report.collection('days').get()).empty, true);
+  assert.equal((await report.collection('public').doc('views').get()).exists, false);
   assert.equal((await db.doc(`ad_reports/${eventId}`).get()).exists, true);
   assert.equal((await openShortLink(campaignId)).status, 404);
   assert.equal((await request({ ...action, campaignId })).status, 410);
@@ -640,7 +642,7 @@ test('new ad references serialize in the Firestore emulator and survive retries'
 });
 
 test('booking uses the earlier cutoff and leaves an active event bookable', async () => {
-  const base = { category: 'party', eventDate: '2099-01-01', adExpiresAt: '2099-12-01',
+  const base = { showBookingButton: true, category: 'party', eventDate: '2099-01-01', adExpiresAt: '2099-12-01',
     mediaUrl: 'https://example.test/poster.jpg', titleEn: 'Booking test' };
   await Promise.all([
     db.doc('events/booking-active').set(base),
@@ -664,7 +666,7 @@ test('a new occurrence rejects previous tickets and forged occurrence fields whi
   const eventId = 'renewed-occurrence-test';
   const occurrence = 'novel-schedule';
   const owner = (await admin.auth(app).getUserByEmail('visitor@example.test')).uid;
-  await db.doc(`events/${eventId}`).set({ bookingOccurrenceId: occurrence, eventDate: '2099-01-01', eventRef: 4451, mediaUrl: 'https://example.test/poster.jpg' });
+  await db.doc(`events/${eventId}`).set({ showBookingButton: true, bookingOccurrenceId: occurrence, eventDate: '2099-01-01', eventRef: 4451, mediaUrl: 'https://example.test/poster.jpg' });
   await db.doc('bookings/previous-ticket').set({ eventId, userId: owner, status: 'approved' });
   const call = async body => {
     let code;

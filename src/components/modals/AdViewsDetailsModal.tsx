@@ -1,3 +1,4 @@
+import { useViewCount } from '../../lib/useViewCount';
 import React from 'react';
 import { useApp } from '../../context/AppContext';
 import { DanceEvent } from '../../types';
@@ -18,11 +19,12 @@ export const AdViewsDetailsModal: React.FC<AdViewsDetailsModalProps> = ({
   onShare
 }) => {
   const { lang, user } = useApp();
+  const rawViews = useViewCount(event?.id ?? '', event?.viewsCount);
 
   if (!isOpen || !event || !user?.isAdmin) return null;
 
   const isAr = lang === 'ar';
-  const rawViews = event.viewsCount || 0;
+
   // Calculate unique reach estimate (typically ~65-80% of total views or min of views)
   const uniqueReach = rawViews > 0 ? Math.max(1, Math.round(rawViews * 0.72)) : 0;
   const likesCount = event.likesCount || 0;

@@ -53,3 +53,13 @@ npm exec --yes --package=firebase-tools@14.27.0 -- firebase emulators:exec --con
 npm run build
 node --test tests/seo.test.mjs
 ```
+
+## Public eye counter (3.1)
+
+The historical baseline is the unmodified event field `viewsCount`. The public total adds the independent `delta` at `ad_reports/{eventId}/public/views`. Never save the displayed sum to the event or seed the delta with the old count. Existing tabs running the previous release may continue increasing the baseline. Both components remain additive. A rollback to the previous UI would only display the baseline.
+
+Before deploying the new reader/writer to production, publish and verify the narrow public/views rule in the active Firestore ruleset. The preview deployment alone does not publish rules. Do not replace unrelated live rules. Hosted previews deliberately skip eye writes against the shared database. Run the write tests against local emulators. The eye is a public impression counter, not verified unique reach.
+
+A normal online impression commits a single atomic increment directly to Firestore. Its response supplies the total delta. The first creation checks that the event exists, which can incur a rules read. Tracked campaign landings only fetch the delta and do not increment the eye. An offline SDK write reads the delta once after reconnection. A failed or ambiguous online response does not trigger a second increment. No polling or public delta listener runs. The number shown can lag concurrent impressions until a fresh page load.
+
+Advertiser reports retain their own visibility, session, attribution and click rules. They never aggregate the eye document. Existing recursive ad cleanup removes it together with the report.

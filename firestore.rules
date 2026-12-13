@@ -66,6 +66,17 @@ service cloud.firestore {
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['likesCount']));
     }
 
+    // Public eye counter only. Daily reports and campaign data remain private.
+    match /ad_reports/{eventId}/public/views {
+      allow get: if true;
+      allow create: if request.resource.data.keys().hasOnly(['delta'])
+        && request.resource.data.delta is int && request.resource.data.delta == 1
+        && exists(/databases/$(database)/documents/events/$(eventId));
+      allow update: if request.resource.data.keys().hasOnly(['delta'])
+        && request.resource.data.delta is int
+        && request.resource.data.delta == resource.data.delta + 1;
+    }
+
     // Users may submit ads, but submissions remain private to their owner
     // until an admin approves them.
     match /ad_submissions/{submissionId} {
