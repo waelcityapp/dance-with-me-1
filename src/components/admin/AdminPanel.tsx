@@ -1,3 +1,5 @@
+import { adminApi } from '../../lib/adminAlerts';
+import { AdminDevice } from './AdminDevice';
 import { broadcastReport } from '../../../shared/broadcastReport.js';
 import { BroadcastReport } from '../BroadcastReport';
 import { useAdTranslation } from '../events/useAdTranslation';
@@ -117,6 +119,7 @@ export const AdminPanel: React.FC = () => {
     lang, 
     setActiveTab, 
     user, 
+    isAdminUnlocked, pushEnabled,
     announcePublishedAd,
     events, adVisibilityNow, togglePauseEvent,
     adminSelectedUserId,
@@ -175,6 +178,47 @@ export const AdminPanel: React.FC = () => {
 
   // Send Notifications States
   const [notifTitleAr, setNotifTitleAr] = useState('');
+  useEffect(() => {
+    const key = new URLSearchParams(location.search).get('adminAlert');
+    if (!user?.isAdmin || !isAdminUnlocked || !key) return;
+    let cancelled = false;
+    let timer: number | undefined;
+    adminApi('open', { key }).then(({ target }) => {
+      if (cancelled) return;
+      if (!target) throw new Error('NO_REQUEST');
+      history.replaceState(history.state, '', location.pathname);
+      if (target.kind === 'support') {
+        setAdminSection('support');
+        setSupportFilter('all');
+      } else if (target.kind === 'booking') {
+        setAdminSection('bookings');
+        setBookingsFilter('all');
+        setBookingsSearch('');
+      } else {
+        setAdminSection('submissions');
+        setShowChanges(target.kind === 'change');
+        setChangesRequested(target.kind === 'change');
+      }
+      let attempts = 0;
+      timer = window.setInterval(() => {
+        const card = document.getElementById('admin-request-' + target.key);
+        if (!card && ++attempts < 80) return;
+        clearInterval(timer);
+        if (!card) {
+          alert(lang === 'ar' ? 'الطلب غير ظاهر في القائمة الحالية.' : 'Request unavailable in this list.');
+          return;
+        }
+        card.scrollIntoView({ block: 'center' });
+        card.style.outline = '3px solid #f59e0b';
+        const details = card.querySelector('details');
+        if (details) details.open = true;
+      }, 200);
+    }).catch(() => {
+      if (!cancelled) alert(lang === 'ar' ? 'تعذّر فتح الطلب.' : 'Unable to open request.');
+    });
+    return () => { cancelled = true; clearInterval(timer); };
+  }, [user?.isAdmin, isAdminUnlocked]);
+
   const [notifTitleEn, setNotifTitleEn] = useState('');
   const [notifMessageAr, setNotifMessageAr] = useState('');
   const [notifMessageEn, setNotifMessageEn] = useState('');
@@ -2066,6 +2110,7 @@ export const AdminPanel: React.FC = () => {
         </motion.div>
       ) : (
         <div className="space-y-6 animate-fadeIn">
+          {user?.isAdmin && <AdminDevice uid={user.id} lang={lang} pushEnabled={pushEnabled} />}
           {/* Executive Top Banner */}
           <motion.div
             initial={{ opacity: 0, y: -8 }}
@@ -3105,7 +3150,7 @@ export const AdminPanel: React.FC = () => {
                   {filtered.map((b) => {
                     return (
                       <motion.div
-                        key={b.id}
+                        key={b.id} id={'admin-request-' + b.id}
                         layout
                         initial={{ opacity: 0, y: 15 }}
                         animate={{ opacity: 1, y: 0 }}
@@ -3962,7 +4007,7 @@ export const AdminPanel: React.FC = () => {
                 .filter(m => supportFilter === 'all' ? true : m.status === supportFilter)
                 .map((msg) => (
                   <motion.div
-                    key={msg.id}
+                    key={msg.id} id={'admin-request-' + msg.id}
                     initial={{ opacity: 0, y: 5 }}
                     animate={{ opacity: 1, y: 0 }}
                     className={`rounded-3xl border p-6 transition-all ${

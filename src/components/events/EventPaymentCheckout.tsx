@@ -26,7 +26,7 @@ import {
   FileCheck
 } from 'lucide-react';
 import { hasValidSubmissionEnd } from '../../../shared/eventExpiry.js';
-import { auth, saveAdSubmissionToFirestore, saveNotificationToFirestore } from '../../lib/firebase';
+import { auth, saveAdSubmissionToFirestore } from '../../lib/firebase';
 import { submitAdChangeRequest } from '../../lib/adChangeRequests';
 import type { AdSubmission, DanceEvent, DanceStyle, UserProfile } from '../../types';
 
@@ -331,22 +331,6 @@ export const EventPaymentCheckout: React.FC<EventPaymentCheckoutProps> = ({
 
     try {
       if (!await saveAdSubmissionToFirestore(submissionData)) throw new Error('AD_MEDIA_OR_SAVE_FAILED');
-      await Promise.race([
-        saveNotificationToFirestore({
-          id: `notif_${Date.now()}`,
-          titleAr: '🚀 إعلان جديد قيد المراجعة',
-          titleEn: '🚀 New ad submission',
-          messageAr: `تم استلام الفاتورة رقم ${invNum} من ${advName} بمبلغ ${pricing.total} جنيه. يرجى المراجعة من لوحة التحكم.`,
-          messageEn: `Received invoice ${invNum} from ${advName} for ${pricing.total} EGP. Please review in Admin Panel.`,
-          date: new Date().toISOString(),
-          read: false,
-          type: 'system',
-          relatedEventId: submissionId
-        }),
-        new Promise(resolve => setTimeout(resolve, 2000))
-      ]);
-
-
     } catch (err) {
       console.warn('Could not submit ad:', err);
       setSubmitError(lang === 'ar' ? 'تعذّر حفظ الإعلان. تأكد من رفع الوسائط من هذا النموذج وحاول مجددًا.'

@@ -211,6 +211,8 @@ export const NotificationsModal: React.FC<NotificationsModalProps> = ({ isOpen, 
                       <p className="text-xs text-neutral-300 leading-relaxed font-medium">
                         {lang === 'ar' ? notif.messageAr : notif.messageEn}
                       </p>
+                      {notif.adminTarget && user?.isAdmin && <a className="mt-2 inline-block text-sm underline text-amber-400"
+                        href={'/?adminAlert=' + encodeURIComponent(notif.id)}>{lang === 'ar' ? 'فتح الطلب' : 'Open request'}</a>}
                     </div>
                   </motion.div>
                 );

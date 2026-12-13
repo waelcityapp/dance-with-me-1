@@ -187,7 +187,7 @@ function RequestCard({ item, props }: { item: ReviewItem; props: Props }) {
     else if (submission) onReviewSubmission(submission, decision, decision === 'reject' && submissionKind === 'new' ? { reason: rejectFinal ? '' : rejectReason.trim(), final: rejectFinal } : undefined);
   };
 
-  return <article aria-label={title} className="min-w-0 rounded-2xl border border-slate-200 bg-white dark:border-neutral-800 dark:bg-neutral-900">
+  return <article id={'admin-request-' + id} aria-label={title} className="min-w-0 rounded-2xl border border-slate-200 bg-white dark:border-neutral-800 dark:bg-neutral-900">
     <div className="space-y-4 p-4 sm:p-5">
       <header className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">

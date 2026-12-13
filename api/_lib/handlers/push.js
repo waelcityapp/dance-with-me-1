@@ -14,7 +14,7 @@ const providerHosts = new Set([
   'push.services.mozilla.com', 'web.push.apple.com',
 ]);
 
-function validatedSubscription(raw) {
+export function validatedSubscription(raw) {
   try {
     const url = new URL(raw.endpoint);
     if (url.protocol !== 'https:' || url.username || url.password || url.port || url.hash

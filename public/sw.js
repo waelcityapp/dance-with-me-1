@@ -119,6 +119,20 @@ self.addEventListener('push', (event) => {
     }
   }
 
+  if (payload.adminWake) {
+    event.waitUntil((async () => {
+      const cached = await (await caches.open('cityeve-admin-binding')).match('/__admin_device__');
+      const device = await cached?.json();
+      if (!device?.binding || device.binding !== payload.binding || !/^[a-f0-9]{64}$/.test(payload.adminWake)) return;
+      const en = device.lang === 'en';
+      await showNotificationOnce('CityEve', {
+        body: en ? 'New admin request. Open to review.' : 'طلب جديد للإدارة. افتح الموقع للمراجعة.',
+        tag: 'admin-' + payload.adminWake, data: { url: '/?adminAlert=' + payload.adminWake }
+      });
+      for (const client of await clients.matchAll({ type: 'window' })) client.postMessage({ type: 'ADMIN_INBOX' });
+    })());
+    return;
+  }
   const notificationOptions = {
     body: payload.body,
     icon: payload.icon || 'https://res.cloudinary.com/dynasmcaj/image/upload/fbyjfjq8equle5pl7kwz.png',
@@ -171,7 +185,7 @@ self.addEventListener('notificationclick', (event) => {
       for (const client of clientList) {
         if (client.url.startsWith(self.location.origin) && 'focus' in client) {
           if ('navigate' in client) {
-            client.navigate(targetUrl);
+            return client.navigate(targetUrl).then(next => (next || client).focus());
           }
           return client.focus();
         }

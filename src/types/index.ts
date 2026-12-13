@@ -197,6 +197,7 @@ export interface UserProfile {
 }
 
 export interface NotificationItem {
+  adminTarget?: { kind: 'change' | 'booking' | 'support' | 'ad'; key: string };
   id: string;
   publicAnnouncement?: boolean;
   contentLangMode?: AdContentLanguage;

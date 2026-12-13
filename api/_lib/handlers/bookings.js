@@ -1,3 +1,4 @@
+import { notifyAdmins } from './admin-alerts.js';
 import { adSubmissionId, getPublishedAdState, isAdPurgeLocked, linkedAdSubmission } from '../../../shared/eventExpiry.js';
 import { bookingOccurrenceId, isBookingForOccurrence } from '../../../shared/bookingOccurrence.js';
 import { getAdminDb, verifyRequestUser, admin } from '../firebaseAdmin.js';
@@ -228,6 +229,7 @@ export default async function handler(req, res) {
           }, { merge: true });
         }
       });
+      await notifyAdmins(firestore, 'booking', bookingId, actor.uid).catch(() => console.warn('Booking alert unavailable'));
       return reply(res, 200, { ok: true, booking });
     }
 

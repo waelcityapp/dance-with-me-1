@@ -1,3 +1,5 @@
+import { isLocalQa } from '../lib/localQa';
+import { adminApi, detachAdminDevice } from '../lib/adminAlerts';
 import { requestedEventId, requestedLanguage } from '../utils/seoUrl';
 import { adDisplayTier } from '../../shared/adPricing.js';
 import { adLanguageForDisplay, eventSupportsLanguage, resolveEventLanguage } from '../../shared/adLanguage.js';
@@ -390,8 +392,45 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   });
 
   // Notifications
-  const [notifications, setNotifications] = useState<NotificationItem[]>([]);
+  const [standardNotifications, setNotifications] = useState<NotificationItem[]>([]);
   const [notificationAuthUid, setNotificationAuthUid] = useState(auth.currentUser?.uid);
+  const [adminItems, setAdminItems] = useState<NotificationItem[]>([]);
+  const adminUid = user?.isAdmin && notificationAuthUid === user.id ? notificationAuthUid : undefined;
+  const notifications = adminUid && adminItems.length
+    ? [...adminItems.filter(n => n.userId === adminUid), ...standardNotifications].sort((a,b) => Date.parse(b.date) - Date.parse(a.date))
+    : standardNotifications;
+  useEffect(() => {
+    setAdminItems([]);
+    if (!adminUid || isLocalQa) return;
+    let cancelled = false;
+    let since: string | undefined;
+    const refresh = async () => {
+      if (document.hidden) return;
+      try {
+        const { items } = await adminApi('list', { since });
+        if (cancelled || !items.length) return;
+        const latest = items.map((n: NotificationItem) => ({
+          ...n, userId: adminUid, read: localStorage.getItem('admin-read-' + adminUid + n.id) === '1'
+        }));
+        if (!since || latest[0].date > since) since = latest[0].date;
+        setAdminItems(previous => Array.from(new Map([...previous, ...latest].map(n => [n.id, n])).values())
+          .sort((a,b) => b.date.localeCompare(a.date)).slice(0, 50));
+      } catch (error) {
+        if (!cancelled) { since = undefined; setAdminItems([]); }
+        if (String(error).includes('ALERT_REQUEST_403')) void detachAdminDevice().catch(() => {});
+      }
+    };
+    void refresh();
+    const timer = window.setInterval(refresh, 60000);
+    window.addEventListener('focus', refresh);
+    navigator.serviceWorker?.addEventListener('message', refresh);
+    return () => {
+      cancelled = true;
+      clearInterval(timer);
+      window.removeEventListener('focus', refresh);
+      navigator.serviceWorker?.removeEventListener('message', refresh);
+    };
+  }, [adminUid]);
   const [activePushToast, setActivePushToast] = useState<NotificationItem | null>(null);
   const notificationViewer = useRef({ userId: user?.id, lang, isAdmin: user?.isAdmin === true });
 
@@ -648,7 +687,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
     // 5. Listen to Firebase Auth state changes for session persistence across reloads
     const unsubAuth = onAuthStateChanged(auth, async (firebaseUser) => {
+      if (!firebaseUser) setIsAdminUnlocked(false);
       setNotificationAuthUid(firebaseUser?.uid);
+      void detachAdminDevice(firebaseUser?.uid).catch(() => {});
       if (firebaseUser && firebaseUser.email) {
         const adminEmail = ((import.meta as any).env.VITE_ADMIN_EMAIL?.trim().toLowerCase()) || 'waelvts@gmail.com';
         const isUserAdmin = firebaseUser.email.trim().toLowerCase() === adminEmail;
@@ -942,6 +983,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const logoutUser = () => {
+    setIsAdminUnlocked(false);
     setUser(null);
     logoutWithFirebase().catch(e => console.error('Error during logout:', e));
   };
@@ -1110,19 +1152,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         saveUserToFirestore(updatedUser);
       }
 
-
-      // Create notification for the admin
-      const adminNotif: NotificationItem = {
-        id: `notif_admin_bkg_${Date.now()}`,
-        titleAr: '🎟️ طلب حجز تذاكر جديد قيد المراجعة',
-        titleEn: '🎟️ New Ticket Booking Under Review',
-        messageAr: `قام العميل ${bookingData.userName} بطلب حجز لـ ${bookingData.numberOfIndividuals} أفراد في "${bookingData.eventTitleAr}". يرجى مراجعته في لوحة التحكم.`,
-        messageEn: `Customer ${bookingData.userName} requested booking for ${bookingData.numberOfIndividuals} people for "${bookingData.eventTitleEn}". Please review in control panel.`,
-        date: new Date().toISOString(),
-        read: false,
-        type: 'system'
-      };
-      saveNotificationToFirestore(adminNotif);
 
       try {
         confetti({
@@ -1387,7 +1416,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const markAllNotificationsAsRead = () => {
-    const unreadIds = new Set(notifications.filter(n => !n.read && isNotificationForUser(n, user?.id, lang, user?.isAdmin)).map(n => n.id));
+    if (adminUid) {
+      for (const n of adminItems) localStorage.setItem('admin-read-' + adminUid + n.id, '1');
+      setAdminItems(items => items.map(n => ({ ...n, read: true })));
+    }
+    const unreadIds = new Set(standardNotifications.filter(n => !n.read && isNotificationForUser(n, user?.id, lang, user?.isAdmin)).map(n => n.id));
     setNotifications(prev => prev.map(n => unreadIds.has(n.id) ? { ...n, read: true } : n));
     for (const id of unreadIds) void markNotificationAsReadInFirestore(id);
   };
@@ -1398,6 +1431,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     updatingPushPreference.current = true;
     try {
       if (localStorage.getItem(pushPreferenceKey) === 'true') {
+        await detachAdminDevice().catch(() => {});
         if (!await unsubscribeUserFromPush()) {
           triggerAlert(lang === 'ar' ? 'تعذّر إيقاف إشعارات الجهاز. حاول مرة أخرى.' : 'Could not turn off device alerts. Please try again.');
         }
@@ -1431,8 +1465,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       createdAt: new Date().toISOString()
     };
 
-    setSupportMessages(prev => [newMsg, ...prev]);
-    saveSupportMessageToFirestore(newMsg);
+    if (!await saveSupportMessageToFirestore(newMsg)) throw new Error('SUPPORT_SAVE_FAILED');
+    setSupportMessages(prev => [newMsg, ...prev.filter(msg => msg.id !== msgId)]);
 
     
 

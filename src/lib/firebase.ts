@@ -1,3 +1,4 @@
+import { submitAdminAlert, detachAdminDevice } from './adminAlerts';
 import { adContentChanged, normalizeAdContent, submissionAdContent } from '../../shared/adLanguage.js';
 import { isLocalQa, localQaProjectId } from './localQa';
 import { defaultAdPricing, isExclusiveAd } from '../../shared/adPricing.js';
@@ -155,6 +156,7 @@ export async function resetFirebasePassword(email: string): Promise<boolean> {
  */
 export async function logoutWithFirebase(): Promise<void> {
   try {
+    await detachAdminDevice().catch(() => {});
     await firebaseSignOut(auth);
   } catch (error) {
     console.error('Error signing out from Firebase:', error);
@@ -648,6 +650,9 @@ export async function saveAdSubmissionToFirestore(submission: AdSubmission, expe
         eventData: submission.eventData ? { ...submission.eventData, ...content } : undefined,
       }), { merge: true });
     });
+    if (submission.status === 'pending' && submission.advertiserId === auth.currentUser?.uid) {
+      await submitAdminAlert('ad', subId);
+    }
     return true;
   } catch (error) {
     console.error('Error saving ad submission to Firestore:', error);
@@ -714,6 +719,7 @@ export async function saveSupportMessageToFirestore(message: SupportMessage): Pr
     const msgId = message.id ? String(message.id).trim() : `msg-${Date.now()}`;
     const docRef = doc(db, COLLECTIONS.SUPPORT_MESSAGES, msgId);
     await setDoc(docRef, sanitizeForFirestore({ ...message, id: msgId }), { merge: true });
+    if (message.status === 'pending') await submitAdminAlert('support', msgId);
     return true;
   } catch (error) {
     console.error('Error saving support message to Firestore:', error);

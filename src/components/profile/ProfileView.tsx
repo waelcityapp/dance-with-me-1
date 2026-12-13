@@ -14,7 +14,7 @@ import { EventCard } from '../events/EventCard';
 import { ActualAttendanceModal } from '../modals/ActualAttendanceModal';
 import { StaffManagementModal } from '../modals/StaffManagementModal';
 import { DanceEvent, AdSubmission, EventBooking, DanceStyle, ALL_DANCE_STYLES, AccountTier } from '../../types';
-import { subscribeToAdSubmissions, saveAdSubmissionToFirestore, saveNotificationToFirestore, deleteSupportMessageFromFirestore } from '../../lib/firebase';
+import { subscribeToAdSubmissions, saveAdSubmissionToFirestore, deleteSupportMessageFromFirestore } from '../../lib/firebase';
 import { GENDER_NEUTRAL_AVATARS, DEFAULT_NEUTRAL_AVATAR } from '../../utils/avatars';
 import { compressImage, uploadToCloudinary, uploadLifecycleMedia, retainReplacedMedia } from '../../utils/cloudinary';
 
@@ -551,16 +551,6 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
       if (!await saveAdSubmissionToFirestore(updated, sub.submittedAt)) throw new Error('AD_EDIT_NOT_SAVED');
       updateLocalAndState(updated);
 
-      await saveNotificationToFirestore({
-        id: `notif_edit_${Date.now()}`,
-        titleAr: '✏️ تم تعديل بيانات الإعلان رقم ' + sub.invoiceNumber,
-        titleEn: '✏️ Ad data edited for invoice ' + sub.invoiceNumber,
-        messageAr: `قام المعلن ${sub.advertiserName} بتعديل بيانات الإعلان`,
-        messageEn: `Advertiser ${sub.advertiserName} edited ad data`,
-        date: new Date().toISOString(),
-        read: false,
-        type: 'system'
-      });
       setEditingSubId(null);
       alert(stageMediaReview ? (lang === 'ar' ? 'تم إرسال تعديلات الإعلان للمراجعة. يظل الإعلان المنشور دون تغيير لحين الاعتماد.' : 'Ad changes submitted for review. The published ad stays unchanged until approval.') : (lang === 'ar' ? 'تم حفظ التعديلات على طلب الإعلان.' : 'Ad submission changes saved.'));
     } catch (err) {

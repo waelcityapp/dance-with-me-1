@@ -1,3 +1,4 @@
+import { notifyAdmins } from './admin-alerts.js';
 import { createHash } from 'node:crypto';
 import { adTextFields, normalizeAdContent, resolveEventLanguage, resolveSubmissionLanguage, submissionAdContent } from '../../../shared/adLanguage.js';
 import { canResubmitRejectedAd, adResubmissionCount, rejectionGraceDays } from '../../../shared/adRejection.js';
@@ -382,7 +383,9 @@ export function createAdChangeRequestsHandler({ getDb = getAdminDb, verifyUser =
       if (requestType === 'edit' && (!proposedData || typeof proposedData !== 'object' || Array.isArray(proposedData))) {
         return reply(res, 400, { error: 'INVALID_PROPOSED_DATA' });
       }
-      return reply(res, 200, { ok: true, ...await createRequest(db, safeId(targetId, 'TARGET_ID'), requestType, proposedData, actor, clock, getMediaConfig) });
+      const created = await createRequest(db, safeId(targetId, 'TARGET_ID'), requestType, proposedData, actor, clock, getMediaConfig);
+      if (requestType === 'edit') await notifyAdmins(db, 'change', created.id, actor.uid).catch(() => console.warn('Edit alert unavailable'));
+      return reply(res, 200, { ok: true, ...created });
     } catch (error) {
       const message = error instanceof Error ? error.message : 'UNKNOWN_ERROR';
       const status = message === 'UNAUTHENTICATED' || String(error?.code || '').startsWith('auth/') ? 401

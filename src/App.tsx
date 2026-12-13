@@ -76,6 +76,13 @@ const AppContent: React.FC = () => {
   const [marketersGridTarget, setMarketersGridTarget] = useState<HTMLElement | null>(null);
   const [marketerWalletOpen, setMarketerWalletOpen] = useState(false);
 
+  useEffect(() => {
+    const key = new URLSearchParams(location.search).get('adminAlert');
+    if (!user?.isAdmin || !key || !/^[a-f0-9]{64}$/.test(key)) return;
+    if (isAdminUnlocked) setActiveTab('admin');
+    else setIsAdminLockModalOpen(true);
+  }, [user?.isAdmin, isAdminUnlocked, setActiveTab, setIsAdminLockModalOpen]);
+
   // Handle hardware / browser back button on mobile
   const lastBackPressRef = useRef<number>(0);
 

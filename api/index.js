@@ -1,3 +1,4 @@
+import adminAlerts from './_lib/handlers/admin-alerts.js';
 import pushHandlers from './_lib/handlers/push.js';
 import accountReference from './_lib/handlers/account-reference.js';
 import adChangeRequests from './_lib/handlers/ad-change-requests.js';
@@ -23,6 +24,7 @@ const handlers = new Map([
   ['/ad-change-requests', adChangeRequests],
   ['/admin-unlock', adminUnlock],
   ['/bookings', bookings],
+  ['/admin-alerts', adminAlerts],
   ['/ad-report', adReport],
   ['/chatgpt-referral', chatgptReferral],
   // Keep the configured cron URL while retiring the old archive implementation.
