@@ -40,6 +40,7 @@ export interface EventPaymentCheckoutProps {
     extraPrice: number;
     subtotal: number;
     videoSurcharge: number;
+    videoSurchargePercentage: number;
     total: number;
   };
   mediaType: 'image' | 'video';
@@ -573,7 +574,7 @@ export const EventPaymentCheckout: React.FC<EventPaymentCheckoutProps> = ({
 
             {pricing.videoSurcharge > 0 && (
               <div className="flex justify-between items-center text-[#78101F] dark:text-amber-300 font-bold">
-                <span>{lang === 'ar' ? 'رسوم إضافة وسائط فيديو (+20%):' : 'Video media surcharge (+20%):'}</span>
+                <span>{lang === 'ar' ? `رسوم الفيديو (+${pricing.videoSurchargePercentage}%):` : `Video surcharge (+${pricing.videoSurchargePercentage}%):`}</span>
                 <span className="font-mono font-semibold">+{pricing.videoSurcharge} {lang === 'ar' ? 'ج.م' : 'EGP'}</span>
               </div>
             )}

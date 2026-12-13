@@ -163,6 +163,34 @@ function previousAdValues({ submission, event }: AdRenewalDraft): CreateAdDraft 
 
 const videoLimitSeconds = { vip: 60, standard: 30 } as const;
 
+function readAdVideoDuration(src: string): Promise<number> {
+  return new Promise(resolve => {
+    const video = document.createElement('video');
+    const finish = (seconds: number) => {
+      clearTimeout(timeout);
+      video.onloadedmetadata = video.onerror = null;
+      video.removeAttribute('src');
+      video.load();
+      resolve(seconds);
+    };
+    const timeout = window.setTimeout(() => finish(NaN), 15000);
+    video.preload = 'metadata';
+    video.onloadedmetadata = () => finish(video.duration);
+    video.onerror = () => finish(NaN);
+    video.src = src;
+  });
+}
+
+function videoDurationError(seconds: number, limit: number, ar: boolean) {
+  if (!Number.isFinite(seconds) || seconds <= 0) {
+    return ar ? 'تعذّر التحقق من مدة الفيديو. اختر ملف فيديو صالحًا.' : 'Could not verify video duration. Choose a valid video.';
+  }
+  if (seconds <= limit) return null;
+  return ar
+    ? `مدة الفيديو أطول من المسموح. الحد الأقصى لهذه الفئة ${limit} ثانية. قصّر الفيديو أو اختر فيديو آخر.`
+    : `This video exceeds the ${limit}-second limit for this plan. Trim it or choose another video.`;
+}
+
 function AdComparison() {
   const { lang } = useApp();
   const [expanded, setExpanded] = useState(false);
@@ -525,8 +553,54 @@ export const CreateEventPage: React.FC<CreateEventPageProps> = ({ onComplete, on
     }
   };
 
+  const videoLimit = adType === 'vip' || adType === 'standard' ? videoLimitSeconds[adType] : 0;
+  const [checkingVideo, setCheckingVideo] = useState(false);
+  const [checkedVideo, setCheckedVideo] = useState<{ url: string; seconds: number } | null>(null);
+  useEffect(() => { setUploadError(null); }, [adType]);
+  const hasVideo = mediaType === 'video' && !!mediaUrl && !!videoLimit;
+  const verified = checkedVideo !== null && checkedVideo.url === mediaUrl;
+  const videoWarning = hasVideo && verified
+    ? videoDurationError(checkedVideo.seconds, videoLimit, lang === 'ar') : null;
+  const checkMessage = lang === 'ar' ? 'جارٍ التحقق من مدة الفيديو…' : 'Checking video duration…';
+
+  // Recheck restored drafts and renewals. Reuse the duration when switching plans.
+  useEffect(() => {
+    if (!hasVideo || verified || mediaUrl.startsWith('blob:')) return;
+    let active = true;
+    readAdVideoDuration(mediaUrl).then(seconds => {
+      if (active) setCheckedVideo({ url: mediaUrl, seconds });
+    });
+    return () => { active = false; };
+  }, [hasVideo, mediaUrl, verified]);
+
+  useEffect(() => {
+    if (videoWarning) {
+      setStep('form');
+      setCreateTab('form');
+    }
+  }, [videoWarning]);
+
+  const videoReady = () => {
+    if (checkingVideo || (hasVideo && (!verified || videoWarning))) {
+      alert(videoWarning || checkMessage);
+      return false;
+    }
+    return true;
+  };
+
+  const chooseMedia = (type: 'image' | 'video') => {
+    if (type === mediaType || checkingVideo || isUploadingMedia) return;
+    setMediaType(type);
+    setMediaUrl('');
+    setUploadedFileName(null);
+    setUploadError(null);
+    setPendingFile(null);
+  };
+
   const handleFileUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
+    e.target.value = '';
+    if (checkingVideo || isUploadingMedia) return;
     setUploadError(null);
     setUploadProgress(0);
     if (file) {
@@ -559,6 +633,24 @@ export const CreateEventPage: React.FC<CreateEventPageProps> = ({ onComplete, on
         return;
       }
 
+      let seconds: number | undefined;
+      if (isVideo) {
+        const src = URL.createObjectURL(file);
+        setCheckingVideo(true);
+        try {
+          seconds = await readAdVideoDuration(src);
+          const error = videoDurationError(seconds, videoLimit, lang === 'ar');
+          if (error) {
+            setUploadError(error);
+            alert(error);
+            return;
+          }
+        } finally {
+          URL.revokeObjectURL(src);
+          setCheckingVideo(false);
+        }
+      }
+
       const processUpload = async (fileToUpload: File, type: 'video' | 'image') => {
         setUploadedFileName(fileToUpload.name);
         setMediaType(type);
@@ -568,6 +660,7 @@ export const CreateEventPage: React.FC<CreateEventPageProps> = ({ onComplete, on
           // The plan may change while an upload is in progress.
           if (isFreeAdRef.current && type === 'video') return;
           
+          if (seconds !== undefined) setCheckedVideo({ url: finalUrl, seconds });
           setMediaUrl(finalUrl);
           setPendingFile(null);
         } catch (err: any) {
@@ -577,28 +670,7 @@ export const CreateEventPage: React.FC<CreateEventPageProps> = ({ onComplete, on
         }
       };
 
-      if (file.type.startsWith('video/')) {
-        const video = document.createElement('video');
-        video.preload = 'metadata';
-        video.onloadedmetadata = () => {
-          window.URL.revokeObjectURL(video.src);
-          if (video.duration > 120) {
-            alert(lang === 'ar' 
-              ? '❌ عذراً، لا يمكن رفع فيديو أطول من دقيقتين. يرجى اختيار فيديو أقصر.' 
-              : '❌ Sorry, videos longer than 2 minutes are not allowed. Please choose a shorter video.');
-            e.target.value = '';
-            return;
-          }
-          processUpload(file, 'video');
-        };
-        video.onerror = () => {
-          window.URL.revokeObjectURL(video.src);
-          alert(lang === 'ar' ? '❌ فشل تحميل بيانات الفيديو' : '❌ Failed to load video metadata');
-        };
-        video.src = URL.createObjectURL(file);
-      } else {
-        processUpload(file, 'image');
-      }
+      await processUpload(file, isVideo ? 'video' : 'image');
     }
   };
 
@@ -684,7 +756,7 @@ export const CreateEventPage: React.FC<CreateEventPageProps> = ({ onComplete, on
 
   const handleProceedToPayment = (e?: React.FormEvent | React.MouseEvent) => {
     if (e && e.preventDefault) e.preventDefault();
-    if (hasUrlViolation || mapsUrlError || !validateClassification() || !validateEndDate()) return;
+    if (!videoReady() || hasUrlViolation || mapsUrlError || !validateClassification() || !validateEndDate()) return;
     if (!validatedContent()) return;
     if (!currentQuote) {
       alert(lang === 'ar' ? 'تعذّر احتساب سعر الباقة. راجع نوع الإعلان ومدته.' : 'Could not calculate the plan price. Check the ad type and duration.');
@@ -725,7 +797,7 @@ export const CreateEventPage: React.FC<CreateEventPageProps> = ({ onComplete, on
 
   const handleFormSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    if (checkLinksAndWarn() || !validateClassification() || (!editingEvent && !validateEndDate()) || !validatedContent()) return;
+    if (!videoReady() || checkLinksAndWarn() || !validateClassification() || (!editingEvent && !validateEndDate()) || !validatedContent()) return;
     
     if (editingEvent) {
       if (!isUploadingMedia) {
@@ -749,7 +821,7 @@ export const CreateEventPage: React.FC<CreateEventPageProps> = ({ onComplete, on
     : generatedMediaUrl;
 
   const handleFinalPublish = async () => {
-    if ((isFreeAd && !validateClassification()) || (!editingEvent && !validateEndDate())) return;
+    if (!videoReady() || (isFreeAd && !validateClassification()) || (!editingEvent && !validateEndDate())) return;
     const content = validatedContent();
     if (!content) return;
     setIsUploadingMedia(true);
@@ -902,7 +974,7 @@ export const CreateEventPage: React.FC<CreateEventPageProps> = ({ onComplete, on
     }).format(expiry);
   };
 
-  if (step === 'payment') {
+  if (step === 'payment' && !checkingVideo && (!hasVideo || (verified && !videoWarning))) {
     return (
       <EventPaymentCheckout
         lang={lang}
@@ -1229,6 +1301,7 @@ export const CreateEventPage: React.FC<CreateEventPageProps> = ({ onComplete, on
               </div>
               <button
                 type="button"
+                disabled={checkingVideo || isUploadingMedia}
                 onClick={() => setIsEditingAdType(true)}
                 className="text-xs font-bold text-amber-700 dark:text-amber-400 hover:text-amber-900 dark:hover:text-amber-300 hover:underline px-2 py-0.5 rounded-md hover:bg-amber-100/60 dark:hover:bg-neutral-800 transition-colors shrink-0 cursor-pointer"
               >
@@ -1865,7 +1938,7 @@ export const CreateEventPage: React.FC<CreateEventPageProps> = ({ onComplete, on
                 <span>{lang === 'ar' ? 'اختار صورة أو فيديو' : 'Choose image or video'}</span>
                 {mediaType === 'video' && (
                   <span className="text-[11px] font-mono bg-amber-500/15 text-[#78101F] dark:bg-amber-500/20 dark:text-amber-300 px-2 py-0.5 rounded-lg border border-amber-500/30">
-                    {lang === 'ar' ? '⚡ يضاف 20% لقيمة الاشتراك للإعلان الفيديو' : '⚡ +20% surcharge for video ads'}
+                    {lang === 'ar' ? `⚡ زيادة الفيديو ${pricing.videoSurchargePercentage}%` : `⚡ Video surcharge: ${pricing.videoSurchargePercentage}%`}
                   </span>
                 )}
               </label>
@@ -1874,7 +1947,7 @@ export const CreateEventPage: React.FC<CreateEventPageProps> = ({ onComplete, on
               <div className="flex gap-3">
                 <button
                   type="button"
-                  onClick={() => setMediaType('image')}
+                  onClick={() => chooseMedia('image')}
                   className={`flex-1 flex items-center justify-center gap-2 py-3 rounded-xl text-xs sm:text-sm font-bold border transition-all cursor-pointer ${
                     mediaType === 'image' 
                       ? 'bg-gradient-to-r from-[#5B0813] via-[#78101F] to-[#5B0813] text-amber-300 border-[#78101F] shadow-md dark:bg-amber-500/20 dark:text-amber-300 dark:border-amber-500' 
@@ -1886,7 +1959,7 @@ export const CreateEventPage: React.FC<CreateEventPageProps> = ({ onComplete, on
                 </button>
                 <button
                   type="button"
-                  onClick={() => setMediaType('video')}
+                  onClick={() => chooseMedia('video')}
                   className={`flex-1 flex items-center justify-center gap-2 py-3 rounded-xl text-xs sm:text-sm font-bold border transition-all cursor-pointer ${
                     mediaType === 'video' 
                       ? 'bg-gradient-to-r from-[#5B0813] via-[#78101F] to-[#5B0813] text-amber-300 border-[#78101F] shadow-md dark:bg-amber-500/20 dark:text-amber-300 dark:border-amber-500' 
@@ -1894,11 +1967,18 @@ export const CreateEventPage: React.FC<CreateEventPageProps> = ({ onComplete, on
                   }`}
                 >
                   <Video className="h-4 w-4 text-amber-400" />
-                  <span>{lang === 'ar' ? 'فيديو قصير (+20%)' : 'Short video (+20%)'}</span>
+                  <span>{lang === 'ar' ? `فيديو (حتى ${videoLimit} ثانية)` : `Video (max ${videoLimit}s)`}</span>
                 </button>
               </div>
 
               </>)}
+              {mediaType === 'video' && videoLimit > 0 && (
+                <p role="status" className="rounded-xl bg-amber-400/10 p-3 text-sm font-bold text-[#78101F] dark:text-amber-300">
+                  {checkingVideo || (hasVideo && !verified && !isUploadingMedia) ? checkMessage
+                    : lang === 'ar' ? `الحد الأقصى لمدة الفيديو ${videoLimit} ثانية. لو الفيديو أطول، قصّره قبل الرفع.`
+                    : `Maximum video length: ${videoLimit} seconds. Trim longer videos before uploading.`}
+                </p>
+              )}
               {/* Upload source options */}
               <div className="space-y-3 pt-1">
                 <label className="block text-sm font-semibold leading-relaxed text-neutral-800 dark:text-neutral-200">
@@ -1952,6 +2032,7 @@ export const CreateEventPage: React.FC<CreateEventPageProps> = ({ onComplete, on
                   type="file"
                   accept={mediaType === 'image' ? 'image/*' : 'video/*'}
                   capture="environment"
+                  disabled={checkingVideo || isUploadingMedia}
                   onChange={handleFileUpload}
                   className="hidden"
                 />
@@ -1959,6 +2040,7 @@ export const CreateEventPage: React.FC<CreateEventPageProps> = ({ onComplete, on
                   ref={fileInputRef}
                   type="file"
                   accept={mediaType === 'image' ? 'image/*' : 'video/*'}
+                  disabled={checkingVideo || isUploadingMedia}
                   onChange={handleFileUpload}
                   className="hidden"
                 />
@@ -1996,10 +2078,10 @@ export const CreateEventPage: React.FC<CreateEventPageProps> = ({ onComplete, on
                   </div>
                 )}
                 
-                {uploadError && (
+                {(uploadError || videoWarning) && (
                   <div className="mt-2 p-3.5 rounded-2xl bg-red-500/10 border border-red-500/30 flex items-start gap-2 text-xs text-red-500 dark:text-red-400 font-bold leading-relaxed animate-fade-in">
                     <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
-                    <span>{uploadError}</span>
+                    <span role="alert">{uploadError || videoWarning}</span>
                   </div>
                 )}
                 
@@ -2019,18 +2101,6 @@ export const CreateEventPage: React.FC<CreateEventPageProps> = ({ onComplete, on
                     >
                       {lang === 'ar' ? 'إزالة' : 'Remove'}
                     </button>
-                  </div>
-                )}
-
-                {/* Helpful native video compressor tip */}
-                {mediaType === 'video' && !isUploadingMedia && (
-                  <div className="p-3 bg-amber-50/60 dark:bg-amber-500/5 border border-amber-200 dark:border-amber-500/10 rounded-xl text-[11px] text-neutral-800 dark:text-neutral-400 space-y-1 font-sans animate-fade-in mt-1">
-                    <span className="font-bold text-[#78101F] dark:text-amber-400">💡 {lang === 'ar' ? 'نصيحة لرفع أسرع:' : 'Faster uploads:'}</span>
-                    <p className="leading-relaxed">
-                      {lang === 'ar'
-                        ? 'يفضل فيديو قصير لا يزيد عن 15 ثانية وحجمه صغير.'
-                        : 'For faster uploads, use a small video up to 15 seconds.'}
-                    </p>
                   </div>
                 )}
 
