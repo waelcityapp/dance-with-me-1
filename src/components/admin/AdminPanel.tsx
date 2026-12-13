@@ -283,7 +283,8 @@ export const AdminPanel: React.FC = () => {
   const [isUploadingHeroBannerMobileEn, setIsUploadingHeroBannerMobileEn] = useState(false);
   const brandingUploading = isUploadingHeaderIcon || isUploadingIcon || isUploadingLogo || isUploadingHeroBanner || isUploadingHeroBannerEn || isUploadingHeroBannerMobile || isUploadingHeroBannerMobileEn;
   const [localPricingConfig, setLocalPricingConfig] = useState(pricingConfig);
-  const [savingPricing, setSavingPricing] = useState(false);
+  const [priceSave, setPriceSave] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle');
+  const savingPricing = priceSave === 'saving';
   useEffect(() => { setLocalPricingConfig(pricingConfig); }, [pricingConfig]);
 
   // Booked Ads Review & Cancellations State
@@ -5088,7 +5089,7 @@ export const AdminPanel: React.FC = () => {
               {lang === 'ar' ? 'تعديل وتحديد قيمة حجز الإعلان المميز والعادي لكل أسبوع أو يوم، مع تحديد نسبة الزيادة الخاصة بإعلانات الفيديو.' : 'Configure prices for VIP and Standard ads per week/day, and set video surcharge percentage.'}
             </p>
             
-            <div className="mt-4 grid grid-cols-1 lg:grid-cols-3 gap-6">
+            <fieldset disabled={savingPricing} onChange={() => setPriceSave('idle')} className="mt-4 min-w-0 grid grid-cols-1 lg:grid-cols-3 gap-6">
               {/* VIP Pricing Form */}
               <div className="bg-neutral-50 dark:bg-neutral-950 p-5 rounded-2xl border border-amber-500/30 shadow-xs">
                 <h4 className="text-amber-600 dark:text-amber-400 font-bold flex items-center gap-2 mb-4">
@@ -5217,14 +5218,31 @@ export const AdminPanel: React.FC = () => {
                   </div>
                 </div>
               </div>
-            </div>
+            </fieldset>
 
-            <div className="mt-6 flex justify-end">
+            <div className="mt-6 flex flex-wrap items-center justify-end gap-3">
+              <span role="status" aria-live="polite" className="text-sm font-bold">
+                {priceSave === 'saved' && (
+                  <span className="text-emerald-700 dark:text-emerald-300">
+                    {lang === 'ar' ? 'تم حفظ أسعار الإعلانات في قاعدة البيانات بنجاح.' : 'Ad prices saved to the database.'}
+                  </span>
+                )}
+                {priceSave === 'error' && (
+                  <span className="text-red-700 dark:text-red-300">
+                    {lang === 'ar' ? 'تعذّر حفظ الأسعار. حاول مرة أخرى.' : 'Could not save prices. Please try again.'}
+                  </span>
+                )}
+              </span>
               <button
+                type="button"
                 onClick={async () => {
-                  setSavingPricing(true);
-                  await updatePricingConfig(localPricingConfig as any);
-                  setSavingPricing(false);
+                  setPriceSave('saving');
+                  try {
+                    const saved = await updatePricingConfig(localPricingConfig);
+                    setPriceSave(saved ? 'saved' : 'error');
+                  } catch {
+                    setPriceSave('error');
+                  }
                 }}
                 disabled={savingPricing}
                 className="flex items-center gap-2 bg-emerald-600 hover:bg-emerald-500 text-white dark:bg-emerald-500 dark:hover:bg-emerald-600 dark:text-neutral-950 px-5 py-2.5 rounded-xl text-sm font-bold transition-all disabled:opacity-50 shadow-md cursor-pointer"
@@ -5234,7 +5252,9 @@ export const AdminPanel: React.FC = () => {
                 ) : (
                   <Check className="h-4 w-4" />
                 )}
-                {lang === 'ar' ? 'حفظ الأسعار في قاعدة البيانات' : 'Save Prices to Database'}
+                {savingPricing
+                  ? (lang === 'ar' ? 'جارٍ حفظ الأسعار…' : 'Saving prices…')
+                  : (lang === 'ar' ? 'حفظ الأسعار في قاعدة البيانات' : 'Save Prices to Database')}
               </button>
             </div>
           </div>
