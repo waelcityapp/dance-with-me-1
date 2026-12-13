@@ -1,3 +1,4 @@
+import { useProfileBadges } from '../../lib/profileBadges';
 import { isExclusiveAd } from '../../../shared/adPricing.js';
 import { eventSupportsLanguage, normalizeAdContent, resolveSubmissionLanguage } from '../../../shared/adLanguage.js';
 import { AdLanguageSelect } from '../events/AdLanguageSelect';
@@ -77,6 +78,8 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
 
   const user = adminViewUser || contextUser;
   const isAdminView = !!adminViewUser;
+  const { reference, showWallet, status } = useProfileBadges(isAdminView ? null : contextUser);
+  const ar = lang === 'ar';
 
   const [adSubmissions, setAdSubmissions] = useState<AdSubmission[]>([]);
   const findLinkedEvent = (sub: AdSubmission) => findLinkedPublishedAd(events, sub, adSubmissions);
@@ -683,6 +686,31 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
               )}
             </div>
 
+            {reference && (
+              <div data-cityeve-account-reference dir="ltr" className="mb-2.5 w-fit rounded-[10px] border border-amber-500/35 bg-amber-500/10 px-3 py-1.5 font-mono text-[13px] font-extrabold tracking-wide text-amber-800 dark:text-amber-400">
+                {ar ? 'رقم حسابك' : 'Your account number'}: {reference}
+              </div>
+            )}
+            {showWallet && (
+              <>
+                <div data-cityeve-marketer-status className={`mb-1.5 w-fit rounded-xl border px-3 py-2 text-[13px] font-extrabold ${
+                  status === 'active' ? 'border-emerald-500/35 bg-emerald-500/10 text-emerald-800 dark:text-emerald-300'
+                  : status === 'paused' ? 'border-amber-500/35 bg-amber-500/10 text-amber-800 dark:text-amber-400'
+                  : 'border-red-500/35 bg-red-500/10 text-red-800 dark:text-red-400'}`}>
+                  {status === 'active'
+                    ? (ar ? '✓ أنت الآن مسوّق معتمد في CityEve' : '✓ You’re now a verified CityEve marketer')
+                    : status === 'paused'
+                      ? (ar ? 'حساب التسويق موقوف مؤقتًا' : 'Marketing account temporarily paused')
+                      : (ar ? 'حساب التسويق موقوف نهائيًا' : 'Marketing account permanently inactive')}
+                </div>
+                <div data-cityeve-marketer-hint className="mb-2.5 text-[11px] font-semibold text-neutral-600 dark:text-neutral-400">
+                  {status === 'active'
+                    ? (ar ? 'يمكنك الآن استخدام كودك التسويقي ومتابعة أرباحك من قسم المحفظة.' : 'You can now use your marketing code and track earnings from My Wallet.')
+                    : (ar ? 'يمكنك فتح محفظتك لمعرفة حالة الرصيد وقرار الإدارة.' : 'Open My Wallet to review your balance status and the administration decision.')}
+                </div>
+              </>
+            )}
+
             <div className="mb-3 flex flex-col items-center gap-1 text-xs text-slate-500 dark:text-neutral-400 sm:flex-row sm:items-start sm:gap-3">
               <span>{user.email}</span>
               <span className="hidden sm:inline text-slate-500 dark:text-neutral-600">•</span>
@@ -805,7 +833,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
 
       {/* Sticky Modern Tab Bar */}
       <div className="sticky top-0 z-40 mb-6 rounded-2xl border border-[#d4af67]/45 bg-[#fffaf0]/95 p-2 shadow-sm backdrop-blur-md dark:border-[#d4af67]/25 dark:bg-[#42030A]/95 sm:p-3">
-        <div className="grid grid-cols-2 gap-2 md:grid-cols-4">
+        <div className={`grid grid-cols-2 gap-2 ${showWallet ? "md:grid-cols-5" : "md:grid-cols-4"}`}>
           <button
             onClick={() => setActiveSection('booked')}
                   className={`min-w-0 flex min-h-11 items-center justify-center gap-1.5 rounded-xl px-2 py-2.5 text-xs font-bold transition-all sm:text-sm focus-visible:outline-2 focus-visible:outline-[#b08d57] ${activeSection === 'booked' || activeSection === 'overview' ? 'bg-[#5b1220] text-[#f4d58d] border border-[#b08d57] shadow-sm dark:bg-[#78101F]' : 'border border-[#b08d57]/40 bg-white/80 text-[#6b101c] hover:bg-[#FBF3E2] dark:border-[#d4af67]/30 dark:bg-neutral-900 dark:text-[#f4d58d] dark:hover:bg-[#42030A]'}`}
@@ -842,6 +870,13 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
             <span className={`ms-0.5 shrink-0 rounded-full px-1.5 py-0.5 text-[10px] ${activeSection === 'support' ? 'bg-white/15 text-[#f4d58d]' : 'bg-[#d4af67]/15'}`}>{mySupportMessages.length}</span>
           </button>
 
+          {showWallet && (
+            <button type="button" data-cityeve-wallet-tab
+              onClick={() => window.dispatchEvent(new CustomEvent('OPEN_MARKETER_WALLET'))}
+              className="col-span-2 flex min-h-11 items-center justify-center gap-2 rounded-xl border border-emerald-500/30 bg-emerald-500/15 px-2 py-2.5 text-xs font-bold text-emerald-800 hover:bg-emerald-500 hover:text-neutral-950 dark:text-emerald-400 sm:text-sm md:col-span-1">
+              <span aria-hidden="true">💰</span><span data-cityeve-wallet-label>{ar ? 'محفظتي' : 'My Wallet'}</span>
+            </button>
+          )}
         </div>
       </div>
 
