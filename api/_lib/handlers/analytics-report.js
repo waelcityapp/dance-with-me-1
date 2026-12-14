@@ -61,9 +61,13 @@ async function loadRealtime() {
     body:JSON.stringify({metrics:[{name:'activeUsers'},{name:'eventCount'}],minuteRanges:[{name:'last30',startMinutesAgo:29,endMinutesAgo:0},{name:'last5',startMinutesAgo:4,endMinutesAgo:0}],dimensionFilter:{andGroup:{expressions:[{filter:{fieldName:'eventName',stringFilter:{matchType:'EXACT',value:'cityeve_live_page_view',caseSensitive:true}}},{filter:{fieldName:'streamId',stringFilter:{matchType:'EXACT',value:'15225953615'}}}]}}}),
     signal:AbortSignal.timeout(8000)
   });
-  if(!response.ok)throw new Error(response.status===403?'GA_PERMISSION_DENIED':response.status===429?'GA_QUOTA':'GA_REALTIME_UNAVAILABLE');
+  if(!response.ok){
+    const body=await response.json().catch(()=>({}));
+    console.warn('GA realtime report rejected',response.status,body.error?.status,body.error?.message);
+    throw new Error(response.status===403?'GA_PERMISSION_DENIED':response.status===429?'GA_QUOTA':'GA_REALTIME_UNAVAILABLE');
+  }
   const data=await response.json();
-  const rangeIndex=(data.dimensionHeaders||[]).findIndex(h=>h.name==='minuteRange');
+  const rangeIndex=(data.dimensionHeaders||[]).findIndex(h=>h.name==='dateRange');
   if(rangeIndex<0&&(data.rows||[]).length)throw new Error('GA_REALTIME_UNAVAILABLE');
   const rangeValues=name=>(data.rows||[]).find(row=>row.dimensionValues?.[rangeIndex]?.value===name)?.metricValues||[];
   const last30=rangeValues('last30'),last5=rangeValues('last5');
