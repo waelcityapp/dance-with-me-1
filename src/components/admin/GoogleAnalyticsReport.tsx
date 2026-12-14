@@ -31,7 +31,7 @@ function RealtimeCard({lang}:{lang:string}) {
       <h4 className="font-bold text-emerald-700 dark:text-emerald-300">{tr('حركة الموقع — آخر 5 و30 دقيقة','Site activity — last 5 and 30 minutes')}</h4>
       <button type="button" disabled={loading} onClick={()=>setRevision(v=>v+1)} className="rounded-lg border px-3 py-2 text-sm disabled:opacity-50">{tr('تحديث الآن','Refresh now')}</button>
     </div>
-    <p className="text-xs opacity-80">{tr('زوار فتحوا الموقع خلال الفترة المحددة، وليس عدد المتصلين الآن. الموقع الرئيسي فقط؛ زيارات المعاينة غير محسوبة.','Visitors who opened the site in the indicated period, not users currently online. Production only; preview excluded.')}</p>
+    <p className="text-xs opacity-80">{tr('الزوار النشطون في تدفق الموقع خلال الفترة المحددة، وقد تشمل الأرقام زيارات المعاينة. المشاهدات للموقع الرئيسي فقط.','Active users in the website stream during each period; preview traffic may be included. Views are production-only.')}</p>
     {loading&&<p className="text-sm">{tr('جارٍ جلب البيانات…','Loading…')}</p>}
     {error&&<p role="alert" className="text-sm text-amber-700 dark:text-amber-300">{tr('تعذر جلب البيانات اللحظية.','Realtime data unavailable.')} <span dir="ltr">{error}</span></p>}
     <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
