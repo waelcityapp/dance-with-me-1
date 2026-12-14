@@ -19,7 +19,10 @@ import sitemap from './_lib/handlers/sitemap.js';
 import translate from './_lib/handlers/translate.js';
 import validateMarketerCode from './_lib/handlers/validate-marketer-code.js';
 
+import analyticsReport from './_lib/handlers/analytics-report.js';
+
 const handlers = new Map([
+  ['/analytics-report', analyticsReport],
   ['/account-reference', accountReference],
   ['/ad-change-requests', adChangeRequests],
   ['/admin-unlock', adminUnlock],

@@ -1038,29 +1038,51 @@ export function subscribeToPricingConfig(onUpdate: (config: any) => void): () =>
 /**
  * Log a simple, free real-time analytics event
  */
-export async function logAnalyticsEvent(field: string): Promise<void> {
-  if (typeof window === 'undefined' || !isCityEvePublicHost(window.location.hostname)
-    || isCampaignLanding(window.location)) return;
-  try {
-    const todayStr = new Date().toISOString().split('T')[0]; // YYYY-MM-DD
-    
-    // 1. Update overall counters doc
-    const globalRef = doc(db, 'analytics', 'counters');
-    const updateObj: Record<string, any> = {};
-    updateObj[field] = increment(1);
-    await setDoc(globalRef, updateObj, { merge: true });
+// General traffic is recorded exclusively in GA4. Preview events are debug-only.
+let googleAnalyticsPromise: Promise<import('firebase/analytics').Analytics | null> | undefined;
+function googleAnalyticsForHost() {
+  if (typeof window === 'undefined' || isLocalQa) return Promise.resolve(null);
+  const host = window.location.hostname;
+  const production = isCityEvePublicHost(host);
+  const preview = host === 'dance-with-me-1-git-ai-studio-cityeve-waelcityapps-projects.vercel.app';
+  if ((!production && !preview) || !resolvedFirebaseConfig.measurementId) return Promise.resolve(null);
+  googleAnalyticsPromise ||= import('firebase/analytics').then(async sdk => {
+    if (!await sdk.isSupported()) return null;
+    return sdk.initializeAnalytics(app, { config: { send_page_view: false, ...(preview ? { debug_mode: true } : {}) } });
+  }).catch(() => null);
+  return googleAnalyticsPromise;
+}
 
-    // 2. Update daily timeline document
-    const dailyRef = doc(db, 'analytics_daily', todayStr);
-    const dailyUpdate: Record<string, any> = {
-      date: todayStr
-    };
-    dailyUpdate[field] = increment(1);
-    await setDoc(dailyRef, dailyUpdate, { merge: true });
-  } catch (error) {
-    // Silent fail so it does not block user experience
-    console.warn('Analytics logging failed:', error);
+async function recordGoogleAnalytics(field: string) {
+  // Only predefined counter names, not contact details or arbitrary user input.
+  const eventName = 'cityeve_' + field;
+  if (!/^[a-zA-Z][a-zA-Z0-9_]{0,39}$/.test(eventName)) return;
+  try {
+    const analytics = await googleAnalyticsForHost();
+    if (!analytics) return;
+    const { logEvent } = await import('firebase/analytics');
+    const preview = !isCityEvePublicHost(window.location.hostname);
+    const params = preview ? { debug_mode: true, cityeve_environment: 'preview' } : { cityeve_environment: 'production' };
+    logEvent(analytics, eventName, params);
+    if (field === 'total_page_views') {
+      const url = new URL(window.location.origin + window.location.pathname);
+      const query = new URLSearchParams(window.location.search);
+      for (const key of ['utm_source','utm_medium','utm_campaign','utm_content','utm_term','utm_id']) {
+        const value = query.get(key);
+        if (value && /^[a-zA-Z0-9_.-]{1,100}$/.test(value)) url.searchParams.set(key, value);
+      }
+      logEvent(analytics, 'page_view', { ...params, page_location: url.href });
+      // Realtime API cannot filter hostName. Emit this dedicated event only on production.
+      if (!preview) logEvent(analytics, 'cityeve_live_page_view', { page_location: url.href });
+    }
+  } catch {
+    // Analytics must never block site use.
   }
+}
+
+export async function logAnalyticsEvent(field: string): Promise<void> {
+  if (typeof window === 'undefined' || isCampaignLanding(window.location)) return;
+  await recordGoogleAnalytics(field);
 }
 
 /**
