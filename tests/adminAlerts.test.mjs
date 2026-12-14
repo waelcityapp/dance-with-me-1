@@ -120,6 +120,8 @@ test('worker drops stale deliveries after device removal and never shows details
   await dispatch();
   assert.equal(shown.length, 1);
   assert.ok(!shown[0].body.includes('secret'));
+  assert.equal(shown[0].icon, '/cityeve-admin.png');
+  assert.equal(shown[0].badge, '/cityeve-badge.png');
   assert.equal(shown[0].data.url, '/?adminAlert=' + payload.adminWake);
 });
 

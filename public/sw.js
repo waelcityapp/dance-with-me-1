@@ -126,6 +126,8 @@ self.addEventListener('push', (event) => {
       if (!device?.binding || device.binding !== payload.binding || !/^[a-f0-9]{64}$/.test(payload.adminWake)) return;
       const en = device.lang === 'en';
       await showNotificationOnce('CityEve', {
+        icon: '/cityeve-admin.png',
+        badge: '/cityeve-badge.png',
         body: en ? 'New admin request. Open to review.' : 'طلب جديد للإدارة. افتح الموقع للمراجعة.',
         tag: 'admin-' + payload.adminWake, data: { url: '/?adminAlert=' + payload.adminWake }
       });
