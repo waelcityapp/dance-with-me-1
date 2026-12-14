@@ -1038,8 +1038,7 @@ export function subscribeToPricingConfig(onUpdate: (config: any) => void): () =>
 /**
  * Log a simple, free real-time analytics event
  */
-// GA4 shadow collection: preview events are explicitly marked as debug events.
-// Never enable Firestore writes from preview, or remove the existing counters during validation.
+// General traffic is recorded exclusively in GA4. Preview events are debug-only.
 let googleAnalyticsPromise: Promise<import('firebase/analytics').Analytics | null> | undefined;
 function googleAnalyticsForHost() {
   if (typeof window === 'undefined' || isLocalQa) return Promise.resolve(null);
@@ -1066,7 +1065,13 @@ async function recordGoogleAnalytics(field: string) {
     const params = preview ? { debug_mode: true, cityeve_environment: 'preview' } : { cityeve_environment: 'production' };
     logEvent(analytics, eventName, params);
     if (field === 'total_page_views') {
-      logEvent(analytics, 'page_view', { ...params, page_location: window.location.origin + window.location.pathname });
+      const url = new URL(window.location.origin + window.location.pathname);
+      const query = new URLSearchParams(window.location.search);
+      for (const key of ['utm_source','utm_medium','utm_campaign','utm_content','utm_term','utm_id']) {
+        const value = query.get(key);
+        if (value && /^[a-zA-Z0-9_.-]{1,100}$/.test(value)) url.searchParams.set(key, value);
+      }
+      logEvent(analytics, 'page_view', { ...params, page_location: url.href });
     }
   } catch {
     // Analytics must never block site use.
@@ -1075,28 +1080,7 @@ async function recordGoogleAnalytics(field: string) {
 
 export async function logAnalyticsEvent(field: string): Promise<void> {
   if (typeof window === 'undefined' || isCampaignLanding(window.location)) return;
-  void recordGoogleAnalytics(field);
-  if (!isCityEvePublicHost(window.location.hostname)) return;
-  try {
-    const todayStr = new Date().toISOString().split('T')[0]; // YYYY-MM-DD
-    
-    // 1. Update overall counters doc
-    const globalRef = doc(db, 'analytics', 'counters');
-    const updateObj: Record<string, any> = {};
-    updateObj[field] = increment(1);
-    await setDoc(globalRef, updateObj, { merge: true });
-
-    // 2. Update daily timeline document
-    const dailyRef = doc(db, 'analytics_daily', todayStr);
-    const dailyUpdate: Record<string, any> = {
-      date: todayStr
-    };
-    dailyUpdate[field] = increment(1);
-    await setDoc(dailyRef, dailyUpdate, { merge: true });
-  } catch (error) {
-    // Silent fail so it does not block user experience
-    console.warn('Analytics logging failed:', error);
-  }
+  await recordGoogleAnalytics(field);
 }
 
 /**

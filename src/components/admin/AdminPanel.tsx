@@ -93,8 +93,7 @@ import {
   subscribeToSecurityViolations,
   resolvedFirebaseConfig,
   databaseId,
-  subscribeToAnalyticsCounters,
-  subscribeToDailyAnalytics, reorderAdsStartingFrom20,
+  subscribeToAnalyticsCounters, reorderAdsStartingFrom20,
   db
 } from '../../lib/firebase';
 
@@ -360,7 +359,6 @@ export const AdminPanel: React.FC = () => {
 
   // Analytics States
   const [analyticsCounters, setAnalyticsCounters] = useState<any>({});
-  const [dailyAnalytics, setDailyAnalytics] = useState<any[]>([]);
 
   // Admin Direct Create Ad States
   const [adminContentLangMode, setAdminContentLangMode] = useState<AdContentLanguage | null>(null);
@@ -581,12 +579,8 @@ export const AdminPanel: React.FC = () => {
       const unsubCounters = subscribeToAnalyticsCounters((data) => {
         setAnalyticsCounters(data || {});
       });
-      const unsubDaily = subscribeToDailyAnalytics((list) => {
-        setDailyAnalytics(list || []);
-      });
       return () => {
         unsubCounters();
-        unsubDaily();
       };
     }
   }, [adminSection]);
@@ -2093,7 +2087,7 @@ export const AdminPanel: React.FC = () => {
                   {adminSection === 'security' && (lang === 'ar' ? 'إدارة الأمان وجدار الحماية' : 'Security Firewall & Logs')}
                   {adminSection === 'branding' && (lang === 'ar' ? 'هوية التطبيق والشعارات' : 'App Identity & Assets')}
                   {adminSection === 'pricing' && (lang === 'ar' ? 'التحكم في أسعار الإعلانات' : 'Manage Ad Prices')}
-                  {adminSection === 'analytics' && (lang === 'ar' ? 'إحصائيات زوار الموقع والتفاعل' : 'Real-time Analytics')}
+                  {adminSection === 'analytics' && (lang === 'ar' ? 'إحصائيات زوار الموقع والتفاعل' : 'Visitor Analytics')}
                   {adminSection === 'create_ad_admin' && (lang === 'ar' ? 'إنشاء إعلان / حفلة جديدة فوراً' : 'Create & Publish Event (Admin)')}
                   {adminSection === 'bookings' && (lang === 'ar' ? 'مراجعة وتأكيد حجوزات التذاكر' : 'Ticket Bookings Panel')}
                   {adminSection === 'send_notifications' && (lang === 'ar' ? 'إرسال التنبيهات لجميع الأعضاء' : 'Broadcast Push Alerts')}
@@ -2110,7 +2104,7 @@ export const AdminPanel: React.FC = () => {
                 {adminSection === 'security' && (lang === 'ar' ? 'تغيير العبارة السرية، مراقبة محاولات الاختراق، عناوين الـ IP للمهاجمين.' : 'Update VIP secret code, monitor unauthorized access logs, and block IPs.')}
                 {adminSection === 'branding' && (lang === 'ar' ? 'تعديل وتخصيص أسماء التطبيق وشعاراته وأيقوناته وروابط الاتصال.' : 'Modify app names, icons, brand logos, support contact phone, and other static assets.')}
                 {adminSection === 'pricing' && (lang === 'ar' ? 'تعديل وتحديد قيمة حجز إعلان VIP والإعلان المميز لكل أسبوع أو يوم.' : 'Configure prices for VIP and Featured ads per week/day, and set video surcharge.')}
-                {adminSection === 'analytics' && (lang === 'ar' ? 'تحليل حركة المرور الحية، واهتمامات الراقصين بالأنماط المختلفة.' : 'Live traffic insights, style-specific popularity heatmaps, and click rates.')}
+                {adminSection === 'analytics' && (lang === 'ar' ? 'إحصائيات زيارات الموقع ومصادرها والتفاعل من Google Analytics.' : 'Website traffic, sources and interactions from Google Analytics.')}
                 {adminSection === 'create_ad_admin' && (lang === 'ar' ? 'نموذج لوحة الإدارة المتكامل لإنشاء ونشر الفعاليات وتثبيتها وتحديد ترتيب ظهورها.' : 'Admin panel integrated form to compose, publish, pin, and prioritize events directly.')}
                 {adminSection === 'bookings' && (lang === 'ar' ? 'التحقق من إيصالات تحويل فودافون كاش وإنستاباي ومطابقة المبالغ وإصدار الباركود.' : 'Verify transfer receipts, match paid amounts, and activate barcodes/entry keys.')}
                 {adminSection === 'send_notifications' && (lang === 'ar' ? 'إرسال إشعار فوري في جرس التنبيهات لجميع أعضاء التطبيق.' : 'Broadcast real-time push alert to the notification bell for all members.')}
@@ -2409,7 +2403,7 @@ export const AdminPanel: React.FC = () => {
                 },
                 {
                   id: 'analytics',
-                  title: lang === 'ar' ? 'الإحصائيات والتفاعل' : 'Real-time Analytics',
+                  title: lang === 'ar' ? 'الإحصائيات والتفاعل' : 'Visitor Analytics',
                   desc: lang === 'ar' ? 'زوار الموقع واهتمامات الجمهور' : 'Traffic, styles interest, clicks',
                   icon: BarChart3,
                   color: 'teal',
@@ -5348,257 +5342,8 @@ export const AdminPanel: React.FC = () => {
           <div className="rounded-2xl border border-cyan-500/30 bg-neutral-900/60 p-5">
             <p className="text-sm font-bold text-cyan-300">{lang === 'ar' ? 'زيارات من ChatGPT' : 'Visits from ChatGPT'}</p>
             <p className="mt-2 font-mono text-3xl font-black text-white">{analyticsCounters.chatgpt_visits || 0}</p>
-            <p className="mt-1 text-xs text-neutral-300">{lang === 'ar' ? 'الزيارات عبر روابط ChatGPT المعلّمة منذ تفعيل التتبع' : 'Visits via tagged ChatGPT links since tracking began'}</p>
+            <p className="mt-1 text-xs text-neutral-300">{lang === 'ar' ? 'عداد مستقل للزيارات عبر روابط ChatGPT المعلّمة منذ تفعيل التتبع' : 'Independent counter for tagged ChatGPT links since tracking began'}</p>
           </div>
-          {/* Summary KPIs Row */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
-            {/* KPI 1: App Installs PWA */}
-            <div className="rounded-3xl border border-purple-500/30 bg-purple-950/20 p-5 shadow-lg relative overflow-hidden group text-right">
-              <div className="absolute left-3 top-3 opacity-20 group-hover:scale-110 transition-transform text-purple-400">
-                <Smartphone className="h-10 w-10" />
-              </div>
-              <p className="text-[11px] font-bold text-purple-300 tracking-wider">
-                {lang === 'ar' ? '📲 تثبيتات التطبيق على الهواتف' : '📲 PWA APP INSTALLS'}
-              </p>
-              <h4 className="text-3xl font-black text-white mt-2 font-mono">
-                {analyticsCounters.pwa_installs || 0}
-              </h4>
-              <p className="text-[10px] text-purple-300 mt-2 font-medium">
-                {lang === 'ar' ? '📱 أجهزة قامت بتثبيت التطبيق PWA' : '📱 PWA installed phone instances'}
-              </p>
-            </div>
-
-            {/* KPI 2: Unique Sessions */}
-            <div className="rounded-3xl border border-cyan-500/20 bg-neutral-900/60 p-5 shadow-lg relative overflow-hidden group text-right">
-              <div className="absolute left-3 top-3 opacity-10 group-hover:scale-110 transition-transform text-cyan-400">
-                <Users className="h-10 w-10" />
-              </div>
-              <p className="text-[11px] font-bold text-neutral-400 tracking-wider">
-                {lang === 'ar' ? '👥 زوار فريدون (أجهزة)' : '👥 UNIQUE VISITORS'}
-              </p>
-              <h4 className="text-3xl font-black text-white mt-2 font-mono">
-                {analyticsCounters.unique_sessions || 0}
-              </h4>
-              <p className="text-[10px] text-cyan-400 mt-2 font-medium">
-                {lang === 'ar' ? '✨ تحديث مباشر فوري مجاني' : '✨ Live real-time & completely free'}
-              </p>
-            </div>
-
-            {/* KPI 3: Total Page Views */}
-            <div className="rounded-3xl border border-pink-500/20 bg-neutral-900/60 p-5 shadow-lg relative overflow-hidden group text-right">
-              <div className="absolute left-3 top-3 opacity-10 group-hover:scale-110 transition-transform text-pink-400">
-                <Eye className="h-10 w-10" />
-              </div>
-              <p className="text-[11px] font-bold text-neutral-400 tracking-wider">
-                {lang === 'ar' ? '📊 إجمالي المشاهدات' : '📊 TOTAL PAGE VIEWS'}
-              </p>
-              <h4 className="text-3xl font-black text-white mt-2 font-mono">
-                {analyticsCounters.total_page_views || 0}
-              </h4>
-              <p className="text-[10px] text-pink-400 mt-2 font-medium">
-                {lang === 'ar' ? '🔥 نشاط تصفح ومشاركات حقيقي' : '🔥 Active browser impressions'}
-              </p>
-            </div>
-
-            {/* KPI 4: Engagement Factor */}
-            <div className="rounded-3xl border border-amber-500/20 bg-neutral-900/60 p-5 shadow-lg relative overflow-hidden group text-right">
-              <div className="absolute left-3 top-3 opacity-10 group-hover:scale-110 transition-transform text-amber-400">
-                <TrendingUp className="h-10 w-10" />
-              </div>
-              <p className="text-[11px] font-bold text-neutral-400 tracking-wider">
-                {lang === 'ar' ? '⚡ متوسط التفاعل' : '⚡ ENGAGEMENT METRIC'}
-              </p>
-              <h4 className="text-3xl font-black text-white mt-2 font-mono">
-                {((analyticsCounters.total_page_views || 0) / (analyticsCounters.unique_sessions || 1)).toFixed(1)}
-              </h4>
-              <p className="text-[10px] text-amber-400 mt-2 font-medium">
-                {lang === 'ar' ? '🔄 معدل زيارة الصفحات لكل مستخدم' : '🔄 Page views per active session'}
-              </p>
-            </div>
-
-            {/* KPI 5: Outbound Contacts */}
-            <div className="rounded-3xl border border-emerald-500/20 bg-neutral-900/60 p-5 shadow-lg relative overflow-hidden group text-right">
-              <div className="absolute left-3 top-3 opacity-10 group-hover:scale-110 transition-transform text-emerald-400">
-                <MousePointerClick className="h-10 w-10" />
-              </div>
-              <p className="text-[11px] font-bold text-neutral-400 tracking-wider">
-                {lang === 'ar' ? '🎯 نقرات التواصل السريع' : '🎯 CALL-TO-ACTION CLICKS'}
-              </p>
-              <h4 className="text-3xl font-black text-white mt-2 font-mono">
-                {(analyticsCounters.clicks_whatsapp || 0) + (analyticsCounters.clicks_phone || 0) + (analyticsCounters.clicks_maps || 0)}
-              </h4>
-              <p className="text-[10px] text-emerald-400 mt-2 font-medium">
-                {lang === 'ar' ? '✅ واتساب واتصالات وخرائط' : '✅ Active Maps & Chat actions'}
-              </p>
-            </div>
-          </div>
-
-          {/* Core Analytics Details Split Grid */}
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-            {/* Left/Right Column: Dance Styles Popularity / Audience Interest (7 Cols) */}
-            <div className="lg:col-span-7 rounded-3xl border border-neutral-800 bg-neutral-900/80 p-6 shadow-xl space-y-6 text-right">
-              <div>
-                <h3 className="text-base sm:text-lg font-black text-white">
-                  {lang === 'ar' ? '🔥 اهتمام الجمهور بحسب نوع الرقصة والأنماط' : '🔥 Audience Interest & Dance Styles Preference'}
-                </h3>
-                <p className="text-xs text-neutral-400 mt-1">
-                  {lang === 'ar' 
-                    ? 'ترتيب تنازلي فوري لأنواع الرقصات الأكثر طلباً وبحثاً وتصفية من قبل زوار الموقع والجمهور الحقيقي.' 
-                    : 'Real-time ranking of music and dance genres selected by active visitors.'}
-                </p>
-              </div>
-
-              <div className="space-y-4">
-                {(() => {
-                  const rawStyles = [
-                    { name: 'Salsa', count: analyticsCounters.style_salsa || 0, color: 'bg-amber-500' },
-                    { name: 'Bachata', count: analyticsCounters.style_bachata || 0, color: 'bg-purple-500' },
-                    { name: 'Kizomba', count: analyticsCounters.style_kizomba || 0, color: 'bg-pink-500' },
-                    { name: 'Merengue', count: analyticsCounters.style_merengue || 0, color: 'bg-emerald-500' },
-                    { name: 'Tango', count: analyticsCounters.style_tango || 0, color: 'bg-red-500' },
-                    { name: 'Zouk', count: analyticsCounters.style_zouk || 0, color: 'bg-blue-500' },
-                    { name: 'Cha-Cha', count: analyticsCounters.style_cha_cha || 0, color: 'bg-indigo-500' },
-                    { name: 'Reggaeton', count: analyticsCounters.style_reggaeton || 0, color: 'bg-rose-500' },
-                    { name: 'Ballroom', count: analyticsCounters.style_ballroom || 0, color: 'bg-yellow-500' },
-                    { name: 'Mix & Latin', count: (analyticsCounters.style_mix___latin || analyticsCounters.style_mix_latin || 0), color: 'bg-teal-500' },
-                    { name: 'Arabic & Oriental', count: (analyticsCounters.style_arabic___oriental || analyticsCounters.style_arabic_oriental || 0), color: 'bg-cyan-500' }
-                  ];
-                  const sortedStyles = [...rawStyles].sort((a, b) => b.count - a.count);
-                  const maxStyleCount = Math.max(...sortedStyles.map(s => s.count), 1);
-
-                  return sortedStyles.map((item, index) => {
-                    const safeCount = Number(item.count) || 0;
-                    const pct = maxStyleCount > 0 ? Math.min(Math.round((safeCount / maxStyleCount) * 100), 100) : 0;
-                    return (
-                      <div key={item.name} className="space-y-1.5">
-                        <div className="flex items-center justify-between text-xs font-mono">
-                          <div className="flex items-center gap-2">
-                            <span className="text-[10px] font-black text-neutral-500 w-5 text-center">
-                              #{index + 1}
-                            </span>
-                            <span className="font-extrabold text-neutral-200">
-                              {getStyleLabel(item.name, lang)}
-                            </span>
-                          </div>
-                          <span className="font-bold text-neutral-400">
-                            {Number(item.count) || 0} {lang === 'ar' ? 'نقرة' : 'clicks'} ({Number.isNaN(pct) ? 0 : pct}%)
-                          </span>
-                        </div>
-                        <div className="h-2 w-full bg-neutral-950 rounded-full overflow-hidden border border-neutral-800/50">
-                          <div 
-                            className={`h-full ${item.color} rounded-full transition-all duration-1000`}
-                            style={{ width: `${pct}%` }}
-                          />
-                        </div>
-                      </div>
-                    );
-                  });
-                })()}
-              </div>
-            </div>
-
-            {/* Right Column: Interaction Clicks & Tab Navigation Breakdown (5 Cols) */}
-            <div className="lg:col-span-5 flex flex-col gap-6 text-right">
-              {/* Box 1: Clicks Breakdown */}
-              <div className="rounded-3xl border border-neutral-800 bg-neutral-900/80 p-6 shadow-xl space-y-4">
-                <div>
-                  <h3 className="text-base font-black text-white flex items-center gap-2">
-                    <MousePointerClick className="h-4.5 w-4.5 text-emerald-400" />
-                    <span>{lang === 'ar' ? '🎯 الإجراءات المتخذة (CTA)' : '🎯 Customer Call-to-Actions'}</span>
-                  </h3>
-                  <p className="text-xs text-neutral-400 mt-1">
-                    {lang === 'ar' ? 'تتبع أزرار الاتصال الأكثر استخداماً للوصول إلى المنظمين.' : 'Metrics on actual customer conversions and outreach.'}
-                  </p>
-                </div>
-
-                <div className="space-y-3.5 pt-2">
-                  {/* WhatsApp */}
-                  <div className="flex items-center justify-between p-3 rounded-2xl bg-neutral-950 border border-neutral-800 text-xs">
-                    <div className="flex items-center gap-2.5">
-                      <div className="h-8 w-8 rounded-xl bg-emerald-500/10 border border-emerald-500/20 flex items-center justify-center text-emerald-400">
-                        <MessageCircle className="h-4 w-4" />
-                      </div>
-                      <div className="text-right">
-                        <p className="font-bold text-white">{lang === 'ar' ? 'نقرات التواصل عبر واتساب' : 'WhatsApp Chats Started'}</p>
-                        <p className="text-[10px] text-neutral-500 font-mono">wa.me outbound link clicks</p>
-                      </div>
-                    </div>
-                    <span className="text-sm font-black font-mono text-emerald-400">{analyticsCounters.clicks_whatsapp || 0}</span>
-                  </div>
-
-                  {/* Google Maps */}
-                  <div className="flex items-center justify-between p-3 rounded-2xl bg-neutral-950 border border-neutral-800 text-xs">
-                    <div className="flex items-center gap-2.5">
-                      <div className="h-8 w-8 rounded-xl bg-cyan-500/10 border border-cyan-500/20 flex items-center justify-center text-cyan-400">
-                        <MapPin className="h-4 w-4" />
-                      </div>
-                      <div className="text-right">
-                        <p className="font-bold text-white">{lang === 'ar' ? 'خرائط جوجل ومواقع الفعاليات' : 'Google Maps Open'}</p>
-                        <p className="text-[10px] text-neutral-500 font-mono">location map navigation requests</p>
-                      </div>
-                    </div>
-                    <span className="text-sm font-black font-mono text-cyan-400">{analyticsCounters.clicks_maps || 0}</span>
-                  </div>
-
-                  {/* Phone Calls */}
-                  <div className="flex items-center justify-between p-3 rounded-2xl bg-neutral-950 border border-neutral-800 text-xs">
-                    <div className="flex items-center gap-2.5">
-                      <div className="h-8 w-8 rounded-xl bg-amber-500/10 border border-amber-500/20 flex items-center justify-center text-amber-400">
-                        <Phone className="h-4 w-4" />
-                      </div>
-                      <div className="text-right">
-                        <p className="font-bold text-white">{lang === 'ar' ? 'المكالمات الهاتفية المباشرة' : 'Direct Phone Calls'}</p>
-                        <p className="text-[10px] text-neutral-500 font-mono">tel: links launched</p>
-                      </div>
-                    </div>
-                    <span className="text-sm font-black font-mono text-amber-400">{analyticsCounters.clicks_phone || 0}</span>
-                  </div>
-                </div>
-              </div>
-
-              {/* Box 2: Sections engagement */}
-              <div className="rounded-3xl border border-neutral-800 bg-neutral-900/80 p-6 shadow-xl space-y-4">
-                <div>
-                  <h3 className="text-base font-black text-white flex items-center gap-2">
-                    <Layers className="h-4.5 w-4.5 text-purple-400" />
-                    <span>{lang === 'ar' ? '🗺️ نشاط تصفح أقسام التطبيق' : '🗺️ Section & Navigation Usage'}</span>
-                  </h3>
-                  <p className="text-xs text-neutral-400 mt-1">
-                    {lang === 'ar' ? 'توزع الزوار بين الأبواب الرئيسية في التطبيق.' : 'Page view count breakdown across system tabs.'}
-                  </p>
-                </div>
-
-                <div className="space-y-2 font-mono text-xs text-right">
-                  {/* Explore */}
-                  <div className="flex items-center justify-between py-1.5 border-b border-neutral-800/40">
-                    <span className="text-neutral-400 font-bold">{lang === 'ar' ? '✨ قسم الاستكشاف الرئيسي' : 'Explore Tab'}</span>
-                    <span className="text-white font-extrabold">{analyticsCounters.tab_explore || 0}</span>
-                  </div>
-                  {/* Trips */}
-                  <div className="flex items-center justify-between py-1.5 border-b border-neutral-800/40">
-                    <span className="text-neutral-400 font-bold">{lang === 'ar' ? '🌴 قسم الرحلات والمصايف' : 'Trips Tab'}</span>
-                    <span className="text-white font-extrabold">{analyticsCounters.tab_trips || 0}</span>
-                  </div>
-                  {/* Profile */}
-                  <div className="flex items-center justify-between py-1.5 border-b border-neutral-800/40">
-                    <span className="text-neutral-400 font-bold">{lang === 'ar' ? '👤 صفحة الحساب والمجتمع' : 'Profile/Account Tab'}</span>
-                    <span className="text-white font-extrabold">{analyticsCounters.tab_profile || 0}</span>
-                  </div>
-                  {/* Create Ad */}
-                  <div className="flex items-center justify-between py-1.5 border-b border-neutral-800/40">
-                    <span className="text-neutral-400 font-bold">{lang === 'ar' ? '➕ صفحة إنشاء الإعلانات' : 'Create Ad Tab'}</span>
-                    <span className="text-white font-extrabold">{analyticsCounters.tab_create_ad || 0}</span>
-                  </div>
-                  {/* Admin Panel */}
-                  <div className="flex items-center justify-between py-1.5">
-                    <span className="text-neutral-400 font-bold">{lang === 'ar' ? '⚙️ لوحة تحكم الإدارة' : 'Admin Panel Tab'}</span>
-                    <span className="text-white font-extrabold">{analyticsCounters.tab_admin || 0}</span>
-                  </div>
-                </div>
-              </div>
-            </div>
-          </div>
-
           {/* Section: Most Favorited Events & Ads Leaderboard */}
           <div className="rounded-3xl border border-neutral-800 bg-neutral-900/80 p-6 shadow-xl space-y-6 text-right">
             <div>
@@ -5736,84 +5481,6 @@ export const AdminPanel: React.FC = () => {
                     })()}
                   </tbody>
                 </table>
-              </div>
-            )}
-          </div>
-
-          {/* Daily Traffic Chart Card (Full Width) */}
-          <div className="rounded-3xl border border-neutral-800 bg-neutral-900/80 p-6 shadow-xl space-y-6 text-right">
-            <div>
-              <h3 className="text-base sm:text-lg font-black text-white flex items-center gap-2">
-                <Activity className="h-5 w-5 text-cyan-400" />
-                <span>{lang === 'ar' ? '📈 مخطط حركة المرور والزوار اليومي' : '📈 Daily Visitor & Traffic Timeline'}</span>
-              </h3>
-              <p className="text-xs text-neutral-400 mt-1">
-                {lang === 'ar' 
-                  ? 'رسم بياني يعرض نشاط الزوار الفريدين (بالأزرق 🔷) وإجمالي مشاهدات الصفحات (بالوردي 🌸) للـ 10 أيام الماضية.' 
-                  : 'Time-series bar visualization tracking active unique sessions (cyan) vs total page impressions (pink).'}
-              </p>
-            </div>
-
-            {dailyAnalytics.length === 0 ? (
-              <div className="py-12 text-center text-xs text-neutral-500 font-mono">
-                {lang === 'ar' ? '📭 لا توجد بيانات مسجلة في السجل اليومي بعد.' : '📭 No daily history records found in Firestore yet.'}
-              </div>
-            ) : (
-              <div className="space-y-6">
-                {/* Horizontal Bar Chart representation */}
-                <div className="space-y-4">
-                  {(() => {
-                    const maxSessions = Math.max(...dailyAnalytics.map(d => d.unique_sessions || 0), 1);
-                    const maxPageViews = Math.max(...dailyAnalytics.map(d => d.total_page_views || 0), 1);
-
-                    return [...dailyAnalytics].reverse().slice(0, 10).map((day) => {
-                      const sessionPct = Math.min(Math.round(((day.unique_sessions || 0) / maxSessions) * 100), 100);
-                      const viewsPct = Math.min(Math.round(((day.total_page_views || 0) / maxPageViews) * 100), 100);
-
-                      return (
-                        <div key={day.date} className="grid grid-cols-1 md:grid-cols-12 items-center gap-3 border-b border-neutral-800/40 pb-3 text-right">
-                          {/* Date Label */}
-                          <div className="md:col-span-2 text-xs font-bold font-mono text-neutral-300">
-                            📅 {day.date}
-                          </div>
-
-                          {/* Dual Bar Render */}
-                          <div className="md:col-span-8 space-y-1.5">
-                            {/* Sessions (Cyan) */}
-                            <div className="flex items-center gap-2">
-                              <div className="h-2.5 bg-cyan-500 rounded-full transition-all duration-1000" style={{ width: `${sessionPct}%` }} />
-                              <span className="text-[10px] font-mono font-bold text-cyan-400">{day.unique_sessions || 0}</span>
-                            </div>
-
-                            {/* Pageviews (Pink) */}
-                            <div className="flex items-center gap-2">
-                              <div className="h-2.5 bg-pink-500 rounded-full transition-all duration-1000" style={{ width: `${viewsPct}%` }} />
-                              <span className="text-[10px] font-mono font-bold text-pink-400">{day.total_page_views || 0}</span>
-                            </div>
-                          </div>
-
-                          {/* Quick details */}
-                          <div className="md:col-span-2 text-left md:text-right text-[11px] font-mono text-neutral-400 flex md:flex-col justify-between">
-                            <div><strong className="text-cyan-400">{day.unique_sessions || 0}</strong> {lang === 'ar' ? ' زائر فريد' : ' visitors'}</div>
-                            <div><strong className="text-pink-400">{day.total_page_views || 0}</strong> {lang === 'ar' ? ' مشاهدة' : ' views'}</div>
-                          </div>
-                        </div>
-                      );
-                    });
-                  })()}
-                </div>
-
-                {/* Chart Legend */}
-                <div className="flex items-center justify-center gap-6 pt-4 border-t border-neutral-800 text-xs font-mono">
-                  <div className="flex items-center gap-2">
-                    <div className="h-3.5 w-3.5 rounded bg-cyan-500" />
-                    <span className="text-cyan-400 font-extrabold">{lang === 'ar' ? 'الزوار الفريدين (Unique sessions)' : 'Unique visitors'}</span>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <div className="h-3.5 w-3.5 rounded bg-pink-500" />
-                    <span className="text-pink-400 font-extrabold">{lang === 'ar' ? 'إجمالي المشاهدات (Page views)' : 'Total page impressions'}</span>
-                  </div>
-                </div>
               </div>
             )}
           </div>
