@@ -1,3 +1,4 @@
+import { GoogleAnalyticsReport } from './GoogleAnalyticsReport';
 import { OfferFields, type OfferInput } from '../BookingOffer';
 import { ticketOffer } from '../../../shared/approvalBooking.js';
 import { PublicNotifications } from './PublicNotifications';
@@ -5343,6 +5344,7 @@ export const AdminPanel: React.FC = () => {
 
       {adminSection === 'analytics' && (
         <div className="space-y-6 animate-fadeIn text-right" dir={lang === 'ar' ? 'rtl' : 'ltr'}>
+          <GoogleAnalyticsReport lang={lang} />
           <div className="rounded-2xl border border-cyan-500/30 bg-neutral-900/60 p-5">
             <p className="text-sm font-bold text-cyan-300">{lang === 'ar' ? 'زيارات من ChatGPT' : 'Visits from ChatGPT'}</p>
             <p className="mt-2 font-mono text-3xl font-black text-white">{analyticsCounters.chatgpt_visits || 0}</p>
