@@ -1,3 +1,4 @@
+import { OfferPrice } from '../BookingOffer';
 import { byName } from '../../../shared/approvalBooking.js';
 import { adLanguageForDisplay, resolveEventLanguage } from '../../../shared/adLanguage.js';
 import { getPublishedAdState, recordedEventDate } from '../../../shared/eventExpiry.js';
@@ -291,7 +292,7 @@ export const EventQuickDetailsModal: React.FC<EventQuickDetailsModalProps> = ({
                     {lang === 'ar' ? 'سعر التذكرة / الدخول' : 'Entry / Ticket Price'}
                   </div>
                   <div className="text-xs sm:text-sm font-black text-emerald-400">
-                    {event.showBookingButton && event.adminBookingPrice ? event.adminBookingPrice + (lang === 'ar' ? ' ج.م' : ' EGP') : lang === 'ar' ? (event.priceAr || event.priceEn || 'حجز بالاسم') : (event.priceEn || event.priceAr || 'Book by name')}
+                    {event.showBookingButton && event.adminBookingPrice ? <OfferPrice event={event} lang={lang} note /> : lang === 'ar' ? (event.priceAr || event.priceEn || 'حجز بالاسم') : (event.priceEn || event.priceAr || 'Book by name')}
                   </div>
                 </div>
               </div>

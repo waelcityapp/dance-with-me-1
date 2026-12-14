@@ -1,3 +1,5 @@
+import { OfferFields, offerFromEvent } from '../BookingOffer';
+import { ticketOffer } from '../../../shared/approvalBooking.js';
 import { useAdTranslation } from '../events/useAdTranslation';
 import { adContentChanged, normalizeAdContent, resolveEventLanguage } from '../../../shared/adLanguage.js';
 import { AdLanguageSelect } from '../events/AdLanguageSelect';
@@ -73,7 +75,7 @@ export const AdminEditEventPage: React.FC<AdminEditEventPageProps> = ({ onComple
   const [adNumber, setAdNumber] = useState<string>(editingEvent?.adNumber || '');
   const [adType, setAdType] = useState<NonNullable<DanceEvent['adType']>>(editingEvent?.adType || 'standard');
   const [isFeatured, setIsFeatured] = useState<boolean>(editingEvent?.isFeatured || false);
-  const [adminBookingPrice, setAdminBookingPrice] = useState(editingEvent?.adminBookingPrice);
+  const [offer, setOffer] = useState(() => offerFromEvent(editingEvent));
   const [showBookingButton, setShowBookingButton] = useState<boolean>(editingEvent?.showBookingButton === true);
   const [showViewsCount, setShowViewsCount] = useState<boolean>(editingEvent?.showViewsCountToAdvertiser === true);
   const [bookingSubtextAr, setBookingSubtextAr] = useState<string>(editingEvent?.bookingSubtextAr || '');
@@ -124,7 +126,7 @@ export const AdminEditEventPage: React.FC<AdminEditEventPageProps> = ({ onComple
     setAdNumber(editingEvent.adNumber || '');
     setAdType(editingEvent.adType || 'standard');
     setIsFeatured(editingEvent.isFeatured || false);
-    setAdminBookingPrice(editingEvent.adminBookingPrice);
+    setOffer(offerFromEvent(editingEvent));
     setShowBookingButton(editingEvent.showBookingButton === true);
     setShowViewsCount(editingEvent.showViewsCountToAdvertiser === true);
     setBookingSubtextAr(editingEvent.bookingSubtextAr || '');
@@ -207,7 +209,8 @@ export const AdminEditEventPage: React.FC<AdminEditEventPageProps> = ({ onComple
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!editingEvent) return;
-    
+    const prices = ticketOffer(offer.amount, offer.discount, true);
+    if (showBookingButton && !prices) return alert(lang === 'ar' ? 'راجع أسعار الحجز' : 'Check ticket prices');
     setIsSubmitting(true);
     try {
       const newPos = Number(position) || 0;
@@ -264,7 +267,7 @@ export const AdminEditEventPage: React.FC<AdminEditEventPageProps> = ({ onComple
         adType,
         isFeatured,
         showBookingButton,
-        ...(Number.isFinite(adminBookingPrice) ? { adminBookingPrice } : {}),
+        ...(showBookingButton && prices ? (offer.amount.trim() ? prices : { adminBookingPrice: null, bookingOriginalPrice: 0 }) : {}),
         showViewsCount: false,
         showViewsCountToAdvertiser: showViewsCount,
         bookingSubtextAr: bookingSubtextAr.trim(),
@@ -614,11 +617,7 @@ export const AdminEditEventPage: React.FC<AdminEditEventPageProps> = ({ onComple
             {/* Custom Subtext Input Field below the button */}
             {showBookingButton && (
               <div className="pt-3 border-t border-neutral-200 dark:border-neutral-800/80 space-y-3 animate-fadeIn">
-                {adminBookingPrice != null && <label className="block text-sm">
-                  {lang === 'ar' ? 'سعر الحجز للفرد بالجنيه (صفر للحجز بالاسم)' : 'Booking price in EGP (zero for name only)'}
-                  <input required type="number" min="0" max="999999999.99" step="0.01" value={Number.isNaN(adminBookingPrice) ? '' : adminBookingPrice}
-                    onChange={e => setAdminBookingPrice(e.currentTarget.valueAsNumber)} className="mx-2 w-32 rounded-lg bg-white p-2 text-black border" />
-                </label>}
+                <OfferFields value={offer} change={setOffer} lang={lang} optional />
                 <div className="space-y-1.5">
                   <label className="text-xs font-extrabold text-amber-600 dark:text-amber-400 flex items-center gap-1.5">
                     <span>✏️ {lang === 'ar' ? 'النص المصاحب أسفل زر احجز الآن (بالعربية):' : 'Booking Subtext below button (Arabic):'}</span>

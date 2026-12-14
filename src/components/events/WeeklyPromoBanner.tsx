@@ -1,3 +1,4 @@
+import { OfferPrice } from '../BookingOffer';
 import { byName } from '../../../shared/approvalBooking.js';
 import { showInterest } from '../../lib/pushPrompt';
 import { useViewCount } from '../../lib/useViewCount';
@@ -389,7 +390,7 @@ export const WeeklyPromoBanner: React.FC<WeeklyPromoBannerProps> = ({ promoEvent
               {lang === 'ar' ? promoEvent.titleAr : promoEvent.titleEn}
             </h3>
             {/* Price Badge */}
-            {(promoEvent.priceAr || promoEvent.priceEn) && (
+            {!(promoEvent.showBookingButton && promoEvent.adminBookingPrice) && (promoEvent.priceAr || promoEvent.priceEn) && (
               <div className="mb-3 inline-block rounded-lg bg-amber-500/10 px-2.5 py-1 border border-amber-500/30">
                 <span className="text-xs font-black tracking-wide text-amber-700 dark:text-amber-400">
                   {lang === 'ar' ? promoEvent.priceAr : promoEvent.priceEn}
@@ -679,9 +680,7 @@ export const WeeklyPromoBanner: React.FC<WeeklyPromoBannerProps> = ({ promoEvent
             const rawSubtext = lang === 'ar'
               ? (promoEvent.bookingSubtextAr || promoEvent.priceAr || promoEvent.bookingSubtextEn || promoEvent.priceEn)
               : (promoEvent.bookingSubtextEn || promoEvent.priceEn || promoEvent.bookingSubtextAr || promoEvent.priceAr);
-            const cleanSubtext = promoEvent.adminBookingPrice != null
-              ? (promoEvent.adminBookingPrice ? promoEvent.adminBookingPrice + (lang === 'ar' ? ' ج.م' : ' EGP') : null)
-              : (promoEvent.priceAr?.trim() || promoEvent.priceEn?.trim()) && rawSubtext && String(rawSubtext).trim() !== '0' ? String(rawSubtext).trim() : null;
+            const cleanSubtext = (promoEvent.priceAr?.trim() || promoEvent.priceEn?.trim()) && rawSubtext && String(rawSubtext).trim() !== '0' ? String(rawSubtext).trim() : null;
 
             return (
               <div className="w-full flex flex-col items-center gap-1 pt-0.5">
@@ -693,7 +692,7 @@ export const WeeklyPromoBanner: React.FC<WeeklyPromoBannerProps> = ({ promoEvent
                 >
                   <span>{byName(promoEvent) ? (lang === 'ar' ? 'احجز باسمك' : 'Book by name') : (lang === 'ar' ? 'احجز الآن' : 'Book Now')}</span>
                 </motion.button>
-                {cleanSubtext && (
+                {promoEvent.adminBookingPrice != null ? <OfferPrice event={promoEvent} lang={lang} note /> : cleanSubtext && (
                   <span className="text-[11px] font-extrabold text-amber-700 dark:text-amber-400 text-center max-w-full leading-tight break-words" title={cleanSubtext}>
                     {cleanSubtext}
                   </span>

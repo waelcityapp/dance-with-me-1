@@ -11,3 +11,15 @@ export function byName(event) {
   return event.adminBookingPrice != null ? event.adminBookingPrice === 0
     : !event.priceAr?.trim() && !event.priceEn?.trim();
 }
+
+export function ticketOffer(amount, discount = '', optional = false) {
+  if (optional && !amount.trim() && !discount.trim()) return {};
+  if (optional && ['0', '٠'].includes(amount.trim()) && !discount.trim())
+    return { adminBookingPrice: 0, bookingOriginalPrice: 0 };
+  const original = approvalBooking('priced', amount)?.adminBookingPrice;
+  if (!original) return null;
+  if (!discount.trim()) return { adminBookingPrice: original, bookingOriginalPrice: 0 };
+  const sale = approvalBooking('priced', discount)?.adminBookingPrice;
+  if (!sale || sale >= original) return null;
+  return { adminBookingPrice: sale, bookingOriginalPrice: original };
+}

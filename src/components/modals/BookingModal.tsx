@@ -1,3 +1,4 @@
+import { OfferPrice } from '../BookingOffer';
 import { byName } from '../../../shared/approvalBooking.js';
 import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
@@ -109,7 +110,7 @@ export const BookingModal: React.FC = () => {
 
   const basePrice = selectedBookingEvent.adminBookingPrice ?? parsePrice(selectedBookingEvent.priceAr, selectedBookingEvent.priceEn);
   const nameOnlyBooking = byName(selectedBookingEvent);
-  const totalAmount = basePrice * individuals;
+  const totalAmount = Math.round(basePrice * individuals * 100) / 100;
   const customerTotal = Math.max(0, totalAmount - customerDiscount);
 
   const isPhoneValid = phone.trim().length >= 11 && /^\d+$/.test(phone.trim());
@@ -339,7 +340,7 @@ export const BookingModal: React.FC = () => {
                     </span>
                     {!nameOnlyBooking && <span className="flex items-center gap-1">
                       <DollarSign className="w-3.5 h-3.5 text-neutral-400 dark:text-zinc-500" />
-                      {selectedBookingEvent.adminBookingPrice != null ? basePrice + (isArabic ? ' ج.م' : ' EGP') : isArabic ? (selectedBookingEvent.priceAr || selectedBookingEvent.priceEn || 'السعر غير محدد') : (selectedBookingEvent.priceEn || selectedBookingEvent.priceAr || 'Price not specified')}
+                      {selectedBookingEvent.adminBookingPrice != null ? <OfferPrice event={selectedBookingEvent} lang={lang} note /> : isArabic ? (selectedBookingEvent.priceAr || selectedBookingEvent.priceEn || 'السعر غير محدد') : (selectedBookingEvent.priceEn || selectedBookingEvent.priceAr || 'Price not specified')}
                     </span>}
                   </div>
                 </div>

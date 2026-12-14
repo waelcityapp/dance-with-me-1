@@ -1,5 +1,5 @@
-import { approvalBooking } from '../../shared/approvalBooking.js';
-export type BookingChoice = { mode: 'off' | 'name_only' | 'priced'; amount: string };
+import { approvalBooking, ticketOffer } from '../../shared/approvalBooking.js';
+export type BookingChoice = { mode: 'off' | 'name_only' | 'priced'; amount: string; discount?: string; noteAr?: string; noteEn?: string };
 import { submissionAdContent } from '../../shared/adLanguage.js';
 import { adLifecycleVersion, adRenewalDeadline, hasValidSubmissionEnd, verifiedAdExpiry, dayMs, isAdPurgeLocked, linkedAdSubmission, hasAdPublicationIdentity } from '../../shared/eventExpiry.js';
 import { retainReplacedMedia } from '../utils/cloudinary';
@@ -120,7 +120,11 @@ export async function reviewAdSubmission(
   options?: { booking?: BookingChoice; linkedEventId?: string; position?: number; defaultPosition: number },
 ) {
   if (expected.kind === 'renewal') throw new Error('USE_SERVER_RENEWAL_REVIEW');
-  const booking = approvalBooking(options?.booking?.mode, options?.booking?.amount);
+  const choice = options?.booking;
+  const booking = choice?.mode === 'priced' ? ticketOffer(choice.amount, choice.discount) : approvalBooking(choice?.mode);
+  if (booking && choice?.mode === 'priced') Object.assign(booking, {
+    showBookingButton: true, bookingSubtextAr: choice.noteAr?.trim() || '', bookingSubtextEn: choice.noteEn?.trim() || '',
+  });
   if (!booking) throw new Error('INVALID_BOOKING_PRICE');
   const requestRef = doc(db, 'ad_submissions', submissionId);
   const newEventId = `ev-ad-${requestRef.id}`;

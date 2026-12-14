@@ -5,7 +5,8 @@ import { useMemo, useState, type ReactNode } from 'react';
 import { Check, ChevronDown, FileText, Image as ImageIcon, RefreshCw, X } from 'lucide-react';
 import { resolveSubmissionLanguage } from '../../../shared/adLanguage.js';
 import { getSubcategoriesForCategory } from '../../data/categoriesConfig';
-import { approvalBooking } from '../../../shared/approvalBooking.js';
+import { OfferFields } from '../BookingOffer';
+import { approvalBooking, ticketOffer } from '../../../shared/approvalBooking.js';
 import { type BookingChoice, getAdSubmissionReviewKind } from '../../lib/reviewAdSubmission';
 import type { AdChangeRequest, AdSubmission, DanceEvent, Language } from '../../types';
 
@@ -162,7 +163,7 @@ function AdPreview({ ad, lang }: { ad?: Partial<AdSubmission>; lang: Language })
 function RequestCard({ item, props }: { item: ReviewItem; props: Props }) {
   const [open, setOpen] = useState(false);
   const [booking, setBooking] = useState<BookingChoice>({ mode: 'off', amount: '' });
-  const validBooking = approvalBooking(booking.mode, booking.amount);
+  const validBooking = booking.mode === 'priced' ? ticketOffer(booking.amount, booking.discount) : approvalBooking(booking.mode);
   const [rejectOpen, setRejectOpen] = useState(false);
   const [rejectFinal, setRejectFinal] = useState(false);
   const [rejectReason, setRejectReason] = useState('');
@@ -276,13 +277,16 @@ function RequestCard({ item, props }: { item: ReviewItem; props: Props }) {
                 </label>
               ))}
             </div>
-            {booking.mode === 'priced' && <label className="mt-3 block">
-              {lang === 'ar' ? 'سعر التذكرة المتفق عليه بالجنيه للفرد' : 'Agreed price per person in EGP'}
-              <input inputMode="decimal" dir="ltr" value={booking.amount} placeholder="300" aria-invalid={!validBooking}
-                onChange={e => setBooking({ ...booking, amount: e.target.value })}
-                className="mx-2 mt-1 w-32 rounded-lg border p-2 text-slate-900 bg-white" />
-              {!validBooking && <span className="block mt-1 text-xs text-rose-700 dark:text-rose-300">{lang === 'ar' ? 'أدخل مبلغًا أكبر من صفر، بحد أقصى منزلتين عشريتين.' : 'Enter a positive price with up to two decimal places.'}</span>}
-            </label>}
+            {booking.mode === 'priced' && <>
+              <OfferFields value={booking} change={fields => setBooking({ ...booking, ...fields })} lang={lang} />
+              {(['noteAr', 'noteEn'] as const).map(key => <label key={key} className="mt-2 block">
+                {lang === 'ar' ? 'نص توضيحي اختياري' : 'Optional offer note'} ({key === 'noteAr' ? 'عربي' : 'English'})
+                <input dir={key === 'noteAr' ? 'rtl' : 'ltr'} value={booking[key] ?? ''} maxLength={180}
+                  placeholder={key === 'noteAr' ? 'الخصم متاح حتى ٣١ ديسمبر' : 'Offer valid until 31 December'}
+                  onChange={e => setBooking({ ...booking, [key]: e.currentTarget.value })}
+                  className="mt-1 block w-full rounded-lg border bg-white p-2 text-slate-900" />
+              </label>)}
+            </>}
             {booking.mode === 'name_only' && <p className="mt-2 text-xs">{lang === 'ar' ? 'لن يطلب الموقع دفعًا أو إيصالًا حتى لو الإعلان فيه سعر.' : 'No payment or receipt, even if the ad lists a price.'}</p>}
           </fieldset>}
           <div className="ms-auto flex flex-wrap gap-2">

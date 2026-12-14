@@ -1,3 +1,5 @@
+import { OfferFields, type OfferInput } from '../BookingOffer';
+import { ticketOffer } from '../../../shared/approvalBooking.js';
 import { PublicNotifications } from './PublicNotifications';
 import { adminApi } from '../../lib/adminAlerts';
 import { AdminDevice } from './AdminDevice';
@@ -419,6 +421,8 @@ export const AdminPanel: React.FC = () => {
   }, [events, hasAutoSetPosition]);
   const [adminIsWeeklyPromo, setAdminIsWeeklyPromo] = useState(false);
   const [adminIsFeatured, setAdminIsFeatured] = useState(true);
+  const [adminOffer, setAdminOffer] = useState<OfferInput>({ amount: '' });
+  const adminPrices = ticketOffer(adminOffer.amount, adminOffer.discount, true);
   const [adminShowBookingButton, setAdminShowBookingButton] = useState(false);
   const [adminShowViewsCount, setAdminShowViewsCount] = useState(false);
   const [adminBookingSubtextAr, setAdminBookingSubtextAr] = useState('');
@@ -462,6 +466,7 @@ export const AdminPanel: React.FC = () => {
     if (draft.adminTitleEn) setAdminTitleEn(draft.adminTitleEn);
     if (draft.adminDescAr) setAdminDescAr(draft.adminDescAr);
     if (draft.adminDescEn) setAdminDescEn(draft.adminDescEn);
+    if (typeof draft.adminOffer?.amount === 'string') setAdminOffer(draft.adminOffer);
     if (draft.adminPriceAr) setAdminPriceAr(draft.adminPriceAr);
     if (draft.adminPriceEn) setAdminPriceEn(draft.adminPriceEn);
     if (draft.adminCategory) setAdminCategory(draft.adminCategory);
@@ -512,7 +517,7 @@ export const AdminPanel: React.FC = () => {
       adminContentLangMode, adminTitleAr, adminTitleEn, adminDescAr, adminDescEn, adminPriceAr, adminPriceEn,
       adminCategory, adminSelectedStyles, adminMediaType, adminMediaUrl, adminMediaAdId,
       adminLocationNameAr, adminLocationNameEn, adminAddressAr, adminAddressEn, adminGovernorateAr, adminGovernorateEn, adminAreaAr, adminAreaEn, adminGoogleMapsUrl,
-      adminPhone, adminWhatsapp, adminOrganizerName, adminEventDate, adminEventStartTime, adminEventEndDate, adminEventEndTime, adminPosition, adminIsFeatured, adminIsWeeklyPromo, adminShowBookingButton, adminShowViewsCount, adminBookingSubtextAr, adminBookingSubtextEn
+      adminPhone, adminWhatsapp, adminOrganizerName, adminEventDate, adminEventStartTime, adminEventEndDate, adminEventEndTime, adminPosition, adminIsFeatured, adminIsWeeklyPromo, adminOffer, adminShowBookingButton, adminShowViewsCount, adminBookingSubtextAr, adminBookingSubtextEn
     };
     try {
       localStorage.setItem(DRAFT_KEY, JSON.stringify(draft));
@@ -523,7 +528,7 @@ export const AdminPanel: React.FC = () => {
     draftRestored, adminContentLangMode, adminTitleAr, adminTitleEn, adminDescAr, adminDescEn, adminPriceAr, adminPriceEn,
     adminCategory, adminSelectedStyles, adminMediaType, adminMediaUrl, adminMediaAdId,
     adminLocationNameAr, adminLocationNameEn, adminAddressAr, adminAddressEn, adminGovernorateAr, adminGovernorateEn, adminAreaAr, adminAreaEn, adminGoogleMapsUrl,
-    adminPhone, adminWhatsapp, adminOrganizerName, adminEventDate, adminEventStartTime, adminEventEndDate, adminEventEndTime, adminPosition, adminIsFeatured, adminIsWeeklyPromo, adminShowBookingButton, adminShowViewsCount, adminBookingSubtextAr, adminBookingSubtextEn
+    adminPhone, adminWhatsapp, adminOrganizerName, adminEventDate, adminEventStartTime, adminEventEndDate, adminEventEndTime, adminPosition, adminIsFeatured, adminIsWeeklyPromo, adminOffer, adminShowBookingButton, adminShowViewsCount, adminBookingSubtextAr, adminBookingSubtextEn
   ]);
 
   
@@ -793,6 +798,7 @@ export const AdminPanel: React.FC = () => {
   const handleAdminPublish = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!draftRestored) return;
+    if (adminShowBookingButton && !adminPrices) return alert(lang === 'ar' ? 'راجع أسعار الحجز' : 'Check ticket prices');
     if (!adminPosition && !adminPositionWarningShown) {
       alert(lang === 'ar' ? '⚠️ الرجاء إدخال الرقم التسلسلي (الترتيب). إذا كنت متأكداً من النشر بدون ترتيب، اضغط على نشر مرة أخرى.' : '⚠️ Please enter a Position number. If you are sure you want to publish without a position, click publish again.');
       setAdminPositionWarningShown(true);
@@ -896,6 +902,7 @@ export const AdminPanel: React.FC = () => {
         isWeeklyPromo: !!adminIsWeeklyPromo,
         position: adminPosition ? (Number(adminPosition) || 999999) : 999999,
         showBookingButton: adminShowBookingButton,
+        ...(adminShowBookingButton ? adminPrices : {}),
         showViewsCount: false,
       showViewsCountToAdvertiser: adminShowViewsCount,
         bookingSubtextAr: adminBookingSubtextAr.trim(),
@@ -979,6 +986,7 @@ export const AdminPanel: React.FC = () => {
       setAdminAreaEn('');
       setAdminGoogleMapsUrl('');
       setAdminSelectedStyles([]);
+      setAdminOffer({ amount: '' });
       setAdminPriceAr('');
       setAdminPriceEn('');
       setAdminEventDate('');
@@ -6294,6 +6302,7 @@ export const AdminPanel: React.FC = () => {
                     {/* Custom Subtext Input Field below the button */}
                     {adminShowBookingButton && (
                       <div className="mt-3 pt-3 border-t border-neutral-800/80 space-y-3 animate-fadeIn">
+                        <OfferFields value={adminOffer} change={setAdminOffer} lang={lang} optional />
                         <div className="space-y-1.5">
                           <label className="text-xs font-extrabold text-amber-400 flex items-center gap-1.5">
                             <span>✏️ {lang === 'ar' ? 'النص المصاحب أسفل زر احجز الآن (بالعربية):' : 'Booking Subtext below button (Arabic):'}</span>
@@ -6830,6 +6839,8 @@ export const AdminPanel: React.FC = () => {
                             priceAr: adminPriceAr.trim(),
                             priceEn: adminPriceEn.trim(),
                             showBookingButton: adminShowBookingButton,
+        ...(adminShowBookingButton ? adminPrices : {}),
+                            bookingSubtextAr: adminBookingSubtextAr, bookingSubtextEn: adminBookingSubtextEn,
                             showViewsCount: false,
       showViewsCountToAdvertiser: adminShowViewsCount,
                             location: {

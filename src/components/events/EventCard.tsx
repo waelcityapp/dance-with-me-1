@@ -1,3 +1,4 @@
+import { OfferPrice } from '../BookingOffer';
 import { byName } from '../../../shared/approvalBooking.js';
 import { showInterest } from '../../lib/pushPrompt';
 import { useViewCount } from '../../lib/useViewCount';
@@ -456,7 +457,7 @@ export const EventCard: React.FC<EventCardProps> = ({ event, index, onOpenMap, o
               {lang === 'ar' ? event.titleAr : event.titleEn}
             </h3>
             {/* Price Badge */}
-            {(event.priceAr || event.priceEn) && (
+            {!(event.showBookingButton && event.adminBookingPrice) && (event.priceAr || event.priceEn) && (
               <div className="mb-2 inline-block rounded-md bg-amber-500/10 px-2 py-0.5 border border-amber-500/30">
                 <span className="text-[11px] font-black tracking-wide text-amber-700 dark:text-amber-400">
                   {lang === 'ar' ? event.priceAr : event.priceEn}
@@ -758,9 +759,7 @@ export const EventCard: React.FC<EventCardProps> = ({ event, index, onOpenMap, o
             const rawSubtext = lang === 'ar'
               ? (event.bookingSubtextAr || event.priceAr || event.bookingSubtextEn || event.priceEn)
               : (event.bookingSubtextEn || event.priceEn || event.bookingSubtextAr || event.priceAr);
-            const cleanSubtext = event.adminBookingPrice != null
-              ? (event.adminBookingPrice ? event.adminBookingPrice + (lang === 'ar' ? ' ج.م' : ' EGP') : null)
-              : (event.priceAr?.trim() || event.priceEn?.trim()) && rawSubtext && String(rawSubtext).trim() !== '0' ? String(rawSubtext).trim() : null;
+            const cleanSubtext = (event.priceAr?.trim() || event.priceEn?.trim()) && rawSubtext && String(rawSubtext).trim() !== '0' ? String(rawSubtext).trim() : null;
 
             return (
               <div className="w-full flex flex-col items-center gap-1 pt-0.5">
@@ -772,7 +771,7 @@ export const EventCard: React.FC<EventCardProps> = ({ event, index, onOpenMap, o
                 >
                   <span>{byName(event) ? (lang === 'ar' ? 'احجز باسمك' : 'Book by name') : (lang === 'ar' ? 'احجز الآن' : 'Book Now')}</span>
                 </motion.button>
-                {cleanSubtext && (
+                {event.adminBookingPrice != null ? <OfferPrice event={event} lang={lang} note /> : cleanSubtext && (
                   <span className="text-[11px] font-extrabold text-amber-700 dark:text-amber-400 text-center max-w-full leading-tight break-words" title={cleanSubtext}>
                     {cleanSubtext}
                   </span>
