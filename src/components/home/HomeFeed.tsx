@@ -164,7 +164,9 @@ export const HomeFeed: React.FC<HomeFeedProps> = ({ onOpenMap, onOpenShare, onOp
     const filterEnd = new Date(startOfToday);
     filterEnd.setDate(filterEnd.getDate() + (selectedTimeFilter === 'today' ? 1 : selectedTimeFilter === 'week' ? 7 : 30));
 
-    if (Number.isNaN(eventDate.getTime()) || eventDate < startOfToday || eventDate >= filterEnd) return false;
+    // activeEvents already enforces the earlier of event and publication expiry.
+    // An ongoing event may have started before today.
+    if (Number.isNaN(eventDate.getTime()) || eventDate >= filterEnd) return false;
     if (selectedGovernorate !== 'all' && governorateFor(ev) !== selectedGovernorate) return false;
     if (selectedArea !== 'all' && areaFor(ev) !== selectedArea) return false;
     return true;
