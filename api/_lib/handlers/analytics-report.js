@@ -58,13 +58,16 @@ async function loadRealtime() {
   const token=await accessToken();
   const response=await fetch('https://analyticsdata.googleapis.com/v1beta/properties/'+property+':runRealtimeReport',{
     method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},
-    body:JSON.stringify({metrics:[{name:'activeUsers'},{name:'eventCount'}],minuteRanges:[{startMinutesAgo:29,endMinutesAgo:0}],dimensionFilter:{andGroup:{expressions:[{filter:{fieldName:'eventName',stringFilter:{matchType:'EXACT',value:'cityeve_live_page_view',caseSensitive:true}}},{filter:{fieldName:'streamId',stringFilter:{matchType:'EXACT',value:'15225953615'}}}]}}}),
+    body:JSON.stringify({metrics:[{name:'activeUsers'},{name:'eventCount'}],minuteRanges:[{name:'last30',startMinutesAgo:29,endMinutesAgo:0},{name:'last5',startMinutesAgo:4,endMinutesAgo:0}],dimensionFilter:{andGroup:{expressions:[{filter:{fieldName:'eventName',stringFilter:{matchType:'EXACT',value:'cityeve_live_page_view',caseSensitive:true}}},{filter:{fieldName:'streamId',stringFilter:{matchType:'EXACT',value:'15225953615'}}}]}}}),
     signal:AbortSignal.timeout(8000)
   });
   if(!response.ok)throw new Error(response.status===403?'GA_PERMISSION_DENIED':response.status===429?'GA_QUOTA':'GA_REALTIME_UNAVAILABLE');
   const data=await response.json();
-  const values=data.rows?.[0]?.metricValues||[];
-  return {users:count(values[0]?.value),views:count(values[1]?.value),updatedAt:new Date().toISOString(),minutes:30};
+  const rangeIndex=(data.dimensionHeaders||[]).findIndex(h=>h.name==='minuteRange');
+  if(rangeIndex<0&&(data.rows||[]).length)throw new Error('GA_REALTIME_UNAVAILABLE');
+  const rangeValues=name=>(data.rows||[]).find(row=>row.dimensionValues?.[rangeIndex]?.value===name)?.metricValues||[];
+  const last30=rangeValues('last30'),last5=rangeValues('last5');
+  return {users:count(last30[0]?.value),views:count(last30[1]?.value),users5:count(last5[0]?.value),updatedAt:new Date().toISOString(),minutes:30};
 }
 export default async function handler(req,res) {
   res.setHeader('Cache-Control','private, no-store');

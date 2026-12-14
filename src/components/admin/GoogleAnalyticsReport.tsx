@@ -2,15 +2,16 @@ import React, { useEffect, useState } from 'react';
 import { auth } from '../../lib/firebase';
 
 type Report={daily:{date:string;users:number;views:number}[];users:number;views:number;events:Record<string,number>;channels:{source:string;medium:string;sessions:number}[];updatedAt:string;days:number};
-type LiveReport={users:number;views:number;updatedAt:string;minutes:number};
+type LiveReport={users:number;users5:number;views:number;updatedAt:string;minutes:number};
 function RealtimeCard({lang}:{lang:string}) {
   const ar=lang==='ar';
   const tr=(a:string,b:string)=>ar?a:b;
   const [data,setData]=useState<LiveReport|null>(null);
   const [error,setError]=useState('');
-  const [loading,setLoading]=useState(true);
+  const [loading,setLoading]=useState(false);
   const [revision,setRevision]=useState(0);
   useEffect(()=>{
+    if(revision===0)return;
     let active=true;
     const controller=new AbortController();
     setLoading(true);setError('');
@@ -20,22 +21,23 @@ function RealtimeCard({lang}:{lang:string}) {
       const response=await fetch('/api/analytics-report?mode=realtime',{headers:{Authorization:'Bearer '+token},signal:controller.signal,cache:'no-store'});
       const body=await response.json();
       if(!response.ok)throw new Error(body.error||'GA_REALTIME_UNAVAILABLE');
-      if(!Number.isFinite(body.users)||!Number.isFinite(body.views)||body.minutes!==30)throw new Error('GA_REALTIME_UNAVAILABLE');
+      if(!Number.isFinite(body.users)||!Number.isFinite(body.users5)||!Number.isFinite(body.views)||body.minutes!==30)throw new Error('GA_REALTIME_UNAVAILABLE');
       if(active)setData(body);
     })().catch(e=>{if(active)setError(String(e.message||'GA_REALTIME_UNAVAILABLE'));}).finally(()=>{if(active)setLoading(false);});
     return()=>{active=false;controller.abort();};
   },[revision]);
   return <section className="rounded-xl border border-emerald-500/40 p-4 space-y-3">
     <div className="flex flex-wrap items-center justify-between gap-2">
-      <h4 className="font-bold text-emerald-700 dark:text-emerald-300">{tr('حركة الموقع — آخر 30 دقيقة','Site activity — last 30 minutes')}</h4>
+      <h4 className="font-bold text-emerald-700 dark:text-emerald-300">{tr('حركة الموقع — آخر 5 و30 دقيقة','Site activity — last 5 and 30 minutes')}</h4>
       <button type="button" disabled={loading} onClick={()=>setRevision(v=>v+1)} className="rounded-lg border px-3 py-2 text-sm disabled:opacity-50">{tr('تحديث الآن','Refresh now')}</button>
     </div>
-    <p className="text-xs opacity-80">{tr('زوار فتحوا الموقع خلال آخر 30 دقيقة، وليس عدد المتصلين الآن. الموقع الرئيسي فقط؛ زيارات المعاينة غير محسوبة.','Visitors who opened the site in the last 30 minutes, not users currently online. Production only; preview excluded.')}</p>
+    <p className="text-xs opacity-80">{tr('زوار فتحوا الموقع خلال الفترة المحددة، وليس عدد المتصلين الآن. الموقع الرئيسي فقط؛ زيارات المعاينة غير محسوبة.','Visitors who opened the site in the indicated period, not users currently online. Production only; preview excluded.')}</p>
     {loading&&<p className="text-sm">{tr('جارٍ جلب البيانات…','Loading…')}</p>}
     {error&&<p role="alert" className="text-sm text-amber-700 dark:text-amber-300">{tr('تعذر جلب البيانات اللحظية.','Realtime data unavailable.')} <span dir="ltr">{error}</span></p>}
-    <div className="grid grid-cols-2 gap-3">
-      <div className="rounded-lg border p-3"><p className="text-xs">{tr('زوار فتحوا الموقع','Visitors who opened the site')}</p><strong className="text-2xl">{data?.users??'—'}</strong></div>
-      <div className="rounded-lg border p-3"><p className="text-xs">{tr('المشاهدات','Views')}</p><strong className="text-2xl">{data?.views??'—'}</strong></div>
+    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+      <div className="rounded-lg border p-3"><p className="text-xs">{tr('زوار آخر 5 دقائق','Visitors — last 5 minutes')}</p><strong className="text-2xl text-emerald-600 dark:text-emerald-400">{data?.users5??'—'}</strong></div>
+      <div className="rounded-lg border p-3"><p className="text-xs">{tr('زوار آخر 30 دقيقة','Visitors — last 30 minutes')}</p><strong className="text-2xl">{data?.users??'—'}</strong></div>
+      <div className="rounded-lg border p-3"><p className="text-xs">{tr('مشاهدات آخر 30 دقيقة','Views — last 30 minutes')}</p><strong className="text-2xl">{data?.views??'—'}</strong></div>
     </div>
     {data&&<p className="text-xs opacity-70">{error?tr('آخر بيانات ناجحة:','Last successful data:'):tr('آخر جلب:','Last fetched:')} {new Date(data.updatedAt).toLocaleString(ar?'ar-EG':'en-GB',{timeZone:'Africa/Cairo'})}</p>}
     <p className="text-xs opacity-70">{tr('تحديث يدوي؛ تخزين مؤقت حتى 30 ثانية.','Manual refresh; cached for up to 30 seconds.')}</p>
@@ -46,9 +48,10 @@ export function GoogleAnalyticsReport({lang}:{lang:string}) {
   const ar=lang==='ar';
   const [data,setData]=useState<Report|null>(null);
   const [error,setError]=useState('');
-  const [loading,setLoading]=useState(true);
+  const [loading,setLoading]=useState(false);
   const [revision,setRevision]=useState(0);
   useEffect(()=>{
+    if(revision===0)return;
     let active=true;
     const controller=new AbortController();
     setLoading(true);setError('');
@@ -70,6 +73,7 @@ export function GoogleAnalyticsReport({lang}:{lang:string}) {
     </div>
     <RealtimeCard lang={lang} />
     <p className="text-xs opacity-80">{tr('آخر 10 أيام بتوقيت مصر، للموقع الرئيسي فقط. زيارات المعاينة غير محسوبة. التقارير ليست لحظية.','Last 10 days in Egypt time, production host only. Preview traffic is excluded. Reports are not real-time.')}</p>
+    {!data&&!loading&&!error&&<p className="text-sm opacity-70">{tr('اضغط تحديث لجلب التقرير.','Press Refresh to load the report.')}</p>}
     {loading&&<p>{tr('جارٍ تحميل التقرير…','Loading report…')}</p>}
     {error&&<p role="alert" className="text-amber-700 dark:text-amber-300 text-sm">{tr('تعذر قراءة التقرير؛ لم يتم اعتبار الأرقام صفرًا.','Report unavailable; missing data is not counted as zero.')} <span dir="ltr">{error}</span></p>}
     {data&&<>
