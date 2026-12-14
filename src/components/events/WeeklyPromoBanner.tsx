@@ -1,3 +1,4 @@
+import { showInterest } from '../../lib/pushPrompt';
 import { useViewCount } from '../../lib/useViewCount';
 import { recordAdReportAction, useAdReportVisit } from '../../lib/adReporting';
 import React, { useRef, useState, useEffect } from 'react';
@@ -402,6 +403,7 @@ export const WeeklyPromoBanner: React.FC<WeeklyPromoBannerProps> = ({ promoEvent
               onClick={(e) => {
                 e.stopPropagation();
                 e.preventDefault();
+                if (!isDescExpanded && !promoEvent.isPaused) showInterest(promoEvent.id);
                 setIsDescExpanded(!isDescExpanded);
               }}
               className="mt-1.5 text-[11px] sm:text-xs font-bold text-amber-700 dark:text-amber-400 hover:text-amber-800 dark:hover:text-amber-300 transition-colors cursor-pointer flex items-center gap-1 focus:outline-none bg-amber-500/10 hover:bg-amber-500/20 px-2.5 py-0.5 rounded-lg border border-amber-500/20 hover:border-amber-500/40"

@@ -1,3 +1,4 @@
+import { showInterest } from '../../lib/pushPrompt';
 import { useViewCount } from '../../lib/useViewCount';
 import { cairoEventStart } from '../../../shared/eventStartTime.js';
 import { getPublishedAdState, isPublishedAdExpired, recordedEventDate } from '../../../shared/eventExpiry.js';
@@ -469,6 +470,7 @@ export const EventCard: React.FC<EventCardProps> = ({ event, index, onOpenMap, o
               onClick={(e) => {
                 e.stopPropagation();
                 e.preventDefault();
+                if (!isDescExpanded && active && !isAdPreview) showInterest(event.id);
                 setIsDescExpanded(!isDescExpanded);
               }}
               className="mt-1 text-[10px] font-bold text-amber-700 dark:text-amber-400 hover:text-amber-800 dark:hover:text-amber-300 transition-colors cursor-pointer flex items-center gap-1 focus:outline-none bg-amber-500/10 hover:bg-amber-500/20 px-2 py-0.5 rounded-md border border-amber-500/20 hover:border-amber-500/40"

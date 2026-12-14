@@ -1,3 +1,4 @@
+import { showInterest } from '../lib/pushPrompt';
 import { recordEventView } from '../lib/useViewCount';
 import { watchAdminInbox } from '../lib/adminInboxRefresh';
 import { applyReads, bellItems, hideFromBell, listenReads, receiptKey, saveReads } from '../lib/notificationReads';
@@ -1088,6 +1089,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const favorite = !user.likedEventIds.includes(eventId);
     const changed = await updateFavorite(user.id, eventId, favorite);
     if (!changed || !favorite) return;
+    showInterest(eventId, true);
     const rect = eventElement?.getBoundingClientRect();
     try {
       confetti({
