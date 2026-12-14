@@ -1,3 +1,4 @@
+import { maxBookingQuantity, bookingQuantity } from '../../../shared/bookingQuantity.js';
 import { offerExpired } from '../../../shared/offerExpiry.js';
 import { OfferPrice, useOfferExpired } from '../BookingOffer';
 import { byName } from '../../../shared/approvalBooking.js';
@@ -539,7 +540,8 @@ export const BookingModal: React.FC = () => {
                     </span>
                     <button
                       type="button"
-                      onClick={() => setIndividuals(prev => prev + 1)}
+                      disabled={individuals >= maxBookingQuantity}
+                      onClick={() => setIndividuals(prev => bookingQuantity(prev + 1))}
                       className="w-8 h-8 flex items-center justify-center bg-neutral-100 dark:bg-zinc-900 text-neutral-700 dark:text-zinc-300 hover:bg-neutral-200 dark:hover:bg-zinc-800 rounded-lg font-bold text-lg transition"
                     >
                       +

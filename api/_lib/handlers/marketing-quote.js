@@ -1,3 +1,4 @@
+import { bookingQuantity } from '../../../shared/bookingQuantity.js';
 import { currentTicketPrice } from '../../../shared/offerExpiry.js';
 import { getAdminDb, verifyRequestUser } from '../firebaseAdmin.js';
 import { marketingQuote, findActiveMarketerByCode, resolveBookingRule } from '../marketingRules.js';
@@ -20,7 +21,7 @@ export default async function handler(req, res) {
     await verifyRequestUser(req);
     const code = text(req.body?.code, 32).toUpperCase();
     const eventId = text(req.body?.eventId, 140);
-    const quantity = Math.max(1, Math.min(20, Math.trunc(Number(req.body?.quantity || 1))));
+    const quantity = bookingQuantity(req.body?.quantity);
     if (!code || !eventId) return reply(res, 400, { ok: false, error: 'CODE_AND_EVENT_REQUIRED' });
 
     const firestore = getAdminDb();

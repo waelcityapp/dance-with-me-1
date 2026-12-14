@@ -1,3 +1,4 @@
+import { bookingQuantity } from '../../../shared/bookingQuantity.js';
 import { currentTicketPrice, offerExpired } from '../../../shared/offerExpiry.js';
 import { notifyAdmins } from './admin-alerts.js';
 import { adSubmissionId, getPublishedAdState, isAdPurgeLocked, linkedAdSubmission } from '../../../shared/eventExpiry.js';
@@ -153,7 +154,7 @@ export default async function handler(req, res) {
       if (getPublishedAdState(event) !== 'active' || event.showBookingButton !== true) return reply(res, 409, { error: 'EVENT_UNAVAILABLE' });
       const occurrence = bookingOccurrenceId(event);
       if (occurrence !== bookingOccurrenceId(incoming)) return reply(res, 409, { error: 'EVENT_UNAVAILABLE' });
-      const quantity = Math.max(1, Math.min(20, Math.trunc(Number(incoming.numberOfIndividuals || 1))));
+      const quantity = bookingQuantity(incoming.numberOfIndividuals);
       const unitPrice = eventUnitPrice(event);
       if (offerExpired(event) && incoming.eventPrice !== event.bookingOriginalPrice)
         return reply(res, 409, { error: 'OFFER_EXPIRED' });
