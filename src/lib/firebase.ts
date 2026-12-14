@@ -1072,6 +1072,8 @@ async function recordGoogleAnalytics(field: string) {
         if (value && /^[a-zA-Z0-9_.-]{1,100}$/.test(value)) url.searchParams.set(key, value);
       }
       logEvent(analytics, 'page_view', { ...params, page_location: url.href });
+      // Realtime API cannot filter hostName. Emit this dedicated event only on production.
+      if (!preview) logEvent(analytics, 'cityeve_live_page_view', { page_location: url.href });
     }
   } catch {
     // Analytics must never block site use.

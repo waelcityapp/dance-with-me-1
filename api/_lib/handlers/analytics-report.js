@@ -3,7 +3,7 @@ import { getAdminApp, getAdminDb, isAdminProfile, normalizeServiceAccountField, 
 
 const property = '544869753';
 const cacheMs = 5 * 60 * 1000;
-let cached, pending;
+let cached, pending, liveCached, livePending;
 const b64 = value => Buffer.from(JSON.stringify(value)).toString('base64url');
 
 async function accessToken() {
@@ -54,6 +54,18 @@ async function load() {
   ]);
   return parseReport(traffic,totals,actions,sources);
 }
+async function loadRealtime() {
+  const token=await accessToken();
+  const response=await fetch('https://analyticsdata.googleapis.com/v1beta/properties/'+property+':runRealtimeReport',{
+    method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},
+    body:JSON.stringify({metrics:[{name:'activeUsers'},{name:'eventCount'}],minuteRanges:[{startMinutesAgo:29,endMinutesAgo:0}],dimensionFilter:{andGroup:{expressions:[{filter:{fieldName:'eventName',stringFilter:{matchType:'EXACT',value:'cityeve_live_page_view',caseSensitive:true}}},{filter:{fieldName:'streamId',stringFilter:{matchType:'EXACT',value:'15225953615'}}}]}}}),
+    signal:AbortSignal.timeout(8000)
+  });
+  if(!response.ok)throw new Error(response.status===403?'GA_PERMISSION_DENIED':response.status===429?'GA_QUOTA':'GA_REALTIME_UNAVAILABLE');
+  const data=await response.json();
+  const values=data.rows?.[0]?.metricValues||[];
+  return {users:count(values[0]?.value),views:count(values[1]?.value),updatedAt:new Date().toISOString(),minutes:30};
+}
 export default async function handler(req,res) {
   res.setHeader('Cache-Control','private, no-store');
   if(req.method!=='GET'){res.setHeader('Allow','GET');return res.status(405).end();}
@@ -64,6 +76,11 @@ export default async function handler(req,res) {
   try{
     const profile=(await getAdminDb().collection('users').doc(actor.uid).get()).data();
     if(profile?.isSuspended||!isAdminProfile(actor,profile))return res.status(403).json({error:'ADMIN_REQUIRED'});
+    if(req.query?.mode==='realtime'){
+      if(liveCached&&Date.now()-liveCached.time<30000)return res.json(liveCached.data);
+      livePending ||= loadRealtime().then(data=>{liveCached={time:Date.now(),data};return data;}).finally(()=>{livePending=undefined;});
+      return res.json(await livePending);
+    }
     if(cached&&Date.now()-cached.time<cacheMs)return res.json(cached.data);
     pending ||= load().then(data=>{cached={time:Date.now(),data};return data;}).finally(()=>{pending=undefined;});
     return res.json(await pending);
