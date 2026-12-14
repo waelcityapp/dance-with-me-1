@@ -1038,9 +1038,45 @@ export function subscribeToPricingConfig(onUpdate: (config: any) => void): () =>
 /**
  * Log a simple, free real-time analytics event
  */
+// GA4 shadow collection: preview events are explicitly marked as debug events.
+// Never enable Firestore writes from preview, or remove the existing counters during validation.
+let googleAnalyticsPromise: Promise<import('firebase/analytics').Analytics | null> | undefined;
+function googleAnalyticsForHost() {
+  if (typeof window === 'undefined' || isLocalQa) return Promise.resolve(null);
+  const host = window.location.hostname;
+  const production = isCityEvePublicHost(host);
+  const preview = host === 'dance-with-me-1-git-ai-studio-cityeve-waelcityapps-projects.vercel.app';
+  if ((!production && !preview) || !resolvedFirebaseConfig.measurementId) return Promise.resolve(null);
+  googleAnalyticsPromise ||= import('firebase/analytics').then(async sdk => {
+    if (!await sdk.isSupported()) return null;
+    return sdk.initializeAnalytics(app, { config: { send_page_view: false, ...(preview ? { debug_mode: true } : {}) } });
+  }).catch(() => null);
+  return googleAnalyticsPromise;
+}
+
+async function recordGoogleAnalytics(field: string) {
+  // Only predefined counter names, not contact details or arbitrary user input.
+  const eventName = 'cityeve_' + field;
+  if (!/^[a-zA-Z][a-zA-Z0-9_]{0,39}$/.test(eventName)) return;
+  try {
+    const analytics = await googleAnalyticsForHost();
+    if (!analytics) return;
+    const { logEvent } = await import('firebase/analytics');
+    const preview = !isCityEvePublicHost(window.location.hostname);
+    const params = preview ? { debug_mode: true, cityeve_environment: 'preview' } : { cityeve_environment: 'production' };
+    logEvent(analytics, eventName, params);
+    if (field === 'total_page_views') {
+      logEvent(analytics, 'page_view', { ...params, page_location: window.location.origin + window.location.pathname });
+    }
+  } catch {
+    // Analytics must never block site use.
+  }
+}
+
 export async function logAnalyticsEvent(field: string): Promise<void> {
-  if (typeof window === 'undefined' || !isCityEvePublicHost(window.location.hostname)
-    || isCampaignLanding(window.location)) return;
+  if (typeof window === 'undefined' || isCampaignLanding(window.location)) return;
+  void recordGoogleAnalytics(field);
+  if (!isCityEvePublicHost(window.location.hostname)) return;
   try {
     const todayStr = new Date().toISOString().split('T')[0]; // YYYY-MM-DD
     
