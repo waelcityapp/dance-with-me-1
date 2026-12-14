@@ -109,7 +109,7 @@ test('worker drops stale deliveries after device removal and never shows details
   const self = { addEventListener: (kind, cb) => handlers[kind] = cb, registration: {
     getNotifications: async () => [], showNotification: async (title, options) => shown.push(options),
   } };
-  const caches = { open: async () => ({ match: async () => local && ({ json: () => local }) }) };
+  const caches = { open: async () => ({ match: async path => local && ({ json: () => path === '/__admin_icon__' ? {icon:local.icon} : local }) }) };
   vm.runInNewContext(await readFile(new URL('../public/sw.js', import.meta.url), 'utf8'), { self, caches, console: { log() {} }, clients: { matchAll: async () => [] }, URL });
   const payload = { adminWake: 'a'.repeat(64), binding: local.binding, body: 'secret' };
   const dispatch = () => new Promise(resolve => handlers.push({ data: { json: () => payload }, waitUntil: resolve }));
@@ -123,6 +123,9 @@ test('worker drops stale deliveries after device removal and never shows details
   assert.equal(shown[0].icon, '/cityeve-admin.png');
   assert.equal(shown[0].badge, '/cityeve-badge.png');
   assert.equal(shown[0].data.url, '/?adminAlert=' + payload.adminWake);
+  local = { binding: payload.binding, lang: 'ar', icon: 'https://example.com/brand.png' };
+  await dispatch();
+  assert.equal(shown[1].icon, local.icon);
 });
 
 test('only confirmed public IDs are deleted, never new arrivals or either private inbox', async () => {

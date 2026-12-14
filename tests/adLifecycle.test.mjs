@@ -935,3 +935,53 @@ test('a verified expired admin publication can be discarded by its owner through
   assert.equal(db.records.has('events/example'),false);
   assert.equal(db.records.has('ad_submissions/request'),false);
 });
+
+test('admin request deletion protects linked ads, shared media and unrelated alerts', async () => {
+  const asset = scope => cloud(makeAdMediaPublicId(scope, 'demo', config.ownershipSecret) + '.jpg');
+  const ad = { advertiserId:'owner', submittedAt:iso(now), status:'pending', adType:'vip',
+    mediaUrl:asset('ad'), receiptImage:asset('ad-receipt'), adMediaPolicyVersion:2 };
+  const db = store({
+    'users/boss':{isAdmin:true}, 'users/owner':{isAdmin:false}, 'ad_submissions/demo':ad,
+    'events/other':{mediaUrl:ad.mediaUrl},
+    'admin_inbox/target':{adminTarget:{kind:'ad',key:'demo'}},
+    'admin_inbox/keep':{adminTarget:{kind:'booking',key:'demo'}},
+  });
+  const removed=[];
+  const handler=createAdCleanupHandler({getDb:()=>db,verifyUser:async req=>({uid:req.actor}),
+    canWrite:()=>true,clock:()=>now,getMediaConfig:()=>config,removeMedia:async file=>removed.push(file.key)});
+  const request=(actor,extra={})=>invoke(handler,{method:'POST',actor,body:{action:'admin-delete-request',
+    submissionId:'demo',status:'pending',submittedAt:iso(now),paidConfirmed:true,...extra}});
+  assert.equal((await request('owner')).code,403);
+  assert.equal((await request('boss',{paidConfirmed:false})).code,409);
+  assert.equal((await request('boss',{submittedAt:'stale'})).code,409);
+  db.records.set('events/linked',{adSubmissionId:'demo'});
+  assert.equal((await request('boss')).code,409);
+  db.records.delete('events/linked');
+  assert.equal((await request('boss')).code,200);
+  assert.equal(removed.length,1);
+  assert.ok(db.records.has('events/other') && db.records.has('users/owner') && db.records.has('admin_inbox/keep'));
+  assert.ok(!db.records.has('admin_inbox/target') && !db.records.has('ad_submissions/demo'));
+});
+
+test('admin request deletion removes a rejected video and receipt once, preview only checks', async t => {
+  const before = process.env.VERCEL_ENV;
+  t.after(() => { if (before === undefined) delete process.env.VERCEL_ENV; else process.env.VERCEL_ENV = before; });
+  process.env.VERCEL_ENV = 'preview';
+  const video = cloud(makeAdMediaPublicId('ad','demo',config.ownershipSecret,undefined,'video')+'.mp4','video');
+  const receipt = cloud(makeAdMediaPublicId('ad-receipt','demo',config.ownershipSecret)+'.jpg');
+  const ad = {status:'rejected',advertiserId:'owner',submittedAt:iso(now),adType:'standard',adMediaPolicyVersion:2,
+    rejectionPolicyVersion:1,mediaUrl:video,eventData:{mediaUrl:video},receiptImage:receipt};
+  const db=store({'users/boss':{isAdmin:true},'ad_submissions/demo':ad});
+  const removed=[];
+  const request=write=>invoke(createAdCleanupHandler({getDb:()=>db,verifyUser:async()=>({uid:'boss'}),
+    canWrite:()=>write,clock:()=>now,getMediaConfig:()=>config,removeMedia:async file=>removed.push(file.key)}),
+    {method:'POST',body:{action:'admin-delete-request',submissionId:'demo',status:'rejected',submittedAt:iso(now),paidConfirmed:true}});
+  assert.equal((await request(false)).result.preview,true);
+  assert.equal(removed.length,0);
+  assert.deepEqual(db.records.get('ad_submissions/demo'),ad);
+  process.env.VERCEL_ENV='production';
+  assert.equal((await request(true)).code,200);
+  assert.equal(new Set(removed).size,2);
+  assert.equal(removed.length,2);
+  assert.equal(db.records.has('ad_submissions/demo'),false);
+});

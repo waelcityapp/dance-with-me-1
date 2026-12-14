@@ -8,7 +8,7 @@ import { BroadcastReport } from '../BroadcastReport';
 import { useAdTranslation } from '../events/useAdTranslation';
 import { AdLanguageSelect } from '../events/AdLanguageSelect';
 import type { AdContentLanguage } from '../../types';
-import { rejectAdSubmission } from '../../lib/adChangeRequests';
+import { deleteAdminRequest, rejectAdSubmission } from '../../lib/adChangeRequests';
 import { isCurrentEventBooking } from '../../../shared/bookingOccurrence.js';
 import { adStateLabel } from '../../utils/adStateLabel';
 import { adLifecycleVersion, adRenewalDeadline, findLinkedPublishedAd, getAdSubmissionState, getPublishedAdState, hasValidSubmissionEnd, verifiedAdExpiry } from '../../../shared/eventExpiry.js';
@@ -121,7 +121,7 @@ export const AdminPanel: React.FC = () => {
     lang, 
     setActiveTab, 
     user, 
-    markAdminAlertRead, isAdminUnlocked, pushEnabled,
+    forgetRequestAlert, markAdminAlertRead, isAdminUnlocked, pushEnabled,
     announcePublishedAd,
     events, adVisibilityNow, togglePauseEvent,
     adminSelectedUserId,
@@ -1374,6 +1374,31 @@ export const AdminPanel: React.FC = () => {
     if (showChanges && (changeState === 'error' || submissionState === 'ready')) {
       setChangeRevision(version => version + 1);
     }
+  };
+
+  const handleDeleteRequest = async (sub: AdSubmission) => {
+    if (actionLoading || submissionState !== 'ready') return;
+    const ar = lang === 'ar';
+    const paid = sub.adType !== 'free' || !!Number(sub.pricing?.total) || !!sub.receiptImage || !!sub.receiptUrl;
+    const preview = location.hostname.endsWith('.vercel.app') && location.hostname.includes('git-ai-studio-cityeve');
+    const question = [
+      preview && (ar ? 'معاينة فقط — لن يتم حذف أي بيانات.' : 'Preview only. No data will be deleted.'),
+      sub.titleAr || sub.titleEn || sub.id,
+      ar ? 'حذف الطلب ووسائطه وإيصال الدفع وتنبيه الإدارة نهائيًا؟ سيظل حساب المعلن والملفات المشتركة محفوظة.' : 'Permanently delete the request, media, receipt and admin alert? Shared files and the account will be kept.',
+      paid && (ar ? 'تنبيه مالي: تأكد من تسوية المبلغ وحفظ ما يلزم قبل حذف الإيصال. لن يُرد المبلغ تلقائيًا.' : 'Check payment records before deleting the receipt. This does not issue a refund.'),
+    ].filter(Boolean).join('\n\n');
+    setActionLoading(sub.id);
+    try {
+      if (!await triggerConfirm(question)) return;
+      const result = await deleteAdminRequest(sub.id, sub.submittedAt, sub.status, paid);
+      if (result.preview) return alert(ar ? 'تم فحص ارتباطات الطلب فقط. لم تُحذف أي بيانات أو ملفات.' : 'Preview checked request links only. Nothing deleted.');
+      if (!result.success) throw new Error('DELETE_FAILED');
+      forgetRequestAlert(sub.id);
+      alert(result.skipped ? (ar ? 'حُذف الطلب. عدد الملفات المستثناة من الحذف: ' : 'Deleted. Files retained: ') + result.skipped
+        : (ar ? 'تم حذف الطلب ووسائطه.' : 'Request and media deleted.'));
+    } catch {
+      alert(ar ? 'لم يكتمل الحذف. حدّث القائمة وراجع حالة الطلب قبل إعادة المحاولة.' : 'Deletion incomplete. Refresh and check the request before retrying.');
+    } finally { setActionLoading(null); }
   };
 
   const handleApprove = async (sub: AdSubmission, booking?: BookingChoice) => {
@@ -3926,6 +3951,7 @@ export const AdminPanel: React.FC = () => {
           activeDecision={actionLoading}
           positions={submissionPositions}
           onPositionChange={(id, value) => setSubmissionPositions(previous => ({ ...previous, [id]: value }))}
+          onDeleteRequest={handleDeleteRequest}
           onReviewSubmission={(submission, decision, rejection, booking) => decision === 'approve' ? handleApprove(submission, booking) : handleReject(submission, rejection)}
           onReviewChange={handleReviewAdChange}
           onOpenReceipt={setSelectedReceipt}

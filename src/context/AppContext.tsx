@@ -110,6 +110,7 @@ interface AppContextType {
   triggerPushToast: (item: NotificationItem) => void;
   unreadCount: number;
   refreshAdminInbox: () => void;
+  forgetRequestAlert: (id: string) => void;
   markAdminAlertRead: (key: string) => void;
   markNotificationRead: (item: NotificationItem) => Promise<void>;
   markAllNotificationsAsRead: () => void;
@@ -547,6 +548,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         sized.pathname = sized.pathname.replace('/image/upload/', '/image/upload/c_pad,b_transparent,w_' + size + ',h_' + size + ',f_png/');
       }
       link.href = sized.href;
+      if (link.rel === 'icon' && 'caches' in window) {
+        // Reuse the branding already loaded by the page for admin push notifications.
+        void caches.open('cityeve-admin-binding').then(cache =>
+          cache.put('/__admin_icon__', new Response(JSON.stringify({ icon })))
+        ).catch(() => {});
+      }
     }
   }, [appAssets?.app_icon_url, appAssets?.app_header_icon_url]);
 
@@ -1592,6 +1599,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       triggerPushToast,
       unreadCount,
       refreshAdminInbox,
+      forgetRequestAlert: (id: string) => setAdminItems(items => items.filter(n => n.adminTarget?.kind !== 'ad' || n.adminTarget.key !== id)),
       markAdminAlertRead,
       markNotificationRead,
       markAllNotificationsAsRead,

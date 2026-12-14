@@ -1,5 +1,5 @@
 import { rejectionDeadline, adResubmissionCount, maxAdResubmissions } from '../../../shared/adRejection.js';
-import { findLinkedPublishedAd, getAdSubmissionState } from '../../../shared/eventExpiry.js';
+import { hasAdPublicationIdentity, findLinkedPublishedAd, getAdSubmissionState } from '../../../shared/eventExpiry.js';
 import { adStateLabel } from '../../utils/adStateLabel';
 import { useMemo, useState, type ReactNode } from 'react';
 import { Check, ChevronDown, FileText, Image as ImageIcon, RefreshCw, X } from 'lucide-react';
@@ -33,6 +33,7 @@ interface Props {
   activeDecision: string | null;
   positions: Record<string, number | ''>;
   onPositionChange: (id: string, value: number | '') => void;
+  onDeleteRequest: (sub: AdSubmission) => void;
   onReviewSubmission: (sub: AdSubmission, decision: Decision, rejection?: { reason: string; final: boolean }, booking?: BookingChoice) => void;
   onReviewChange: (request: AdChangeRequest, decision: Decision) => void;
   onOpenReceipt: (url: string) => void;
@@ -256,6 +257,12 @@ function RequestCard({ item, props }: { item: ReviewItem; props: Props }) {
         {lang === 'ar' ? 'طلب قديم. يلزم استكمال النموذج قبل الاعتماد.' : 'Legacy request. The renewal form must be completed before approval.'}
       </p>}
       {(isSubmission || receipt || status === 'pending') && <footer className="flex flex-wrap items-end gap-2">
+        {submission && isSubmission && submissionKind === 'new' && !hasAdPublicationIdentity(submission)
+          && (status === 'pending' || status === 'rejected') &&
+          <button type="button" disabled={!!activeDecision} onClick={() => props.onDeleteRequest(submission)}
+            className={`${outlineStyle} border-rose-300 text-rose-700 dark:text-rose-300`}>
+            {lang === 'ar' ? 'حذف الطلب وكل وسائطه' : 'Delete request and all media'}
+          </button>}
         {receipt && <button type="button" className={outlineStyle} onClick={() => onOpenReceipt(receipt)}>
           <ImageIcon className="size-4" aria-hidden="true" />{labels.receipt}
         </button>}

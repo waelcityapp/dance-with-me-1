@@ -123,3 +123,9 @@ export function rejectAdSubmission(targetId: string, expectedSubmittedAt: string
 export function resubmitRejectedAd(targetId: string, proposedData: import('../types').AdSubmission) {
   return submissionReviewAction({ action: 'resubmit-rejected', targetId, proposedData });
 }
+
+export function deleteAdminRequest(submissionId: string, submittedAt: string, status: string, paidConfirmed: boolean) {
+  return lifecycleRequest<{ success?: boolean; preview?: boolean; skipped?: number }>({
+    action: 'admin-delete-request', submissionId, submittedAt, status, paidConfirmed,
+  });
+}

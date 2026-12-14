@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { admin, getAdminDb, verifyRequestUser } from '../firebaseAdmin.js';
 import { validEventId } from '../adTrackingLinks.js';
 import {
-  adExpiryDetails, adLifecycleVersion, adSubmissionId, advertiserAdAction, dateMillis, dayMs, getAdLifecycle, getPublishedAdState, isPublishedAd, linkedAdSubmission, verifiedAdExpiry,
+  hasAdPublicationIdentity, adExpiryDetails, adLifecycleVersion, adSubmissionId, advertiserAdAction, dateMillis, dayMs, getAdLifecycle, getPublishedAdState, isPublishedAd, linkedAdSubmission, verifiedAdExpiry,
 } from '../../../shared/eventExpiry.js';
 import { eventForAdSubmission, pendingAdRenewal } from '../adRenewal.js';
 import { isExclusiveAd } from '../../../shared/adPricing.js';
@@ -126,7 +126,7 @@ function candidatesForMedia(event, submission, related) {
   return files;
 }
 
-export async function resolvePurgeMedia(files, allowedPaths, getReferences, config) {
+export async function resolvePurgeMedia(files, allowedPaths, getReferences, config, keepShared = false) {
   const known = new Map();
   const skipped = [];
   const skip = (asset, reason, strict, scope) => {
@@ -165,7 +165,7 @@ export async function resolvePurgeMedia(files, allowedPaths, getReferences, conf
   const media = [];
   for (const candidate of candidates) {
     if ([...assetReferencePaths(index, candidate.asset)].some(path => !allowedPaths.has(path))) {
-      skip(candidate.asset, 'AD_ASSET_SHARED', candidate.strict);
+      skip(candidate.asset, 'AD_ASSET_SHARED', candidate.strict && !keepShared);
     } else media.push(candidate);
   }
   return { media, skipped };
@@ -512,7 +512,14 @@ async function discoverLegacyRejections(db) {
   await state.set({ version: 2, done: page.size < legacyPageSize, cursor: page.size === legacyPageSize ? page.docs.at(-1).id : null });
 }
 
-export async function sweepRejectedSubmissions(db, { now, config, removeMedia, getReferences, submissionId, advertiserId, rejectedOnly }) {
+function matchesAdminReview(ad, review) {
+  return ad && ['pending', 'rejected'].includes(ad.status) && ad.status === review.status
+    && !!ad.submittedAt && ad.submittedAt === review.submittedAt
+    && !hasAdPublicationIdentity(ad) && !ad.mediaChangeRequest && !ad.renewalRequest && !ad.renewalDetails
+    && (review.paidConfirmed === true || (ad.adType === 'free' && !Number(ad.pricing?.total) && !ad.receiptImage && !ad.receiptUrl));
+}
+
+export async function sweepRejectedSubmissions(db, { now, config, removeMedia, getReferences, submissionId, advertiserId, rejectedOnly, adminReview }) {
   const submissions = db.collection('ad_submissions');
   const manual = submissionId !== undefined;
   if (!manual) await discoverLegacyRejections(db);
@@ -527,6 +534,7 @@ export async function sweepRejectedSubmissions(db, { now, config, removeMedia, g
         const fresh = await tx.get(item.ref);
         const ad = fresh.data();
         if (!ad || (ad.status !== 'rejected' && !(manual || ad.rejectionPurgeStarted))) return null;
+        if (adminReview && !matchesAdminReview(ad, adminReview)) return null;
         if (manual && (ad.advertiserId !== advertiserId || (rejectedOnly && ad.status !== 'rejected'))) return null;
         if ((ad.rejectionPurgeStarted || !manual) && !(dateMillis(ad.rejectionDueAt) <= now)) return null;
         const diagnostic = {};
@@ -541,7 +549,7 @@ export async function sweepRejectedSubmissions(db, { now, config, removeMedia, g
       });
       if (!locked) continue;
       const allowed = new Set(locked.plan.records.map(doc => doc.ref.path));
-      const media = await resolvePurgeMedia(candidatesForMedia(null, locked.snapshot, { bookings: [], changes: locked.plan.changes }), allowed, getReferences, config);
+      const media = await resolvePurgeMedia(candidatesForMedia(null, locked.snapshot, { bookings: [], changes: locked.plan.changes }), allowed, getReferences, config, !!adminReview);
       const result = await removePurgeMedia(media, config, removeMedia);
       for (const reportId of locked.plan.reportIds || []) await db.recursiveDelete(db.collection('ad_reports').doc(reportId));
       await db.runTransaction(async tx => {
@@ -552,6 +560,10 @@ export async function sweepRejectedSubmissions(db, { now, config, removeMedia, g
         }
         const current = await orphanPlan(tx, db, fresh, 'ad_submissions', now, manual);
         if (!current || current.records.length !== allowed.size || current.records.some(doc => !allowed.has(doc.ref.path))) throw new Error('REJECTION_PURGE_CHANGED');
+        if (adminReview) {
+          const alerts = await tx.get(db.collection('admin_inbox').where('adminTarget.key', '==', item.id));
+          for (const alert of alerts.docs) if (alert.get('adminTarget.kind') === 'ad') tx.delete(alert.ref);
+        }
         for (const doc of current.records) tx.delete(doc.ref);
       });
       removed.push({ id: item.id, ...result });
@@ -932,6 +944,29 @@ export function createAdCleanupHandler({
         return res.status(403).json({ success: false, error: 'ADMIN_REQUIRED' });
       }
       const { action, cursor, reference } = req.body || {};
+      if (action === 'admin-delete-request') {
+        const { submissionId } = req.body;
+        if (actorProfile.get('isSuspended') === true) return res.status(403).json({ error: 'ADMIN_REQUIRED' });
+        if (!validEventId(submissionId)) return res.status(400).json({ error: 'INVALID_SUBMISSION_ID' });
+        const ref = db.collection('ad_submissions').doc(submissionId);
+        const ad = (await ref.get()).data();
+        if (!matchesAdminReview(ad, req.body)) return res.status(409).json({ error: 'AD_DISCARD_UNVERIFIED' });
+        if (!canWrite()) {
+          if (process.env.VERCEL_ENV !== 'preview') return res.status(503).json({ error: 'AD_PURGE_DISABLED' });
+          const eligible = await db.runTransaction(async tx => {
+            const fresh = await tx.get(ref);
+            return matchesAdminReview(fresh.data(), req.body) && !!await orphanPlan(tx, db, fresh, 'ad_submissions', clock(), true);
+          });
+          return eligible ? res.status(200).json({ preview: true }) : res.status(409).json({ error: 'AD_DISCARD_UNVERIFIED' });
+        }
+        const config = getMediaConfig();
+        const result = await sweepRejectedSubmissions(db, { now: clock(), config, removeMedia,
+          getReferences: () => loadAssetReferences(db, config.cloudName), submissionId,
+          advertiserId: ad.advertiserId, adminReview: req.body });
+        if (result.failed) return res.status(503).json({ error: 'AD_LIFECYCLE_UNAVAILABLE' });
+        if (!result.removed.length) return res.status(409).json({ error: 'AD_DISCARD_UNVERIFIED' });
+        return res.status(200).json({ success: true, skipped: result.removed[0].skipped.length });
+      }
       if (action === 'audit-reference' && Number.isSafeInteger(reference) && reference > 0) {
         return res.status(200).json(await auditAdReference(db, reference, clock(), getMediaConfig()));
       }

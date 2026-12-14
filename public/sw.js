@@ -125,8 +125,14 @@ self.addEventListener('push', (event) => {
       const device = await cached?.json();
       if (!device?.binding || device.binding !== payload.binding || !/^[a-f0-9]{64}$/.test(payload.adminWake)) return;
       const en = device.lang === 'en';
+      let icon = '/cityeve-admin.png';
+      try {
+        const saved = await (await caches.open('cityeve-admin-binding')).match('/__admin_icon__');
+        const branding = await saved?.json();
+        if (branding?.icon?.startsWith('https://')) icon = branding.icon;
+      } catch { /* use bundled logo */ }
       await showNotificationOnce('CityEve', {
-        icon: '/cityeve-admin.png',
+        icon,
         badge: '/cityeve-badge.png',
         body: en ? 'New admin request. Open to review.' : 'طلب جديد للإدارة. افتح الموقع للمراجعة.',
         tag: 'admin-' + payload.adminWake, data: { url: '/?adminAlert=' + payload.adminWake }
