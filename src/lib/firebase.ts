@@ -455,11 +455,12 @@ export async function getUserByEmailFromFirestore(email: string): Promise<UserPr
       if (own.exists()) {
         const data = own.data();
         return {
-          ...data, id: own.id, name: typeof data.name === 'string' ? data.name : 'User',
+          ...data, password: undefined, id: own.id, name: typeof data.name === 'string' ? data.name : 'User',
           phone: typeof data.phone === 'string' ? data.phone : '',
           favoriteStyles: data.favoriteStyles || [], likedEventIds: data.likedEventIds || [], bookedEventIds: data.bookedEventIds || [],
         } as UserProfile;
       }
+      return null;
     }
     const usersRef = collection(db, COLLECTIONS.USERS);
     const q = query(usersRef, where('email', '==', normalizedEmail));

@@ -1151,8 +1151,8 @@ export const AdminPanel: React.FC = () => {
     if (!query) return true;
     const name = (u.name || '').toLowerCase();
     const email = (u.email || '').toLowerCase();
-    const password = (u.password || '').toLowerCase();
-    return name.includes(query) || email.includes(query) || password.includes(query);
+    const reference = (u.accountReference || '').toLowerCase();
+    return name.includes(query) || email.includes(query) || reference.includes(query);
   });
 
   useEffect(() => {
@@ -2105,7 +2105,7 @@ export const AdminPanel: React.FC = () => {
                 {adminSection === 'submissions' && (lang === 'ar' ? 'راجع طلبات النشر والتعديل والتجديد لجميع أنواع الإعلانات.' : 'Review publication, change, and renewal requests for all ad types.')}
                 {adminSection === 'database' && (lang === 'ar' ? 'استعراض البيانات والفعاليات والإشعارات وحذف المخلفات بشكل مباشر.' : 'Real-time viewer of live Firestore collections, schemas, and events.')}
                 {adminSection === 'support' && (lang === 'ar' ? 'التواصل المباشر وحل المشاكل التقنية للأعضاء وإرسال الردود الرسمية.' : 'Read user feedback and inquiries directly and send notifications.')}
-                {adminSection === 'users' && (lang === 'ar' ? 'البحث عن الحسابات بالأرقام السرية أو الإيميل، تجميد أو حذف الأعضاء.' : 'Audit member profiles, passwords, registration dates, suspend or delete records.')}
+                {adminSection === 'users' && (lang === 'ar' ? 'البحث عن الحسابات بالأرقام المرجعية أو الإيميل، تجميد أو حذف الأعضاء.' : 'Audit member profiles, references, registration dates, suspend or delete records.')}
                 {adminSection === 'security' && (lang === 'ar' ? 'تغيير العبارة السرية، مراقبة محاولات الاختراق، عناوين الـ IP للمهاجمين.' : 'Update VIP secret code, monitor unauthorized access logs, and block IPs.')}
                 {adminSection === 'branding' && (lang === 'ar' ? 'تعديل وتخصيص أسماء التطبيق وشعاراته وأيقوناته وروابط الاتصال.' : 'Modify app names, icons, brand logos, support contact phone, and other static assets.')}
                 {adminSection === 'pricing' && (lang === 'ar' ? 'تعديل وتحديد قيمة حجز إعلان VIP والإعلان المميز لكل أسبوع أو يوم.' : 'Configure prices for VIP and Featured ads per week/day, and set video surcharge.')}
@@ -4200,7 +4200,7 @@ export const AdminPanel: React.FC = () => {
             <div className="rounded-3xl bg-neutral-900 border border-neutral-800 p-6 space-y-4 shadow-lg">
               <h4 className="text-sm font-black text-white flex items-center gap-2">
                 <Search className="h-4 w-4 text-purple-400" />
-                {lang === 'ar' ? 'البحث بالاسم، البريد الإلكتروني أو الرقم السري' : 'Search by Name, Email, or Password'}
+                {lang === 'ar' ? 'البحث بالاسم، البريد الإلكتروني أو الرقم المرجعي' : 'Search by Name, Email, or Reference'}
               </h4>
               <div className="relative">
                 <input
@@ -4209,8 +4209,8 @@ export const AdminPanel: React.FC = () => {
                   onChange={(e) => setUserSearchQuery(e.target.value)}
                   placeholder={
                     lang === 'ar'
-                      ? 'اكتب بريد المستخدم، اسمه، أو الرقم السري هنا للبحث المباشر...'
-                      : 'Type user email, name, or password to search instantly...'
+                      ? 'اكتب بريد المستخدم، اسمه، أو الرقم المرجعي هنا للبحث المباشر...'
+                      : 'Type user email, name, or reference to search instantly...'
                   }
                   className="w-full rounded-2xl bg-neutral-950 px-5 py-4 pl-12 text-sm text-white placeholder-neutral-500 border border-neutral-800 focus:border-purple-500 focus:outline-none transition-all font-medium"
                 />
@@ -4254,7 +4254,7 @@ export const AdminPanel: React.FC = () => {
                       <th className="px-6 py-4 text-right">{lang === 'ar' ? 'المستخدم' : 'User'}</th>
                       <th className="px-6 py-4 text-right">{lang === 'ar' ? 'البريد الإلكتروني' : 'Email'}</th>
                       <th className="px-6 py-4 text-right">{lang === 'ar' ? 'الباقة / العضوية' : 'Account Tier'}</th>
-                      <th className="px-6 py-4 text-right">{lang === 'ar' ? 'الرمز السري' : 'Password'}</th>
+                      <th className="px-6 py-4 text-right">{lang === 'ar' ? 'الرقم المرجعي' : 'Reference'}</th>
                       <th className="px-6 py-4 text-right">{lang === 'ar' ? 'تاريخ الإنشاء' : 'Creation Date'}</th>
                       <th className="px-6 py-4 text-right">{lang === 'ar' ? 'الحالة' : 'Status'}</th>
                       <th className="px-6 py-4 text-center">{lang === 'ar' ? 'الإجراءات' : 'Actions'}</th>
@@ -4357,18 +4357,7 @@ export const AdminPanel: React.FC = () => {
                             </div>
                           </td>
 
-                          {/* Password Column */}
-                          <td className="px-6 py-4 whitespace-nowrap text-sm font-mono text-neutral-300 select-all">
-                            {u.password ? (
-                              <span className="bg-neutral-950 px-2.5 py-1 rounded-lg border border-neutral-800 text-pink-400 text-xs font-semibold">
-                                {u.password}
-                              </span>
-                            ) : (
-                              <span className="text-neutral-500 italic text-xs">
-                                {lang === 'ar' ? 'جوجل / خارجي' : 'Google/OAuth'}
-                              </span>
-                            )}
-                          </td>
+                          <td className="px-6 py-4 font-mono text-sm">{u.accountReference || '—'}</td>
 
                           {/* Date Column */}
                           <td className="px-6 py-4 whitespace-nowrap text-sm font-mono text-neutral-400">

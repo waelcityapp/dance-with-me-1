@@ -1,3 +1,4 @@
+import { serializeProfile } from '../../shared/signupGuard';
 import { showInterest } from '../lib/pushPrompt';
 import { recordEventView } from '../lib/useViewCount';
 import { watchAdminInbox } from '../lib/adminInboxRefresh';
@@ -81,7 +82,7 @@ interface AppContextType {
   adVisibilityNow: number;
   eventsVerified: boolean;
   user: UserProfile | null;
-  loginUser: (name: string, email: string, avatar?: string, customId?: string, password?: string, accountTier?: AccountTier) => void | Promise<void>;
+  loginUser: (name: string, email: string, avatar?: string, customId?: string, accountTier?: AccountTier) => void | Promise<void>;
   logoutUser: () => void;
   updateUserFavorites: (styles: any[]) => void;
   updateUserAvatar: (avatar: string) => void;
@@ -390,6 +391,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       const saved = localStorage.getItem(STORAGE_KEYS.USER);
       if (saved !== null) {
         const parsed = JSON.parse(saved);
+        if (parsed) delete parsed.password;
         if (parsed && parsed.avatar && parsed.avatar.includes('unsplash.com/photo-')) {
           parsed.avatar = DEFAULT_NEUTRAL_AVATAR;
         }
@@ -609,7 +611,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   useEffect(() => {
     try {
-      localStorage.setItem(STORAGE_KEYS.USER, JSON.stringify(user));
+      localStorage.setItem(STORAGE_KEYS.USER, serializeProfile(user));
     } catch (e) {}
   }, [user]);
 
@@ -729,8 +731,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       void detachAdminDevice(firebaseUser?.uid).catch(() => {});
       if (firebaseUser && firebaseUser.email) {
         const adminEmail = ((import.meta as any).env.VITE_ADMIN_EMAIL?.trim().toLowerCase()) || 'waelvts@gmail.com';
-        const isUserAdmin = firebaseUser.email.trim().toLowerCase() === adminEmail;
+        const isUserAdmin = firebaseUser.emailVerified && firebaseUser.email.trim().toLowerCase() === adminEmail;
         const existing = await getUserByEmailFromFirestore(firebaseUser.email);
+        if (auth.currentUser?.uid !== firebaseUser.uid) return;
         if (existing) {
           if (existing.isSuspended) {
             console.warn('Authenticated user is suspended. Signing out.');
@@ -744,33 +747,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
           }
           const updatedUser = { ...existing, isAdmin: isUserAdmin || existing.isAdmin };
           setUser(updatedUser);
-          try {
-            localStorage.setItem(STORAGE_KEYS.USER, JSON.stringify(updatedUser));
-          } catch (e) {}
-        } else {
-          try {
-            const saved = localStorage.getItem(STORAGE_KEYS.USER);
-            if (saved) {
-              const parsed = JSON.parse(saved);
-              if (parsed && parsed.email?.toLowerCase() === firebaseUser.email.toLowerCase()) {
-                if (parsed.isSuspended) {
-                  await logoutWithFirebase();
-                  setUser(null);
-                  localStorage.removeItem(STORAGE_KEYS.USER);
-                  return;
-                }
-                const updatedParsed = { ...parsed, isAdmin: isUserAdmin || parsed.isAdmin };
-                setUser(updatedParsed);
-              }
-            }
-          } catch (e) {}
+        } else if (auth.currentUser?.uid === firebaseUser.uid) {
+          setUser(previous => previous?.id === firebaseUser.uid && firebaseUser.emailVerified ? previous : null);
         }
       } else {
-        // If there's no active Firebase user, we DO NOT clear the localStorage session.
-        // This is crucial in iframe environments (like AI Studio previews) where
-        // Firebase Auth is often blocked from accessing third-party storage/IndexedDB,
-        // and would otherwise repeatedly log the user out on every page reload.
-        console.log('Firebase Auth state changed to null. Keeping LocalStorage session if active.');
+        setUser(null);
       }
     });
 
@@ -931,18 +912,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const unreadCount = bellNotifications.filter(n => !n.read).length;
 
   // Actions
-  const loginUser = async (name: string, email: string, avatar?: string, customId?: string, password?: string, accountTier?: AccountTier) => {
+  const loginUser = async (name: string, email: string, avatar?: string, customId?: string, accountTier?: AccountTier) => {
     const cleanEmail = email.trim().toLowerCase();
     
     // SECURITY CHECK: Ensure the provided email matches the authenticated Firebase user
     // This prevents malicious users from hijacking accounts by modifying the email field
-    if (auth.currentUser && auth.currentUser.email && auth.currentUser.email.toLowerCase() !== cleanEmail) {
-      console.error("Security violation: Email mismatch.", auth.currentUser.email, cleanEmail);
+    if (!auth.currentUser || auth.currentUser.uid !== customId || auth.currentUser.email?.toLowerCase() !== cleanEmail) {
       throw new Error("Security violation: Cannot login with an email that does not match your authentication provider.");
     }
     
     const adminEmail = ((import.meta as any).env.VITE_ADMIN_EMAIL?.trim().toLowerCase()) || 'waelvts@gmail.com';
-    const isUserAdmin = cleanEmail === adminEmail;
+    const isUserAdmin = auth.currentUser?.emailVerified === true && cleanEmail === adminEmail;
     const existing = await getUserByEmailFromFirestore(cleanEmail);
     const chosenRequestedTier = accountTier && accountTier !== 'free' ? accountTier : undefined;
 
@@ -960,39 +940,17 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         accountTier: isUserAdmin ? 'vip' : (existing.accountTier || 'free'),
         requestedTier: chosenRequestedTier && (existing.accountTier === 'free' || !existing.accountTier) ? chosenRequestedTier : existing.requestedTier
       };
-      if (password) {
-        restored.password = password;
-      }
       setUser(restored);
       saveUserToFirestore(restored);
       return;
     }
 
-    try {
-      const saved = localStorage.getItem(STORAGE_KEYS.USER);
-      if (saved) {
-        const parsed = JSON.parse(saved);
-        if (parsed && parsed.email?.toLowerCase() === cleanEmail) {
-          const restored: UserProfile = {
-            ...parsed,
-            name: name || parsed.name || 'VIP Member',
-            avatar: avatar || parsed.avatar || DEFAULT_NEUTRAL_AVATAR,
-            isAdmin: isUserAdmin ? true : parsed.isAdmin,
-            accountTier: isUserAdmin ? 'vip' : (parsed.accountTier || 'free'),
-            requestedTier: chosenRequestedTier && (parsed.accountTier === 'free' || !parsed.accountTier) ? chosenRequestedTier : parsed.requestedTier
-          };
-          if (password) {
-            restored.password = password;
-          }
-          setUser(restored);
-          saveUserToFirestore(restored);
-          return;
-        }
-      }
-    } catch (e) {}
+    if (!auth.currentUser?.emailVerified || auth.currentUser.uid !== customId) {
+      throw new Error('Verification required');
+    }
 
     const newUser: UserProfile = {
-      id: customId || `user-${Date.now()}`,
+      id: auth.currentUser.uid,
       name: name.trim() || (lang === 'ar' ? 'عضو جديد' : 'New Member'),
       email: cleanEmail,
       phone: '+201000000000',
@@ -1005,11 +963,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       requestedTier: isUserAdmin ? undefined : chosenRequestedTier,
       createdAt: new Date().toISOString()
     };
-    if (password) {
-      newUser.password = password;
-    }
+    if (!await saveUserToFirestore(newUser)) throw new Error("Profile save failed");
     setUser(newUser);
-    saveUserToFirestore(newUser);
   };
 
   const updateUserAvatar = (avatar: string) => {

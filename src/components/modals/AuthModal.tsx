@@ -1,3 +1,6 @@
+import { sendEmailVerification, updateProfile, signOut } from 'firebase/auth';
+import { auth } from '../../lib/firebase';
+import { reserveAttempt } from '../../../shared/signupGuard';
 import React, { useState } from 'react';
 import { useApp } from '../../context/AppContext';
 import { X, User, Mail, Sparkles, Check, ShieldCheck, LogOut, Lock, Upload, Crown, Loader2, Info } from 'lucide-react';
@@ -83,6 +86,8 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, presentat
   const { lang, user, loginUser, logoutUser, updateUserFavorites, setActiveTab: setAppActiveTab } = useApp();
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
+  const [canResend, setCanResend] = useState(false);
+  const [verificationFailure, setVerificationFailure] = useState(false);
   const [password, setPassword] = useState('');
   const [selectedStyles, setSelectedStyles] = useState<DanceStyle[]>([]);
   const [selectedAvatar, setSelectedAvatar] = useState(DEFAULT_NEUTRAL_AVATAR);
@@ -179,7 +184,10 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, presentat
     }
   };
 
-  const handleAuth = async (e: React.FormEvent) => {
+  const handleAuth = async (e: React.SyntheticEvent, resend = false) => {
+    setResetSuccessMsg(null);
+    setCanResend(false);
+    setVerificationFailure(false);
     e.preventDefault();
     setLoadingAuth(true);
     setErrorMsg(null);
@@ -199,87 +207,48 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, presentat
           return;
         }
 
-        let firebaseUser: any = null;
-        let isFallback = false;
-
+        let wait;
         try {
-          firebaseUser = await registerWithFirebaseEmail(cleanEmail, password);
-        } catch (authErr: any) {
-          if (authErr.code === 'auth/operation-not-allowed') {
-            console.warn('Firebase Email/Password provider disabled. Falling back to secure Firestore database registration.');
-            isFallback = true;
-          } else {
-            throw authErr;
-          }
-        }
-
-        if (isFallback) {
-          const existing = await getUserByEmailFromFirestore(cleanEmail);
-          if (existing) {
-            const err = new Error('Email already registered');
-            (err as any).code = 'auth/email-already-in-use';
-            throw err;
-          }
-          const customUid = `user-${Date.now()}`;
-          const userName = name.trim();
-          setAppActiveTab('explore');
-          await loginUser(userName, cleanEmail, selectedAvatar, customUid, password, selectedTier);
-        } else {
-          if (!firebaseUser) {
-            throw new Error('Registration failed');
-          }
-          const userName = name.trim();
-          setAppActiveTab('explore');
-          await loginUser(userName, cleanEmail, selectedAvatar, firebaseUser.uid, password, selectedTier);
-        }
-      } else {
-        if (!password || password.length < 6) {
-          setErrorMsg(lang === 'ar' ? 'يجب أن تتكون كلمة المرور من 6 أحرف على الأقل' : 'Password must be at least 6 characters long');
-          setLoadingAuth(false);
+          wait = reserveAttempt(window.localStorage);
+        } catch {
+          setErrorMsg(lang === 'ar' ? 'فعّل تخزين الموقع لإتمام التسجيل.' : 'Enable site storage to register.');
           return;
         }
-
-        let firebaseUser: any = null;
-        let isFallback = false;
-
+        if (wait) {
+          setErrorMsg(lang === 'ar' ? `وصلت لحد ٣ محاولات تسجيل. حاول بعد ${wait} دقيقة أو سجّل الدخول.` : `Registration limit reached. Retry in ${wait} minutes or sign in.`);
+          return;
+        }
+        const member = await registerWithFirebaseEmail(cleanEmail, password);
         try {
-          firebaseUser = await loginWithFirebaseEmail(cleanEmail, password);
-        } catch (authErr: any) {
-          if (authErr.code === 'auth/operation-not-allowed') {
-            console.warn('Firebase Email/Password provider disabled. Falling back to secure Firestore database login.');
-            isFallback = true;
-          } else {
-            throw authErr;
-          }
+          await updateProfile(member, {displayName: name.trim()});
+          await sendEmailVerification(member);
+          setResetSuccessMsg(lang === 'ar' ? 'بعتنا رابط تأكيد لبريدك. افتح الرابط وبعدين سجّل الدخول لإكمال حسابك.' : 'Check your inbox, verify your email, then sign in.');
+        } catch {
+          setResetSuccessMsg(null);
+          setVerificationFailure(true);
+        } finally {
+          await signOut(auth);
+          setPassword('');
+          setActiveTab('login');
         }
-
-        if (isFallback) {
-          const existing = await getUserByEmailFromFirestore(cleanEmail);
-          if (!existing) {
-            const err = new Error('User not found');
-            (err as any).code = 'auth/user-not-found';
-            throw err;
-          }
-          if (existing.password && existing.password !== password) {
-            const err = new Error('Wrong password');
-            (err as any).code = 'auth/wrong-password';
-            throw err;
-          }
-          const userAvatar = existing.avatar || selectedAvatar;
-          const userName = existing.name || name.trim() || (lang === 'ar' ? 'عضو النادي (VIP)' : 'VIP Club Member');
-          setAppActiveTab('explore');
-          await loginUser(userName, cleanEmail, userAvatar, existing.id, password);
-        } else {
-          if (!firebaseUser) {
-            throw new Error('Login failed');
-          }
-
-          const existing = await getUserByEmailFromFirestore(cleanEmail);
-          const userName = existing?.name || name.trim() || (lang === 'ar' ? 'عضو زائر' : 'Guest Member');
-          const userAvatar = existing?.avatar || selectedAvatar;
-          setAppActiveTab('explore');
-          await loginUser(userName, cleanEmail, userAvatar, firebaseUser.uid, password);
+        return;
+      } else {
+        const member = await loginWithFirebaseEmail(cleanEmail, password);
+        const existing = await getUserByEmailFromFirestore(cleanEmail);
+        if (!member.emailVerified && !existing) {
+          try {
+            if (resend) {
+              await sendEmailVerification(member);
+              setResetSuccessMsg(lang === 'ar' ? 'تم إرسال رابط جديد. أكّد بريدك ثم سجّل الدخول.' : 'New link sent. Verify and sign in.');
+            } else {
+              setErrorMsg(lang === 'ar' ? 'أكّد بريدك أولًا. لإعادة إرسال الرابط اضغط الزر أدناه.' : 'Verify your email first or request a new link.');
+              setCanResend(true);
+            }
+          } finally { await signOut(auth); }
+          return;
         }
+        await loginUser(existing?.name || member.displayName || name.trim() || 'CityEve',
+          cleanEmail, existing?.avatar || selectedAvatar, member.uid, selectedTier);
       }
       setAppActiveTab('explore');
       onClose();
@@ -310,7 +279,6 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, presentat
           googleUser.email,
           googleUser.avatar || selectedAvatar,
           googleUser.id,
-          undefined,
           'free'
         );
         setAppActiveTab('explore');
@@ -352,7 +320,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, presentat
     e.preventDefault();
     const finalName = name.trim() || (lang === 'ar' ? 'عضو VIP (Google)' : 'Google VIP Member');
     const finalEmail = email.trim() || 'member@dwm.app';
-    await loginUser(finalName, finalEmail, selectedAvatar, googleUid, undefined, selectedTier);
+    await loginUser(finalName, finalEmail, selectedAvatar, googleUid, selectedTier);
     setAppActiveTab('explore');
     onClose();
   };
@@ -750,6 +718,8 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, presentat
                 </>
               )}
 
+              {verificationFailure && <p role="alert">{lang === 'ar' ? 'تم التسجيل وتعذر إرسال الرابط. سجّل الدخول لطلب رابط جديد.' : 'Registered. Sign in to request another verification link.'}</p>}
+              {canResend && activeTab === 'login' && <button type="button" disabled={loadingAuth} className="underline" onClick={e => handleAuth(e,true)}>{lang === 'ar' ? 'إعادة إرسال رابط التأكيد' : 'Resend verification email'}</button>}
               {errorMsg && (
                 <div className="p-3.5 text-xs rounded-xl bg-red-500/10 border border-red-500/30 text-red-400 font-bold flex flex-col gap-2">
                   <div className="flex items-start gap-2">

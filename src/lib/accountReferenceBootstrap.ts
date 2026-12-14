@@ -1,3 +1,4 @@
+import { serializeProfile } from '../../shared/signupGuard';
 import { publishBadges } from './profileBadges';
 import { onAuthStateChanged } from 'firebase/auth';
 import { doc, onSnapshot } from 'firebase/firestore';
@@ -44,7 +45,7 @@ function readCachedUser(): any | null {
 
 function writeCachedUser(nextUser: any) {
   try {
-    localStorage.setItem(LOCAL_USER_KEY, JSON.stringify(nextUser));
+    localStorage.setItem(LOCAL_USER_KEY, serializeProfile(nextUser));
   } catch {
     // Firestore remains the source of truth.
   }

@@ -10,7 +10,8 @@ service cloud.firestore {
     function isAdmin() {
       return isSignedIn()
         && (
-          request.auth.token.get('email', '') == 'waelvts@gmail.com'
+          (request.auth.token.get('email_verified', false) == true
+            && request.auth.token.get('email', '') == 'waelvts@gmail.com')
           || get(/databases/$(database)/documents/users/$(request.auth.uid)).data.isAdmin == true
         );
     }
@@ -169,11 +170,12 @@ service cloud.firestore {
     match /users/{userId} {
       allow read, delete: if isAdmin() || (isSignedIn() && request.auth.uid == userId);
       // Only the server assigns account numbers, including manual owner repairs.
-      allow create: if !request.resource.data.keys().hasAny(['accountReference', 'accountReferenceCreatedAt', 'accountReferenceUpdatedAt'])
+      allow create: if !request.resource.data.keys().hasAny(['password', 'accountReference', 'accountReferenceCreatedAt', 'accountReferenceUpdatedAt'])
         && (isAdmin() || (isSignedIn() && request.auth.uid == userId
+          && request.auth.token.get('email_verified', false) == true
           && request.resource.data.get('isAdmin', false) == false));
       allow update: if !request.resource.data.diff(resource.data).affectedKeys()
-          .hasAny(['accountReference', 'accountReferenceCreatedAt', 'accountReferenceUpdatedAt'])
+          .hasAny(['password', 'accountReference', 'accountReferenceCreatedAt', 'accountReferenceUpdatedAt'])
         && (isAdmin() || (isSignedIn() && request.auth.uid == userId
           && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['isAdmin'])));
     }

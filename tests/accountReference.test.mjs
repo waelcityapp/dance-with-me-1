@@ -26,7 +26,13 @@ check('client cannot read or overwrite counter, edit or self-assign a reference'
   await assertFails(setDoc(doc(client,counter),{lastNumber:0}));
   await assertFails(updateDoc(doc(client,'users/old'),{accountReference:'CE10002'}));
   await assertSucceeds(updateDoc(doc(client,'users/old'),{name:'Test'}));
-  const fresh=env.authenticatedContext('fresh').firestore();
+  const pending=env.authenticatedContext('pending',{email_verified:false}).firestore();
+  await assertFails(setDoc(doc(pending,'users/pending'),{isAdmin:false}));
+  const owner=env.authenticatedContext('unverified',{email:'waelvts@gmail.com',email_verified:false}).firestore();
+  await assertFails(getDoc(doc(owner,'users/old')));
+  const fresh=env.authenticatedContext('fresh',{email_verified:true}).firestore();
+  await assertFails(setDoc(doc(fresh,'users/fresh'),{password:'test'}));
+  await assertFails(setDoc(doc(fresh,'users/fresh'),{isAdmin:true}));
   await assertFails(setDoc(doc(fresh,'users/fresh'),{accountReference:'CE10001'}));
   await assertSucceeds(setDoc(doc(fresh,'users/fresh'),{name:'Test',isAdmin:false}));
 });
