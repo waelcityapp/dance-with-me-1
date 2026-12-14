@@ -51,8 +51,12 @@ export async function notifyAdmins(db, kind, key, uid, options = {}) {
     throw err;
   }
   const env = options.env || process.env;
-  if (env.PUSH_ENABLED !== 'true' || !env.VAPID_PUBLIC_KEY || !env.VAPID_PRIVATE_KEY) return true;
+  if (env.PUSH_ENABLED !== 'true' || !env.VAPID_PUBLIC_KEY || !env.VAPID_PRIVATE_KEY) {
+    console.warn('Admin push summary: push disabled or missing keys');
+    return true;
+  }
   const registered = await db.collection(devices).get();
+  let accepted = 0, failed = 0;
   await Promise.all(registered.docs.map(async doc => {
     try {
       const device = doc.data();
@@ -63,10 +67,13 @@ export async function notifyAdmins(db, kind, key, uid, options = {}) {
         TTL: 600, timeout: 5000, vapidDetails: { subject: 'mailto:support@cityeve.online',
           publicKey: env.VAPID_PUBLIC_KEY, privateKey: env.VAPID_PRIVATE_KEY }
       }));
+      accepted++;
     } catch (err) {
+      failed++;
       console.warn('Admin alert unavailable', err.statusCode || err.code || 'delivery');
     }
   }));
+  console.info(`Admin push summary: ${kind} accepted=${accepted} failed=${failed} skipped=${registered.docs.length - accepted - failed}`);
   return true;
 }
 
