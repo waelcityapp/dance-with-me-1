@@ -15,7 +15,7 @@ function cleanId(value, field) {
 }
 function text(value, max = 300) { return String(value || '').trim().slice(0, max); }
 function eventUnitPrice(event) {
-  const candidates = [event?.ticketPrice, event?.price, event?.priceAr, event?.priceEn];
+  const candidates = [event?.adminBookingPrice, event?.ticketPrice, event?.price, event?.priceAr, event?.priceEn];
   for (const candidate of candidates) {
     if (typeof candidate === 'number' && Number.isFinite(candidate) && candidate >= 0) return candidate;
     const normalized = String(candidate || '').replace(/,/g, '');
@@ -154,10 +154,14 @@ export default async function handler(req, res) {
       if (occurrence !== bookingOccurrenceId(incoming)) return reply(res, 409, { error: 'EVENT_UNAVAILABLE' });
       const quantity = Math.max(1, Math.min(20, Math.trunc(Number(incoming.numberOfIndividuals || 1))));
       const unitPrice = eventUnitPrice(event);
-      const nameOnlyBooking = !String(event.priceAr || event.priceEn || event.price || event.ticketPrice || '').trim();
+      const nameOnlyBooking = event.adminBookingPrice != null ? unitPrice === 0 : !String(event.priceAr || event.priceEn || event.price || event.ticketPrice || '').trim();
       if (incoming.bookingMode && incoming.bookingMode !== (nameOnlyBooking ? 'name_only' : 'priced')) return reply(res, 409, { error: 'BOOKING_PRICE_CHANGED' });
       if (!nameOnlyBooking && unitPrice <= 0) return reply(res, 400, { error: 'EVENT_PRICE_INVALID' });
       if (nameOnlyBooking && text(incoming.receiptImage, 1500)) return reply(res, 400, { error: 'NAME_ONLY_RECEIPT_NOT_ALLOWED' });
+      if (event.adminBookingPrice != null && !nameOnlyBooking) {
+        if (incoming.eventPrice !== unitPrice) return reply(res, 409, { error: 'BOOKING_PRICE_CHANGED' });
+        if (!text(incoming.receiptImage, 1500)) return reply(res, 400, { error: 'RECEIPT_REQUIRED' });
+      }
       const originalAmount = Math.round(unitPrice * quantity * 100) / 100;
       const code = nameOnlyBooking ? '' : text(incoming.marketerCode, 32).toUpperCase();
       let marketer = null;
@@ -204,7 +208,7 @@ export default async function handler(req, res) {
         if (current.exists) return;
         const latestEvent = (await tx.get(eventRef)).data();
         if (getPublishedAdState(latestEvent) !== 'active' || latestEvent.showBookingButton !== true
-          || occurrence !== bookingOccurrenceId(latestEvent)) throw new Error('EVENT_UNAVAILABLE');
+          || latestEvent.adminBookingPrice !== event.adminBookingPrice || occurrence !== bookingOccurrenceId(latestEvent)) throw new Error('EVENT_UNAVAILABLE');
         tx.create(bookingRef, booking);
         if (occurrence) tx.create(ticketScope, { eventId, userId: actor.uid, bookingOccurrenceId: occurrence });
         if (ledgerRef && marketer) {

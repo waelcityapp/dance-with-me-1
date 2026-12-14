@@ -98,7 +98,7 @@ import {
 import { compressImage, uploadToCloudinary, deleteFromCloudinary } from '../../utils/cloudinary';
 import { sendBroadcastPushNotification, getPushSubscribersCount, playNotificationChime } from '../../lib/pushNotifications';
 import { loadAdChangeRequests, reviewAdChangeRequest, loadAdLifecycleInventory, reserveAdReference, auditAdReference, scanAdLifecyclePage, auditMediaOwnership } from '../../lib/adChangeRequests';
-import { getAdSubmissionReviewKind, reviewAdSubmission } from '../../lib/reviewAdSubmission';
+import { type BookingChoice, getAdSubmissionReviewKind, reviewAdSubmission } from '../../lib/reviewAdSubmission';
 
 type AdLanguageResolution = ReturnType<typeof resolveSubmissionLanguage>;
 
@@ -1368,7 +1368,7 @@ export const AdminPanel: React.FC = () => {
     }
   };
 
-  const handleApprove = async (sub: AdSubmission) => {
+  const handleApprove = async (sub: AdSubmission, booking?: BookingChoice) => {
     if (actionLoading || submissionState !== 'ready') return;
     const position = submissionPositions[sub.id];
     if (typeof position === 'number' && (!Number.isSafeInteger(position) || position < 1)) {
@@ -1380,6 +1380,7 @@ export const AdminPanel: React.FC = () => {
       const linkedEvent = findLinkedPublishedAd(events, sub, submissions);
       submissionAdContent(sub);
       const result = await reviewAdSubmission(sub.id, 'approve', { kind: getAdSubmissionReviewKind(sub), submittedAt: sub.submittedAt }, {
+        booking,
         linkedEventId: linkedEvent?.id,
         position: typeof position === 'number' ? position : undefined,
         defaultPosition: Number(adminPosition) || 999999,
@@ -3917,7 +3918,7 @@ export const AdminPanel: React.FC = () => {
           activeDecision={actionLoading}
           positions={submissionPositions}
           onPositionChange={(id, value) => setSubmissionPositions(previous => ({ ...previous, [id]: value }))}
-          onReviewSubmission={(submission, decision, rejection) => decision === 'approve' ? handleApprove(submission) : handleReject(submission, rejection)}
+          onReviewSubmission={(submission, decision, rejection, booking) => decision === 'approve' ? handleApprove(submission, booking) : handleReject(submission, rejection)}
           onReviewChange={handleReviewAdChange}
           onOpenReceipt={setSelectedReceipt}
           />

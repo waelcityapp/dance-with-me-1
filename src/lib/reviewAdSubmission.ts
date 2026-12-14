@@ -1,3 +1,5 @@
+import { approvalBooking } from '../../shared/approvalBooking.js';
+export type BookingChoice = { mode: 'off' | 'name_only' | 'priced'; amount: string };
 import { submissionAdContent } from '../../shared/adLanguage.js';
 import { adLifecycleVersion, adRenewalDeadline, hasValidSubmissionEnd, verifiedAdExpiry, dayMs, isAdPurgeLocked, linkedAdSubmission, hasAdPublicationIdentity } from '../../shared/eventExpiry.js';
 import { retainReplacedMedia } from '../utils/cloudinary';
@@ -115,9 +117,11 @@ export async function reviewAdSubmission(
   submissionId: string,
   decision: Decision,
   expected: { kind: ReviewKind; submittedAt: string },
-  options?: { linkedEventId?: string; position?: number; defaultPosition: number },
+  options?: { booking?: BookingChoice; linkedEventId?: string; position?: number; defaultPosition: number },
 ) {
   if (expected.kind === 'renewal') throw new Error('USE_SERVER_RENEWAL_REVIEW');
+  const booking = approvalBooking(options?.booking?.mode, options?.booking?.amount);
+  if (!booking) throw new Error('INVALID_BOOKING_PRICE');
   const requestRef = doc(db, 'ad_submissions', submissionId);
   const newEventId = `ev-ad-${requestRef.id}`;
   const reserved = decision === 'approve' && expected.kind === 'new' && !options?.linkedEventId
@@ -185,6 +189,7 @@ export async function reviewAdSubmission(
     }
     const position = options.position ?? (request.eventData?.position || options.defaultPosition);
     const event = buildPublishedAd(request, eventId, reserved, position, eventDate, expiresAt, reviewedAt, content);
+    Object.assign(event, booking);
     transaction.set(eventRef, sanitizeForFirestore(event));
 
     transaction.update(requestRef, sanitizeForFirestore({

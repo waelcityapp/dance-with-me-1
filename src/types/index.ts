@@ -151,6 +151,7 @@ export interface DanceEvent {
   eventRef?: number;
   staffSettings?: SecurityStaffSettings;
   showBookingButton?: boolean;
+  adminBookingPrice?: number;
   bookingSubtextAr?: string;
   bookingSubtextEn?: string;
   organizerId?: string;

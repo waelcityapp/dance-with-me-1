@@ -5,7 +5,8 @@ import { useMemo, useState, type ReactNode } from 'react';
 import { Check, ChevronDown, FileText, Image as ImageIcon, RefreshCw, X } from 'lucide-react';
 import { resolveSubmissionLanguage } from '../../../shared/adLanguage.js';
 import { getSubcategoriesForCategory } from '../../data/categoriesConfig';
-import { getAdSubmissionReviewKind } from '../../lib/reviewAdSubmission';
+import { approvalBooking } from '../../../shared/approvalBooking.js';
+import { type BookingChoice, getAdSubmissionReviewKind } from '../../lib/reviewAdSubmission';
 import type { AdChangeRequest, AdSubmission, DanceEvent, Language } from '../../types';
 
 export type RequestLoadState = 'loading' | 'ready' | 'error';
@@ -31,7 +32,7 @@ interface Props {
   activeDecision: string | null;
   positions: Record<string, number | ''>;
   onPositionChange: (id: string, value: number | '') => void;
-  onReviewSubmission: (sub: AdSubmission, decision: Decision, rejection?: { reason: string; final: boolean }) => void;
+  onReviewSubmission: (sub: AdSubmission, decision: Decision, rejection?: { reason: string; final: boolean }, booking?: BookingChoice) => void;
   onReviewChange: (request: AdChangeRequest, decision: Decision) => void;
   onOpenReceipt: (url: string) => void;
 }
@@ -160,6 +161,8 @@ function AdPreview({ ad, lang }: { ad?: Partial<AdSubmission>; lang: Language })
 
 function RequestCard({ item, props }: { item: ReviewItem; props: Props }) {
   const [open, setOpen] = useState(false);
+  const [booking, setBooking] = useState<BookingChoice>({ mode: 'off', amount: '' });
+  const validBooking = approvalBooking(booking.mode, booking.amount);
   const [rejectOpen, setRejectOpen] = useState(false);
   const [rejectFinal, setRejectFinal] = useState(false);
   const [rejectReason, setRejectReason] = useState('');
@@ -184,7 +187,8 @@ function RequestCard({ item, props }: { item: ReviewItem; props: Props }) {
   const rejectedDeadline = rejectedNew ? rejectionDeadline(submission) : NaN;
   const decide = (decision: Decision) => {
     if (change) onReviewChange(change, decision);
-    else if (submission) onReviewSubmission(submission, decision, decision === 'reject' && submissionKind === 'new' ? { reason: rejectFinal ? '' : rejectReason.trim(), final: rejectFinal } : undefined);
+    else if (submission) onReviewSubmission(submission, decision, decision === 'reject' && submissionKind === 'new' ? { reason: rejectFinal ? '' : rejectReason.trim(), final: rejectFinal } : undefined,
+      decision === 'approve' && submissionKind === 'new' ? booking : undefined);
   };
 
   return <article id={'admin-request-' + id} aria-label={title} className="min-w-0 rounded-2xl border border-slate-200 bg-white dark:border-neutral-800 dark:bg-neutral-900">
@@ -261,6 +265,26 @@ function RequestCard({ item, props }: { item: ReviewItem; props: Props }) {
               onChange={e => onPositionChange(id, e.currentTarget.value === '' ? '' : e.currentTarget.valueAsNumber)}
               className="mt-1 block h-10 w-24 rounded-lg border border-slate-300 bg-white px-2 text-sm text-slate-900 dark:border-neutral-700 dark:bg-neutral-900 dark:text-white" />
           </label>}
+          {!change && submissionKind === 'new' && <fieldset disabled={Boolean(activeDecision)} className="basis-full rounded-xl border border-amber-300 bg-amber-50/60 p-3 text-sm dark:bg-amber-950/20">
+            <legend className="px-2 font-bold">{lang === 'ar' ? 'إعدادات الحجز عند النشر · للإدارة فقط' : 'Booking at publication · Admin only'}</legend>
+            <div className="flex flex-wrap gap-2">
+              {(['off', 'name_only', 'priced'] as const).map((mode, i) => (
+                <label key={mode} className={`flex cursor-pointer items-center gap-2 rounded-lg border px-3 py-2 ${booking.mode === mode ? 'border-amber-500 bg-amber-100 text-amber-950' : 'border-slate-300 dark:border-neutral-600'}`}>
+                  <input type="radio" name={`booking-${id}`} checked={booking.mode === mode} className="accent-amber-700"
+                    onChange={() => setBooking({ mode, amount: '' })} />
+                  {(lang === 'ar' ? ['بدون حجز', 'حجز بالاسم', 'حجز مدفوع'] : ['No booking', 'Book by name', 'Paid booking'])[i]}
+                </label>
+              ))}
+            </div>
+            {booking.mode === 'priced' && <label className="mt-3 block">
+              {lang === 'ar' ? 'سعر التذكرة المتفق عليه بالجنيه للفرد' : 'Agreed price per person in EGP'}
+              <input inputMode="decimal" dir="ltr" value={booking.amount} placeholder="300" aria-invalid={!validBooking}
+                onChange={e => setBooking({ ...booking, amount: e.target.value })}
+                className="mx-2 mt-1 w-32 rounded-lg border p-2 text-slate-900 bg-white" />
+              {!validBooking && <span className="block mt-1 text-xs text-rose-700 dark:text-rose-300">{lang === 'ar' ? 'أدخل مبلغًا أكبر من صفر، بحد أقصى منزلتين عشريتين.' : 'Enter a positive price with up to two decimal places.'}</span>}
+            </label>}
+            {booking.mode === 'name_only' && <p className="mt-2 text-xs">{lang === 'ar' ? 'لن يطلب الموقع دفعًا أو إيصالًا حتى لو الإعلان فيه سعر.' : 'No payment or receipt, even if the ad lists a price.'}</p>}
+          </fieldset>}
           <div className="ms-auto flex flex-wrap gap-2">
             {!change && submissionKind === 'new' ? <>
               <button type="button" className={`${outlineStyle} text-rose-700 dark:text-rose-300`} disabled={Boolean(activeDecision)} onClick={() => { setRejectFinal(false); setRejectOpen(true); }}>
@@ -272,7 +296,7 @@ function RequestCard({ item, props }: { item: ReviewItem; props: Props }) {
             </> : <button type="button" className={`${outlineStyle} text-rose-700 dark:text-rose-300`} disabled={Boolean(activeDecision)} onClick={() => decide('reject')}>
               <X className="size-4" aria-hidden="true" />{labels.reject}
             </button>}
-            {canApprove && <button type="button" className={`${buttonStyle} bg-emerald-700 text-white hover:bg-emerald-800`} disabled={Boolean(activeDecision)} onClick={() => decide('approve')}>
+            {canApprove && <button type="button" className={`${buttonStyle} bg-emerald-700 text-white hover:bg-emerald-800`} disabled={Boolean(activeDecision) || !validBooking} onClick={() => decide('approve')}>
               <Check className="size-4" aria-hidden="true" />{change || submissionKind !== 'new' ? labels.approveChange : labels.approve}
             </button>}
           </div>
@@ -355,7 +379,7 @@ export function AdRequestsSection(props: Props) {
           {state === 'loading' ? labels.loading : state === 'error' ? labels.error : labels.empty}
         </div>
       : <div className="space-y-3">
-          {visible.map(item => <RequestCard key={item.kind === 'change' ? `change-${item.request.id}` : item.submission.id} item={item} props={props} />)}
+          {visible.map(item => <RequestCard key={item.kind === 'change' ? `change-${item.request.id}` : `ad-${item.submission.id}-${item.submission.submittedAt}`} item={item} props={props} />)}
         </div>}
   </section>;
 }
