@@ -1,10 +1,11 @@
+import { currentTicketPrice } from '../../../shared/offerExpiry.js';
 import { getAdminDb, verifyRequestUser } from '../firebaseAdmin.js';
 import { marketingQuote, findActiveMarketerByCode, resolveBookingRule } from '../marketingRules.js';
 
 function reply(res, status, body) { return res.status(status).json(body); }
 function text(value, max = 160) { return String(value || '').trim().slice(0, max); }
 function eventUnitPrice(event) {
-  const candidates = [event?.adminBookingPrice, event?.ticketPrice, event?.price, event?.priceAr, event?.priceEn];
+  const candidates = [currentTicketPrice(event), event?.ticketPrice, event?.price, event?.priceAr, event?.priceEn];
   for (const candidate of candidates) {
     if (typeof candidate === 'number' && Number.isFinite(candidate) && candidate >= 0) return candidate;
     const match = String(candidate || '').replace(/,/g, '').match(/\d+(?:\.\d+)?/);

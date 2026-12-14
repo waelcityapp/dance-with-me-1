@@ -209,7 +209,7 @@ export const AdminEditEventPage: React.FC<AdminEditEventPageProps> = ({ onComple
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!editingEvent) return;
-    const prices = ticketOffer(offer.amount, offer.discount, true);
+    const prices = ticketOffer(offer.amount, offer.discount, true, offer);
     if (showBookingButton && !prices) return alert(lang === 'ar' ? 'راجع أسعار الحجز' : 'Check ticket prices');
     setIsSubmitting(true);
     try {

@@ -163,7 +163,7 @@ function AdPreview({ ad, lang }: { ad?: Partial<AdSubmission>; lang: Language })
 function RequestCard({ item, props }: { item: ReviewItem; props: Props }) {
   const [open, setOpen] = useState(false);
   const [booking, setBooking] = useState<BookingChoice>({ mode: 'off', amount: '' });
-  const validBooking = booking.mode === 'priced' ? ticketOffer(booking.amount, booking.discount) : approvalBooking(booking.mode);
+  const validBooking = booking.mode === 'priced' ? ticketOffer(booking.amount, booking.discount, false, booking) : approvalBooking(booking.mode);
   const [rejectOpen, setRejectOpen] = useState(false);
   const [rejectFinal, setRejectFinal] = useState(false);
   const [rejectReason, setRejectReason] = useState('');

@@ -1,4 +1,5 @@
-import { OfferPrice } from '../BookingOffer';
+import { offerExpired } from '../../../shared/offerExpiry.js';
+import { OfferPrice, useOfferExpired } from '../BookingOffer';
 import { byName } from '../../../shared/approvalBooking.js';
 import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
@@ -33,9 +34,24 @@ export const BookingModal: React.FC = () => {
   const [customerDiscount, setCustomerDiscount] = useState(0);
   const [quoteWarning, setQuoteWarning] = useState(false);
 
+  const localExpired = useOfferExpired(selectedBookingEvent);
+  const [serverExpired, setServerExpired] = useState(false);
+  const [accepted, setAccepted] = useState(false);
+  const expired = localExpired || serverExpired;
+  const needsConsent = expired && !accepted;
+  useEffect(() => {
+    if (!needsConsent) return;
+    setReceiptImage(null);
+    setCustomerDiscount(0);
+    setMarketerCodeStatus('idle');
+    setQuoteWarning(false);
+  }, [needsConsent]);
+
   // Reset local state when modal opens/closes
   useEffect(() => {
     if (selectedBookingEvent) {
+      setServerExpired(false);
+      setAccepted(offerExpired(selectedBookingEvent));
       setName('');
       setPhone('');
       setIndividuals(1);
@@ -90,13 +106,13 @@ export const BookingModal: React.FC = () => {
   }, [selectedBookingEvent]);
 
   useEffect(() => {
-    if (!selectedBookingEvent || marketerCodeStatus !== 'valid' || !marketerCodeInput.trim()) return;
+    if (needsConsent || !selectedBookingEvent || marketerCodeStatus !== 'valid' || !marketerCodeInput.trim()) return;
     let cancelled = false;
     fetchMarketingQuote(marketerCodeInput.trim(), selectedBookingEvent.id, individuals)
       .then((quote) => { if (!cancelled) { setCustomerDiscount(quote.customerDiscount); setQuoteWarning(quote.ruleReason === 'no_applicable_rule'); } })
       .catch(() => { if (!cancelled) { setCustomerDiscount(0); setQuoteWarning(true); setMarketerCodeStatus('invalid'); } });
     return () => { cancelled = true; };
-  }, [individuals, marketerCodeStatus, marketerCodeInput, selectedBookingEvent?.id]);
+  }, [needsConsent, individuals, marketerCodeStatus, marketerCodeInput, selectedBookingEvent?.id]);
 
   if (!selectedBookingEvent || selectedBookingEvent.showBookingButton !== true) return null;
 
@@ -108,7 +124,7 @@ export const BookingModal: React.FC = () => {
     return val;
   };
 
-  const basePrice = selectedBookingEvent.adminBookingPrice ?? parsePrice(selectedBookingEvent.priceAr, selectedBookingEvent.priceEn);
+  const basePrice = (expired ? selectedBookingEvent.bookingOriginalPrice : selectedBookingEvent.adminBookingPrice) ?? parsePrice(selectedBookingEvent.priceAr, selectedBookingEvent.priceEn);
   const nameOnlyBooking = byName(selectedBookingEvent);
   const totalAmount = Math.round(basePrice * individuals * 100) / 100;
   const customerTotal = Math.max(0, totalAmount - customerDiscount);
@@ -116,7 +132,7 @@ export const BookingModal: React.FC = () => {
   const isPhoneValid = phone.trim().length >= 11 && /^\d+$/.test(phone.trim());
   const isNameValid = name.trim().split(' ').filter(Boolean).length >= 2;
   const isMarketerCodeValid = !marketerCodeInput.trim() || (marketerCodeStatus === 'valid' && !quoteWarning);
-  const isFormValid = (nameOnlyBooking || (basePrice > 0 && receiptImage !== null && isMarketerCodeValid)) && isNameValid && isPhoneValid && !isSubmitting;
+  const isFormValid = !needsConsent && (nameOnlyBooking || (basePrice > 0 && receiptImage !== null && isMarketerCodeValid)) && isNameValid && isPhoneValid && !isSubmitting;
 
   const INSTAPAY_LINK = 'https://ipn.eg/S/wael1011/instapay/2dvaYQ';
   const INSTAPAY_HANDLE = 'wael1011@instapay';
@@ -131,6 +147,7 @@ export const BookingModal: React.FC = () => {
     try {
       await validateMarketerCode(code);
       const quote = await fetchMarketingQuote(code, selectedBookingEvent.id, individuals);
+      if (!expired && offerExpired(selectedBookingEvent)) return;
       setCustomerDiscount(quote.customerDiscount);
       setQuoteWarning(quote.ruleReason === 'no_applicable_rule');
       setMarketerCodeStatus('valid');
@@ -228,7 +245,12 @@ export const BookingModal: React.FC = () => {
   };
 
   const handleSubmit = async () => {
-    if (!isFormValid) return;
+    const lostOffer = () => {
+      if (expired || !offerExpired(selectedBookingEvent)) return false;
+      setServerExpired(true);
+      return true;
+    };
+    if (!isFormValid || lostOffer()) return;
 
     const confirmMessage = nameOnlyBooking
       ? (isArabic ? 'هل تريد إرسال طلب الحجز باسمك ورقم هاتفك وعدد الأفراد؟ لا يوجد سعر أو طلب دفع لهذا الحجز حالياً.' : 'Send your booking request with your name, phone and number of people? No price or payment is requested at this stage.')
@@ -237,7 +259,7 @@ export const BookingModal: React.FC = () => {
       : `⚠️ Important Cancellation & Refund Policy Alert:\n\n1. You can cancel at any time and get a refund minus a 5% administrative fee.\n2. You are NOT allowed to cancel or request a refund if there are 48 hours or less remaining until the event starts.\n\nDo you agree to these terms and wish to proceed with the booking?`;
 
     const confirmed = await triggerConfirm(confirmMessage);
-    if (!confirmed) {
+    if (!confirmed || lostOffer()) {
       return;
     }
 
@@ -245,6 +267,7 @@ export const BookingModal: React.FC = () => {
 
     try {
       const receiptForBooking = nameOnlyBooking ? '' : await uploadReceiptForBooking(receiptImage!);
+      if (lostOffer()) return;
       const result = await submitBooking({
         eventId: selectedBookingEvent.id,
         bookingOccurrenceId: selectedBookingEvent.bookingOccurrenceId,
@@ -267,6 +290,11 @@ export const BookingModal: React.FC = () => {
         alert(lang === 'ar' ? 'حدث خطأ أثناء إرسال الحجز، يرجى المحاولة لاحقاً.' : 'An error occurred while sending booking, please try again.');
       }
     } catch (err) {
+      if (err instanceof Error && err.message === 'OFFER_EXPIRED') {
+        setAccepted(false);
+        setServerExpired(true);
+        return;
+      }
       console.error(err);
       alert(lang === 'ar' ? 'حدث خطأ غير متوقع.' : 'An unexpected error occurred.');
     } finally {
@@ -303,7 +331,17 @@ export const BookingModal: React.FC = () => {
 
         {/* Modal Content */}
         <div className="p-4 sm:p-6 max-h-[80vh] overflow-y-auto">
-          {!bookingResult ? (
+          {!bookingResult && needsConsent ? (
+            <section role="alert" className="space-y-4 text-center text-neutral-900 dark:text-white">
+              <h3 className="font-bold">{isArabic ? 'انتهى الخصم أثناء الحجز' : 'The offer expired during booking'}</h3>
+              <p>{isArabic ? 'سعر الفرد الآن' : 'Price per ticket now'} {basePrice} {isArabic ? 'ج.م' : 'EGP'} × {individuals} = <strong>{totalAmount} {isArabic ? 'ج.م' : 'EGP'}</strong></p>
+              <p>{isArabic ? 'راجع المبلغ قبل المتابعة. لو حوّلت بالفعل، تواصل مع الإدارة قبل أي تحويل إضافي.' : 'Check the amount. If you already paid, contact support before sending more money.'}</p>
+              {isSubmitting ? <p>{isArabic ? 'جارٍ التحقق من الطلب…' : 'Checking request…'}</p> : <>
+                <button type="button" className="block w-full rounded-xl bg-amber-400 p-3 font-bold text-black" onClick={() => setAccepted(true)}>{isArabic ? 'أوافق على السعر الجديد وأتابع' : 'Accept new price and continue'}</button>
+                <button type="button" onClick={() => setSelectedBookingEvent(null)}>{isArabic ? 'إلغاء الحجز' : 'Cancel booking'}</button>
+              </>}
+            </section>
+          ) : !bookingResult ? (
             <div className="space-y-6">
               {/* Event Info Card */}
               <div className="flex gap-4 p-4 bg-neutral-50 dark:bg-zinc-950/50 rounded-xl border border-neutral-200 dark:border-zinc-800/80 relative overflow-hidden">
@@ -340,7 +378,7 @@ export const BookingModal: React.FC = () => {
                     </span>
                     {!nameOnlyBooking && <span className="flex items-center gap-1">
                       <DollarSign className="w-3.5 h-3.5 text-neutral-400 dark:text-zinc-500" />
-                      {selectedBookingEvent.adminBookingPrice != null ? <OfferPrice event={selectedBookingEvent} lang={lang} note /> : isArabic ? (selectedBookingEvent.priceAr || selectedBookingEvent.priceEn || 'السعر غير محدد') : (selectedBookingEvent.priceEn || selectedBookingEvent.priceAr || 'Price not specified')}
+                      {selectedBookingEvent.adminBookingPrice != null ? <OfferPrice event={serverExpired ? { adminBookingPrice: basePrice } : selectedBookingEvent} lang={lang} note /> : isArabic ? (selectedBookingEvent.priceAr || selectedBookingEvent.priceEn || 'السعر غير محدد') : (selectedBookingEvent.priceEn || selectedBookingEvent.priceAr || 'Price not specified')}
                     </span>}
                   </div>
                 </div>

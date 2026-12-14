@@ -422,7 +422,7 @@ export const AdminPanel: React.FC = () => {
   const [adminIsWeeklyPromo, setAdminIsWeeklyPromo] = useState(false);
   const [adminIsFeatured, setAdminIsFeatured] = useState(true);
   const [adminOffer, setAdminOffer] = useState<OfferInput>({ amount: '' });
-  const adminPrices = ticketOffer(adminOffer.amount, adminOffer.discount, true);
+  const adminPrices = ticketOffer(adminOffer.amount, adminOffer.discount, true, adminOffer);
   const [adminShowBookingButton, setAdminShowBookingButton] = useState(false);
   const [adminShowViewsCount, setAdminShowViewsCount] = useState(false);
   const [adminBookingSubtextAr, setAdminBookingSubtextAr] = useState('');

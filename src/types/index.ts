@@ -153,6 +153,9 @@ export interface DanceEvent {
   showBookingButton?: boolean;
   adminBookingPrice?: number | null;
   bookingOriginalPrice?: number;
+  offerDate?: string;
+  offerTime?: string;
+  offerEndsAt?: number;
   bookingSubtextAr?: string;
   bookingSubtextEn?: string;
   organizerId?: string;

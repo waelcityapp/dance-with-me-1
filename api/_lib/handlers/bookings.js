@@ -1,3 +1,4 @@
+import { currentTicketPrice, offerExpired } from '../../../shared/offerExpiry.js';
 import { notifyAdmins } from './admin-alerts.js';
 import { adSubmissionId, getPublishedAdState, isAdPurgeLocked, linkedAdSubmission } from '../../../shared/eventExpiry.js';
 import { bookingOccurrenceId, isBookingForOccurrence } from '../../../shared/bookingOccurrence.js';
@@ -15,7 +16,7 @@ function cleanId(value, field) {
 }
 function text(value, max = 300) { return String(value || '').trim().slice(0, max); }
 function eventUnitPrice(event) {
-  const candidates = [event?.adminBookingPrice, event?.ticketPrice, event?.price, event?.priceAr, event?.priceEn];
+  const candidates = [currentTicketPrice(event), event?.ticketPrice, event?.price, event?.priceAr, event?.priceEn];
   for (const candidate of candidates) {
     if (typeof candidate === 'number' && Number.isFinite(candidate) && candidate >= 0) return candidate;
     const normalized = String(candidate || '').replace(/,/g, '');
@@ -154,6 +155,8 @@ export default async function handler(req, res) {
       if (occurrence !== bookingOccurrenceId(incoming)) return reply(res, 409, { error: 'EVENT_UNAVAILABLE' });
       const quantity = Math.max(1, Math.min(20, Math.trunc(Number(incoming.numberOfIndividuals || 1))));
       const unitPrice = eventUnitPrice(event);
+      if (offerExpired(event) && incoming.eventPrice !== event.bookingOriginalPrice)
+        return reply(res, 409, { error: 'OFFER_EXPIRED' });
       const nameOnlyBooking = event.adminBookingPrice != null ? unitPrice === 0 : !String(event.priceAr || event.priceEn || event.price || event.ticketPrice || '').trim();
       if (incoming.bookingMode && incoming.bookingMode !== (nameOnlyBooking ? 'name_only' : 'priced')) return reply(res, 409, { error: 'BOOKING_PRICE_CHANGED' });
       if (!nameOnlyBooking && unitPrice <= 0) return reply(res, 400, { error: 'EVENT_PRICE_INVALID' });
@@ -207,6 +210,8 @@ export default async function handler(req, res) {
         const current = await tx.get(bookingRef);
         if (current.exists) return;
         const latestEvent = (await tx.get(eventRef)).data();
+        if (offerExpired(latestEvent) && latestEvent.bookingOriginalPrice !== unitPrice) throw new Error('OFFER_EXPIRED');
+        if (eventUnitPrice(latestEvent) !== unitPrice) throw new Error('BOOKING_PRICE_CHANGED');
         if (getPublishedAdState(latestEvent) !== 'active' || latestEvent.showBookingButton !== true
           || latestEvent.adminBookingPrice !== event.adminBookingPrice || occurrence !== bookingOccurrenceId(latestEvent)) throw new Error('EVENT_UNAVAILABLE');
         tx.create(bookingRef, booking);
@@ -278,7 +283,7 @@ export default async function handler(req, res) {
   } catch (error) {
     const message = error instanceof Error ? error.message : 'UNKNOWN_ERROR';
     const status = message === 'UNAUTHENTICATED' ? 401 : message === 'FORBIDDEN' ? 403 : message === 'BOOKING_NOT_FOUND' ? 404
-      : message.startsWith('INVALID_') ? 400 : ['EVENT_UNAVAILABLE', 'TICKET_OTHER_OCCURRENCE', 'BOOKING_NOT_APPROVED'].includes(message) ? 409 : 500;
+      : message.startsWith('INVALID_') ? 400 : ['OFFER_EXPIRED', 'BOOKING_PRICE_CHANGED', 'EVENT_UNAVAILABLE', 'TICKET_OTHER_OCCURRENCE', 'BOOKING_NOT_APPROVED'].includes(message) ? 409 : 500;
     return reply(res, status, { error: message });
   }
 }

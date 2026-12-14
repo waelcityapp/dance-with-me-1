@@ -1,3 +1,4 @@
+import { offerDeadline } from './offerExpiry.js';
 // Zero means name-only. Missing prices retain legacy behavior.
 export function approvalBooking(mode = 'off', amount = '') {
   if (mode === 'off') return { showBookingButton: false };
@@ -12,7 +13,17 @@ export function byName(event) {
     : !event.priceAr?.trim() && !event.priceEn?.trim();
 }
 
-export function ticketOffer(amount, discount = '', optional = false) {
+export function ticketOffer(amount, discount = '', optional = false, schedule) {
+  const prices = parseOffer(amount, discount, optional);
+  if (!prices || !schedule) return prices;
+  const offerDate = prices.bookingOriginalPrice ? schedule.offerDate || '' : '';
+  const offerTime = offerDate ? schedule.offerTime || '' : '';
+  const offerEndsAt = offerDeadline(offerDate, offerTime);
+  if (!Number.isFinite(offerEndsAt)) return null;
+  return { ...prices, offerDate, offerTime, offerEndsAt };
+}
+
+function parseOffer(amount, discount, optional) {
   if (optional && !amount.trim() && !discount.trim()) return {};
   if (optional && ['0', '٠'].includes(amount.trim()) && !discount.trim())
     return { adminBookingPrice: 0, bookingOriginalPrice: 0 };

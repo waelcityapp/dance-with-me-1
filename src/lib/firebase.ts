@@ -1134,12 +1134,15 @@ export async function createBookingToFirestore(booking: EventBooking): Promise<E
       body: JSON.stringify({ action: 'save', booking: sanitizeForFirestore(booking) }),
     });
     if (!response.ok) {
-      console.error('Booking API rejected request:', response.status, await response.text());
+      const failure = await response.json().catch(() => ({}));
+      if (failure.error === 'OFFER_EXPIRED') throw new Error('OFFER_EXPIRED');
+      console.error('Booking API rejected request:', response.status, failure.error);
       return null;
     }
     const result = await response.json();
     return result.booking as EventBooking;
   } catch (error) {
+    if (error instanceof Error && error.message === 'OFFER_EXPIRED') throw error;
     console.error('Error creating booking:', error);
     return null;
   }
