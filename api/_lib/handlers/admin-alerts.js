@@ -1,3 +1,4 @@
+import { deliverPush } from '../pushRetry.js';
 import { isPublicBroadcast } from '../../../shared/publicNotifications.js';
 import { createHash } from 'node:crypto';
 import webPush from 'web-push';
@@ -58,10 +59,10 @@ export async function notifyAdmins(db, kind, key, uid, options = {}) {
       const sub = validatedSubscription(device.subscription);
       if (!sub || doc.id !== digest(sub.endpoint) || !await authorized(db, device.uid, options.lookup || lookup, device.session)) return;
       // Opaque wake-up only. Neither the request nor its details go to the lock screen.
-      await (options.send || webPush.sendNotification)(sub, JSON.stringify({ adminWake: id, binding: device.binding }), {
+      await deliverPush(() => (options.send || webPush.sendNotification)(sub, JSON.stringify({ adminWake: id, binding: device.binding }), {
         TTL: 600, timeout: 5000, vapidDetails: { subject: 'mailto:support@cityeve.online',
           publicKey: env.VAPID_PUBLIC_KEY, privateKey: env.VAPID_PRIVATE_KEY }
-      });
+      }));
     } catch (err) {
       console.warn('Admin alert unavailable', err.statusCode || err.code || 'delivery');
     }

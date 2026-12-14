@@ -1,3 +1,4 @@
+import { deliverPush } from '../pushRetry.js';
 import { createHash } from 'node:crypto';
 import webPush from 'web-push';
 import { eventSupportsLanguage } from '../../../shared/adLanguage.js';
@@ -136,7 +137,7 @@ export function createPushHandlers({ getDb = getAdminDb, verifyUser = verifyRequ
           tag: boundedText(tag, undefined),
         };
         try {
-          await send(item.subscription, payload, vapid);
+          await deliverPush(() => send(item.subscription, payload, vapid));
           sentCount++;
         } catch (error) {
           failCount++;
