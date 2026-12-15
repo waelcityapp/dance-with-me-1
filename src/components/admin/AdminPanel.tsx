@@ -1,3 +1,4 @@
+import { isStaffAlert } from '../../../shared/publicNotifications.js';
 import { GoogleAnalyticsReport } from './GoogleAnalyticsReport';
 import { OfferFields, type OfferInput } from '../BookingOffer';
 import { ticketOffer } from '../../../shared/approvalBooking.js';
@@ -126,7 +127,7 @@ export const AdminPanel: React.FC = () => {
     events, adVisibilityNow, togglePauseEvent,
     adminSelectedUserId,
     setAdminSelectedUserId,
-    notifications, 
+    notifications, refreshAdminInbox, markNotificationRead,
     supportMessages, 
     replyToSupportMessage, 
     cleanUpDuplicateAds, 
@@ -140,6 +141,7 @@ export const AdminPanel: React.FC = () => {
     deleteBooking,
     triggerConfirm
   } = useApp();
+  const staffAlerts = notifications.filter(item => isStaffAlert(item, user));
   const [submissions, setSubmissions] = useState<AdSubmission[]>([]);
   const [adChangeRequests, setAdChangeRequests] = useState<AdChangeRequest[]>([]);
   const [showChanges, setShowChanges] = useState(false);
@@ -2126,6 +2128,24 @@ export const AdminPanel: React.FC = () => {
       ) : (
         <div className="space-y-6 animate-fadeIn">
           {user?.isAdmin && <AdminDevice uid={user.id} lang={lang} pushEnabled={pushEnabled} />}
+          {user?.isAdmin && <details className="rounded-xl border border-amber-500/30 bg-white text-neutral-900 dark:bg-neutral-900 dark:text-white"
+            onToggle={event => { if (event.currentTarget.open) refreshAdminInbox(); }}>
+            <summary className="cursor-pointer p-4 font-bold">
+              {lang === 'ar' ? 'تنبيهات الطلبات والنشر والحضور' : 'Requests, publication and attendance'} ({staffAlerts.filter(n => !n.read).length})
+            </summary>
+            <div className="max-h-80 overflow-y-auto px-4 pb-3 text-sm">
+              {!staffAlerts.length && <p>{lang === 'ar' ? 'لا توجد تنبيهات حاليًا' : 'No alerts yet'}</p>}
+              {staffAlerts.map(n => <article className="border-t border-neutral-500/30 py-3 break-words" key={(n.adminTarget ? 'request:' : 'notice:') + n.id}>
+                <strong>{lang === 'ar' ? n.titleAr : n.titleEn}</strong>
+                <p className="my-1">{lang === 'ar' ? n.messageAr : n.messageEn}</p>
+                <div className="flex flex-wrap gap-3 text-xs">
+                  <time dateTime={n.date}>{new Date(n.date).toLocaleString(lang === 'ar' ? 'ar-EG' : 'en-GB')}</time>
+                  {n.adminTarget && <a className="underline" href={'/?adminAlert=' + encodeURIComponent(n.id)}>{lang === 'ar' ? 'فتح الطلب' : 'Open request'}</a>}
+                  {!n.read && <button type="button" className="underline" onClick={() => void markNotificationRead(n)}>{lang === 'ar' ? 'تحديد كمقروء' : 'Mark read'}</button>}
+                </div>
+              </article>)}
+            </div>
+          </details>}
           {/* Executive Top Banner */}
           <motion.div
             initial={{ opacity: 0, y: -8 }}

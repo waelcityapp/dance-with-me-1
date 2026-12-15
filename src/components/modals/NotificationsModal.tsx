@@ -98,10 +98,10 @@ export const NotificationsModal: React.FC<NotificationsModalProps> = ({ isOpen, 
               </div>
               <div>
                 <h3 className="font-extrabold text-white text-base tracking-tight">
-                  {lang === 'ar' ? 'تنبيهات مجتمع الرقص الفورية' : 'Dance Alerts & News'}
+                  {lang === 'ar' ? 'تنبيهات الإدارة' : 'Admin announcements'}
                 </h3>
                 <p className="text-[11px] text-neutral-400 font-medium">
-                  {lang === 'ar' ? 'أحدث أخبار الحفلات، الكورسات والرحلات' : 'Instant updates on parties, bootcamps & trips'}
+                  {lang === 'ar' ? 'رسائل عامة لكل مستخدمي CityEve' : 'Public messages for all CityEve users'}
                 </p>
               </div>
             </div>
@@ -216,7 +216,7 @@ export const NotificationsModal: React.FC<NotificationsModalProps> = ({ isOpen, 
                   {lang === 'ar' ? 'صندوق الوارد فارغ' : 'Inbox is Clean'}
                 </h4>
                 <p className="text-xs text-neutral-400 max-w-xs mx-auto">
-                  {lang === 'ar' ? 'لا توجد إشعارات أو تنبيهات نشطة حالياً. بمجرد توفر حفل جديد ستظهر هنا فوراً!' : 'No active alerts at the moment. As soon as a new social is posted, you will see it here.'}
+                  {lang === 'ar' ? 'لا توجد تنبيهات عامة من الإدارة حاليًا.' : 'No announcements from the admin team yet.'}
                 </p>
               </div>
             ) : (
@@ -277,8 +277,6 @@ export const NotificationsModal: React.FC<NotificationsModalProps> = ({ isOpen, 
                         className="mt-2 me-3 inline-flex items-center gap-1 rounded-lg border border-amber-400/40 px-2 py-1 text-xs font-bold text-amber-300 hover:bg-amber-500/10">
                         <Check className="h-4 w-4" />{isRtl ? 'تحديد كمقروء' : 'Mark as read'}
                       </button>}
-                      {!selection && notif.adminTarget && user?.isAdmin && <a className="mt-2 inline-block text-sm underline text-amber-400"
-                        href={'/?adminAlert=' + encodeURIComponent(notif.id)}>{lang === 'ar' ? 'فتح الطلب' : 'Open request'}</a>}
                     </div>
                   </motion.div>
                 );
@@ -289,8 +287,8 @@ export const NotificationsModal: React.FC<NotificationsModalProps> = ({ isOpen, 
           {/* Footer Notice */}
           <div className="p-3.5 bg-neutral-950/90 text-center text-[10px] font-bold text-neutral-500 border-t border-white/5 shrink-0">
             {lang === 'ar'
-              ? '📢 يتم تحديث البيانات فورياً فور النشر والموافقة على الإعلانات'
-              : '📢 Alerts are delivered instantly upon event posting and admin approval'}
+              ? 'تابع حالة إعلاناتك وحجوزاتك من الإشعارات الشخصية أسفل الصفحة.'
+              : 'Check personal notifications below for ad and booking updates.'}
           </div>
         </motion.div>
       </div>
