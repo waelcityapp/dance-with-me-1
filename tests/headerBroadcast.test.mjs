@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { isHeaderBroadcast, isLiveBroadcast, isStaffAlert } from '../shared/publicNotifications.js';
+import { generalAlertId, eventAlertId, isHeaderBroadcast, isLiveBroadcast, isStaffAlert } from '../shared/publicNotifications.js';
 import { isNotificationForUser } from '../src/lib/liveNotifications.ts';
 
 const general = { id:'notif_admin_123', date:'2026-12-15', publicAnnouncement:true, type:'system' };
@@ -27,4 +27,15 @@ test('staff view separates request and publication alerts from personal approval
   assert.ok(!isStaffAlert(approval, {...staff,id:'other'}));
   assert.ok(!isStaffAlert(approval, {id:'owner'}));
   assert.ok(!isStaffAlert({...approval,id:'notif_appr_123_3887'}, staff));
+});
+
+test('general and event senders stay distinct regardless of icon or linked event', () => {
+  const item = {...general, id:generalAlertId()};
+  assert.ok(isHeaderBroadcast(item));
+  for (const id of [eventAlertId(), 'notif_admin_', 'notif_admin_34x', undefined]) {
+    assert.ok(!isHeaderBroadcast({...item, id}));
+  }
+  for (const key of ['targetEventId','relatedEventId']) {
+    assert.ok(!isHeaderBroadcast({...item, [key]:'3887'}));
+  }
 });

@@ -3,7 +3,7 @@ import { ChevronDown, Trash2 } from 'lucide-react';
 import type { NotificationItem } from '../../types';
 import { adminApi } from '../../lib/adminAlerts';
 import { isCityEvePublicHost } from '../../utils/seoUrl';
-import { isPublicBroadcast } from '../../../shared/publicNotifications.js';
+import { isHeaderBroadcast } from '../../../shared/publicNotifications.js';
 
 type Props = {
   items: NotificationItem[];
@@ -17,7 +17,7 @@ export function PublicNotifications({ items, lang, confirm }: Props) {
   const [checked, setChecked] = useState<Set<string>>(new Set());
   const [busy, setBusy] = useState(false);
   const [result, setResult] = useState('');
-  const broadcasts = items.filter(isPublicBroadcast);
+  const broadcasts = items.filter(isHeaderBroadcast);
   const selected = broadcasts.filter(item => checked.has(item.id));
   const warning = preview
     ? (ar ? 'قاعدة البيانات مشتركة. الحذف هنا يزيل الإشعارات من الموقع الرئيسي أيضًا.' : 'Shared database. Deleting here also removes notifications on the live site.')
