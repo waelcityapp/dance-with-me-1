@@ -1,4 +1,4 @@
-import { isStaffAlert } from '../../../shared/publicNotifications.js';
+import { generalAlertId, isStaffAlert } from '../../../shared/publicNotifications.js';
 import { GoogleAnalyticsReport } from './GoogleAnalyticsReport';
 import { OfferFields, type OfferInput } from '../BookingOffer';
 import { ticketOffer } from '../../../shared/approvalBooking.js';
@@ -1628,7 +1628,7 @@ export const AdminPanel: React.FC = () => {
     setReport(null);
     setNotifSending(true);
     try {
-      const notificationId = `notif_admin_${Date.now()}`;
+      const notificationId = generalAlertId();
       const saved = await saveNotificationToFirestore({
         id: notificationId,
         publicAnnouncement: true,

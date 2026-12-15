@@ -1,8 +1,12 @@
 // A successful web-push request means provider acceptance, not device delivery.
-export function broadcastReport(saved, push, lang) {
+export function broadcastReport(saved, push, lang, source = 'general') {
   const ar = lang === 'ar';
-  const inbox = saved
-    ? (ar ? 'حُفظ الإشعار في الموقع.' : 'Saved in the notification center.')
+  const inbox = source === 'event'
+    ? (saved
+      ? (ar ? 'حُفظ تنبيه الإعلان. لن يظهر في جرس التنبيهات العامة.' : 'Event alert saved. It will not appear in the public notification bell.')
+      : (ar ? 'تعذّر حفظ تنبيه الإعلان.' : 'Could not save the event alert.'))
+    : saved
+    ? (ar ? 'حُفظ التنبيه في جرس الإشعارات العامة.' : 'Saved in the public notification bell.')
     : (ar ? 'تعذّر حفظ الإشعار في الموقع.' : 'Could not save the in-app notification.');
   const report = (status, message) => ({ status, inbox, message });
   if (push === null) return report(saved ? 'success' : 'error', ar ? 'لم تطلب إرسالًا للأجهزة.' : 'Device push was not requested.');

@@ -1,5 +1,5 @@
 import { deliverPush } from '../pushRetry.js';
-import { isPublicBroadcast } from '../../../shared/publicNotifications.js';
+import { isHeaderBroadcast } from '../../../shared/publicNotifications.js';
 import { createHash } from 'node:crypto';
 import webPush from 'web-push';
 import { admin, getAdminApp, getAdminDb, isAdminProfile, verifyRequestUser } from '../firebaseAdmin.js';
@@ -114,7 +114,8 @@ export function adminAlertsHandler({ getDb = getAdminDb, verify = verifyRequestU
           const docs = await Promise.all(refs.map(ref => tx.get(ref)));
           const eligible = docs.every((doc, index) => {
             const current = doc.data();
-            return isPublicBroadcast(current) && current.date === selected[index].date;
+            return current?.date === selected[index].date
+              && isHeaderBroadcast({ ...current, id: refs[index].id });
           });
           if (!eligible) return false;
           for (const ref of refs) tx.delete(ref);

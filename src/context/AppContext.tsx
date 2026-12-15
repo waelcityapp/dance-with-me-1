@@ -1,4 +1,4 @@
-import { isHeaderBroadcast } from '../../shared/publicNotifications.js';
+import { isHeaderBroadcast, isLiveBroadcast } from '../../shared/publicNotifications.js';
 import { serializeProfile } from '../../shared/signupGuard';
 import { showInterest } from '../lib/pushPrompt';
 import { recordEventView } from '../lib/useViewCount';
@@ -8,7 +8,7 @@ import { isLocalQa } from '../lib/localQa';
 import { adminApi, detachAdminDevice } from '../lib/adminAlerts';
 import { requestedEventId, requestedLanguage } from '../utils/seoUrl';
 import { adDisplayTier } from '../../shared/adPricing.js';
-import { adLanguageForDisplay, eventSupportsLanguage, resolveEventLanguage } from '../../shared/adLanguage.js';
+import { adLanguageForDisplay, eventSupportsLanguage } from '../../shared/adLanguage.js';
 import { reserveAdReference } from '../lib/adChangeRequests';
 import { adLifecycleVersion, adRenewalDeadline, getPublishedAdState, verifiedAdExpiry } from '../../shared/eventExpiry.js';
 import { recordAdReportAction } from '../lib/adReporting';
@@ -105,7 +105,6 @@ interface AppContextType {
   notifications: NotificationItem[];
   bellNotifications: NotificationItem[];
   dismissNotifications: (items: NotificationItem[]) => Promise<void>;
-  setNotifications: React.Dispatch<React.SetStateAction<NotificationItem[]>>;
   activePushToast: NotificationItem | null;
   setActivePushToast: (item: NotificationItem | null) => void;
   triggerPushToast: (item: NotificationItem) => void;
@@ -774,7 +773,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
       const viewer = notificationViewer.current;
       const incoming = newNotifications.filter(item =>
-        (item.userId || isHeaderBroadcast(item)) && isNotificationForUser(item, viewer.userId, viewer.lang, viewer.isAdmin));
+        (item.userId || isLiveBroadcast(item)) && isNotificationForUser(item, viewer.userId, viewer.lang, viewer.isAdmin));
       if (!incoming.length) return;
       triggerPushToast(incoming[0]);
       if (deviceAlertsEnabled()) {
@@ -1346,25 +1345,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     if (createdEvent.adType !== 'vip') return;
     const arabic = eventSupportsLanguage(createdEvent, 'ar');
     const english = eventSupportsLanguage(createdEvent, 'en');
-    const notification: NotificationItem = {
-      id: `notif-new-${createdEvent.id}`,
-      publicAnnouncement: true,
-      contentLangMode: resolveEventLanguage(createdEvent).mode ?? undefined,
+    void sendBroadcastPushNotification({
       titleAr: arabic ? `🔥 إعلان جديد: ${createdEvent.titleAr}` : '',
       titleEn: english ? `🔥 New ad: ${createdEvent.titleEn}` : '',
-      messageAr: arabic ? createdEvent.descriptionAr : '',
-      messageEn: english ? createdEvent.descriptionEn : '',
-      date: new Date().toISOString(),
-      read: false,
-      type: 'new_party',
-      relatedEventId: createdEvent.id,
-    };
-
-    void sendBroadcastPushNotification({
-      titleAr: notification.titleAr, titleEn: notification.titleEn,
-      bodyAr: notification.messageAr, bodyEn: notification.messageEn,
+      bodyAr: arabic ? createdEvent.descriptionAr : '',
+      bodyEn: english ? createdEvent.descriptionEn : '',
       image: createdEvent.mediaType === 'video' ? createdEvent.thumbnailUrl : createdEvent.mediaUrl,
-      eventId: createdEvent.id, tag: notification.id,
+      eventId: createdEvent.id, tag: `notif-new-${createdEvent.id}`,
     }).then(result => {
       if (!result.success) console.warn('VIP notification failed:', result.error);
     });
@@ -1548,7 +1535,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       notifications,
       bellNotifications,
       dismissNotifications,
-      setNotifications,
       activePushToast: activePushToast && receiptKeys?.has('hidden:' + receiptKey(activePushToast)) ? null : activePushToast,
       setActivePushToast,
       triggerPushToast,

@@ -132,14 +132,14 @@ test('only confirmed public IDs are deleted, never new arrivals or either privat
   const { put, call, tables } = fixture();
   const date = '2026-12-13T12:00:00Z';
   const broadcast = { publicAnnouncement: true, date, type: 'system' };
-  for (const id of ['one','two','three','new']) put('notifications', id, broadcast);
+  for (const id of ['notif_admin_1','notif_admin_2','notif_admin_3','notif_admin_4']) put('notifications', id, broadcast);
   put('notifications', 'personal', { userId: 'customer', date });
   put('notifications', 'admin', { type: 'system', date });
-  put('admin_inbox', 'one', { adminTarget: { kind: 'booking' } });
+  put('admin_inbox', 'notif_admin_1', { adminTarget: { kind: 'booking' } });
   const remove = (...ids) => call('boss', 'delete-public', { selected: ids.map(id => ({ id, date })) });
-  assert.equal((await remove('one')).body.deleted, 1);
-  assert.equal((await remove('two','three')).body.deleted, 2);
-  assert.deepEqual([...tables.notifications.keys()], ['new','personal','admin']);
+  assert.equal((await remove('notif_admin_1')).body.deleted, 1);
+  assert.equal((await remove('notif_admin_2','notif_admin_3')).body.deleted, 2);
+  assert.deepEqual([...tables.notifications.keys()], ['notif_admin_4','personal','admin']);
   assert.equal(tables.admin_inbox.size, 1);
 });
 
@@ -147,11 +147,11 @@ test('private, admin, reclassified and malformed records block the entire transa
   const { put, call, tables } = fixture();
   const date = '2026-12-13T12:00:00Z';
   const broadcast = { publicAnnouncement: true, type: 'system', date };
-  put('notifications', 'ok', broadcast);
-  const selected = ['ok','protected'].map(id => ({ id, date, publicAnnouncement: true }));
+  put('notifications', 'notif_admin_5', broadcast);
+  const selected = ['notif_admin_5','notif_admin_6'].map(id => ({ id, date, publicAnnouncement: true }));
   for (const changed of [{ publicAnnouncement: false }, { publicAnnouncement: 'true' }, { userId: 'customer' },
     { userId: null }, { adminTarget: {} }, { adminOnly: true }, { type: 'support_reply' }, { date: 'changed' }]) {
-    put('notifications', 'protected', { ...broadcast, ...changed });
+    put('notifications', 'notif_admin_6', { ...broadcast, ...changed });
     assert.equal((await call('boss', 'delete-public', { selected })).code, 409);
     assert.equal(tables.notifications.size, 2);
   }
@@ -160,5 +160,14 @@ test('private, admin, reclassified and malformed records block the entire transa
   for (const invalid of [[], [selected[0], selected[0]], [{ id: 'admin_inbox/one', date }], undefined]) {
     assert.equal((await call('boss', 'delete-public', { selected: invalid })).code, 400);
   }
+  assert.equal(tables.notifications.size, 2);
+});
+
+test('header cleanup refuses event push records even if their stored ID is misleading', async () => {
+  const { put, call, tables } = fixture();
+  const date = '2026-12-15T12:00:00Z';
+  const selected = ['notif_admin_1', 'notif-push-2'].map(id => ({ id, date }));
+  for (const {id} of selected) put('notifications', id, {id:'notif_admin_1', date, publicAnnouncement:true, type:'system'});
+  assert.equal((await call('boss', 'delete-public', {selected})).code, 409);
   assert.equal(tables.notifications.size, 2);
 });

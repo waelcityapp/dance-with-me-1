@@ -1,3 +1,4 @@
+import { eventAlertId } from '../../../shared/publicNotifications.js';
 import { broadcastReport } from '../../../shared/broadcastReport.js';
 import { BroadcastReport } from '../BroadcastReport';
 import { eventSupportsLanguage, resolveEventLanguage } from '../../../shared/adLanguage.js';
@@ -102,7 +103,7 @@ export const BroadcastPushModal: React.FC<BroadcastPushModalProps> = ({
     setIsSending(true);
     try {
 
-      const notificationId = `notif-push-${Date.now()}`;
+      const notificationId = eventAlertId();
       const arabic = eventSupportsLanguage(event, 'ar');
       const english = eventSupportsLanguage(event, 'en');
       const result = await sendBroadcastPushNotification({
@@ -124,7 +125,7 @@ export const BroadcastPushModal: React.FC<BroadcastPushModalProps> = ({
         targetEventId: event.id
       };
       const saved = await saveNotificationToFirestore(newNotif);
-      const outcome = broadcastReport(saved, result, lang);
+      const outcome = broadcastReport(saved, result, lang, 'event');
       setReport(outcome);
       if (outcome.status === 'success') playNotificationChime();
     } catch (err: any) {

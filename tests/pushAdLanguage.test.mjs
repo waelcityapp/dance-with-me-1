@@ -210,3 +210,10 @@ test('no recipients, unavailable push and inbox-only sends are distinct', async 
   assert.equal(broadcastReport(true, null, 'en').status, 'success');
   assert.equal(broadcastReport(false, null, 'en').status, 'error');
 });
+
+test('event reports distinguish phone alerts from the public bell', () => {
+  const accepted = { success:true, sentCount:1, failCount:0, totalSubscribers:1 };
+  assert.match(broadcastReport(true, accepted, 'ar', 'event').inbox, /لن يظهر/);
+  assert.match(broadcastReport(true, accepted, 'en', 'event').inbox, /will not appear/);
+  assert.match(broadcastReport(true, null, 'ar').inbox, /حُفظ التنبيه في جرس/);
+});
