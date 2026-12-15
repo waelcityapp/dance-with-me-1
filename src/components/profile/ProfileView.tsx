@@ -1,3 +1,5 @@
+import { AdDeletionDialog, type DeletionState } from './AdDeletionDialog';
+import { deletionError } from '../../lib/adDeletion';
 import { useProfileBadges } from '../../lib/profileBadges';
 import { isExclusiveAd } from '../../../shared/adPricing.js';
 import { eventSupportsLanguage, normalizeAdContent, resolveSubmissionLanguage } from '../../../shared/adLanguage.js';
@@ -138,29 +140,47 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
     alert(lang === 'ar' ? `في حسابك ${count} طلب بدون وسائط.` : `Your account has ${count} submissions without media.`);
   };
 
-  const handleDiscardUnpublishedAd = async (submissionId: string) => {
-    const confirmed = await triggerConfirm(lang === 'ar'
-      ? 'سيُحذف الطلب وفاتورته وبياناته نهائيًا، وتُحذف وسائطه التابعة التي يمكن التحقق من ملكيتها. قد يتعذر حذف بعض الوسائط القديمة. هل تريد المتابعة؟'
-      : 'Permanently delete this submission, its invoice, data and verified media? Some older media may be unavailable for deletion.');
-    if (!confirmed) return;
-    setActionLoading(submissionId);
+  const [deletion, setDeletion] = useState<DeletionState | null>(null);
+  const deleteLock = React.useRef(false);
+  const handleDeleteAds = async (single?: AdSubmission) => {
+    if (deleteLock.current || actionLoading || deletion || !user || isAdminView) return;
+    const targets = single ? [single] : myUserAdSubmissions.filter(sub =>
+      sub.advertiserId === user.id && !['approved', 'archived', 'rejected'].includes(sub.status)
+      && sub.rejectionPolicyVersion !== 1 && !sub.eventData?.id && sub.eventRef == null && !findLinkedEvent(sub));
+    const summary: DeletionState = { total: targets.length, excluded: single ? 0 : myUserAdSubmissions.length - targets.length, deleted: 0, issues: [] };
+    if (!targets.length) { setDeletion(summary); return; }
+    deleteLock.current = true;
     try {
-      const { skipped } = await discardUnpublishedAd(submissionId);
-      setAdSubmissions(previous => previous.filter(item => item.id !== submissionId));
-      try {
-        const cached: AdSubmission[] = JSON.parse(localStorage.getItem('dwm_ad_submissions') || '[]');
-        localStorage.setItem('dwm_ad_submissions', JSON.stringify(cached.filter(item => item.id !== submissionId)));
-      } catch {}
-      alert(skipped
-        ? (lang === 'ar' ? 'تم حذف الطلب وفاتورته. تعذّر حذف بعض الوسائط القديمة.' : 'Submission and invoice deleted. Some older media could not be removed.')
-        : (lang === 'ar' ? 'تم حذف الطلب وفاتورته ووسائطه.' : 'Submission, invoice and media deleted.'));
-    } catch (error) {
-      const unverified = error instanceof Error && error.message === 'AD_DISCARD_UNVERIFIED';
-      alert(unverified
-        ? (lang === 'ar' ? 'يتطلب هذا الإعلان مراجعة الإدارة للتحقق من سجل النشر أو البيانات المرتبطة قبل الحذف.' : 'An admin must verify the publication or linked records before this ad can be deleted.')
-        : (lang === 'ar' ? 'تعذّر تأكيد حذف الطلب. حاول مرة أخرى.' : 'Deletion could not be confirmed. Try again.'));
+      const confirmed = await triggerConfirm(single
+        ? (ar ? 'حذف الإعلان وفاتورته والوسائط التابعة له نهائيًا؟ قد يتعذّر حذف بعض الملفات القديمة أو المشتركة.'
+          : 'Permanently delete this ad, invoice and verified media? Some older or shared files may remain.')
+        : (ar ? `حذف الإعلانات غير المنشورة المؤهلة وعددها ${targets.length} وفواتيرها ووسائطها نهائيًا؟`
+          : `Permanently delete ${targets.length} eligible unpublished ads, their invoices and verified media?`));
+      if (!confirmed) return;
+      const removed = new Set<string>();
+      for (const [index, sub] of targets.entries()) {
+        const name = ar ? sub.eventData?.titleAr || sub.titleAr : sub.eventData?.titleEn || sub.titleEn;
+        const label = [name, sub.eventRef ?? sub.eventData?.eventRef, sub.id].filter(Boolean).join(' · ');
+        setDeletion({...summary, issues: [], current: {name: name || sub.id, index: index + 1}});
+        try {
+          const { skipped, reasons } = await discardUnpublishedAd(sub.id);
+          removed.add(sub.id);
+          summary.deleted++;
+          if (skipped) summary.issues.push({label, skipped, codes: reasons.length ? reasons : ['MEDIA_CHECK']});
+        } catch (error) {
+          summary.issues.push({label, codes: [deletionError(error)]});
+        }
+      }
+      if (removed.size) {
+        setAdSubmissions(previous => previous.filter(item => !removed.has(item.id)));
+        try {
+          const cached = JSON.parse(localStorage.getItem('dwm_ad_submissions') || '[]');
+          if (Array.isArray(cached)) localStorage.setItem('dwm_ad_submissions', JSON.stringify(cached.filter(item => !removed.has(item?.id))));
+        } catch { /* Local storage may be disabled. The server result remains authoritative. */ }
+      }
+      setDeletion(summary);
     } finally {
-      setActionLoading(null);
+      deleteLock.current = false;
     }
   };
 
@@ -175,30 +195,6 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
       alert(lang === 'ar' ? 'لم يتم تغيير حالة عرض الإعلان.' : 'The ad visibility could not be changed.');
     } finally {
       setActionLoading(null);
-    }
-  };
-
-  const handleDeleteAllAdSubmissions = async () => {
-    const confirmed = await triggerConfirm(lang === 'ar'
-      ? 'سيتم حذف إعلاناتك غير المنشورة ووسائطها نهائيًا. هل تريد المتابعة؟'
-      : 'This will permanently delete your unpublished ads and their media. Continue?');
-    if (!confirmed) return;
-    try {
-      const removed = new Set<string>();
-      for (const sub of myUserAdSubmissions) {
-        if (['approved', 'archived', 'rejected'].includes(sub.status) || sub.rejectionPolicyVersion === 1 || sub.eventData?.id || sub.eventRef != null || findLinkedEvent(sub)) continue;
-        try {
-          await discardUnpublishedAd(sub.id);
-          removed.add(sub.id);
-        } catch (error) {
-          console.warn('Ad record deletion was not confirmed:', sub.id, error);
-        }
-      }
-      setAdSubmissions(prev => prev.filter(sub => !removed.has(sub.id)));
-      const cached: AdSubmission[] = JSON.parse(localStorage.getItem('dwm_ad_submissions') || '[]');
-      localStorage.setItem('dwm_ad_submissions', JSON.stringify(cached.filter(sub => !removed.has(sub.id))));
-    } catch (err) {
-      console.error('Error deleting all ads:', err);
     }
   };
 
@@ -594,6 +590,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
 
   return (
     <div className="relative space-y-6 pb-12" dir={lang === 'ar' ? 'rtl' : 'ltr'}>
+      {deletion && <AdDeletionDialog state={deletion} ar={ar} close={() => setDeletion(null)} />}
       {isAdminView && (
         <div className="sticky top-4 z-50 mb-6 bg-purple-500/90 backdrop-blur-md border border-purple-400 text-slate-900 dark:text-white p-3 rounded-2xl flex items-center justify-between shadow-2xl">
           <div className="flex items-center gap-2 font-bold">
@@ -916,11 +913,13 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
               </button>
             )}
 
-            {myUserAdSubmissions.length > 0 && (
+            {!isAdminView && myUserAdSubmissions.length > 0 && (
               <button
-                onClick={handleDeleteAllAdSubmissions}
+                type="button"
+                disabled={!!deletion || !!actionLoading}
+                onClick={() => void handleDeleteAds()}
                 className="flex items-center gap-2 rounded-xl bg-red-600/10 border border-red-500/30 px-3 py-2.5 text-xs font-bold text-red-700 dark:text-red-400 hover:bg-red-600 hover:text-white transition-all cursor-pointer shadow-md"
-                title={lang === 'ar' ? 'حذف جميع الإعلانات والفواتير بشكل نهائي' : 'Delete all ads and invoices permanently'}
+                title={lang === 'ar' ? 'حذف الإعلانات غير المنشورة المؤهلة فقط' : 'Delete eligible unpublished ads only'}
               >
                 <Trash2 className="h-4 w-4" />
                 <span>{lang === 'ar' ? 'حذف الكل' : 'Delete All'}</span>
@@ -1658,14 +1657,14 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                       </button>}
 
                       {canDiscard && <button
-                        onClick={() => handleDiscardUnpublishedAd(sub.id)}
-                        disabled={Boolean(actionLoading)}
+                        type="button"
+                        onClick={() => void handleDeleteAds(sub)}
+                        disabled={!!deletion || !!actionLoading}
                         className="flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl border border-red-500/20 bg-red-500/5 hover:bg-red-500/15 text-red-700 dark:text-red-400 hover:text-red-300 font-bold text-xs transition-all cursor-pointer"
                         title={lang === 'ar' ? 'حذف هذا الإعلان' : 'Delete this ad'}
                       >
                         <Trash2 className="h-4 w-4 text-red-500" />
-                        <span>{actionLoading === sub.id ? (lang === 'ar' ? 'جارٍ الحذف…' : 'Deleting…')
-                          : (lang === 'ar' ? 'حذف نهائي' : 'Delete permanently')}</span>
+                        <span>{lang === 'ar' ? 'حذف نهائي' : 'Delete permanently'}</span>
                       </button>}
 
                     </div>

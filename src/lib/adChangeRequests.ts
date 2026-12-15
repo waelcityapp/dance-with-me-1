@@ -1,3 +1,4 @@
+import { checkDeletion } from './adDeletion';
 import { auth } from './firebase';
 import type { AdChangeRequest } from '../types';
 
@@ -63,21 +64,41 @@ export async function reviewAdChangeRequest(requestId: string, decision: 'approv
   return body;
 }
 
-async function lifecycleRequest<T>(body: Record<string, unknown>): Promise<T> {
+async function lifecycleResponse(body: Record<string, unknown>, signal?: AbortSignal) {
   const user = auth.currentUser;
   if (!user) throw new Error('UNAUTHENTICATED');
-  const response = await fetch('/api/cleanup-archived-ads', {
-    method: 'POST',
+  return fetch('/api/cleanup-archived-ads', {
+    method: 'POST', signal,
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${await user.getIdToken()}` },
     body: JSON.stringify(body),
   });
+}
+
+async function lifecycleRequest<T>(body: Record<string, unknown>): Promise<T> {
+  const response = await lifecycleResponse(body);
   const result: T & { error?: string } = await response.json().catch(() => ({}));
   if (!response.ok) throw new Error(result.error || 'AD_LIFECYCLE_UNAVAILABLE');
   return result;
 }
 
-export function discardUnpublishedAd(submissionId: string) {
-  return lifecycleRequest<{ success: true; skipped: number }>({ action: 'discard-unpublished-ad', submissionId });
+export async function discardUnpublishedAd(submissionId: string) {
+  const controller = new AbortController();
+  let timer: number | undefined;
+  const deadline = new Promise<never>((_, reject) => {
+    timer = window.setTimeout(() => {
+      reject(new Error('TIMEOUT'));
+      controller.abort();
+    }, 90000);
+  });
+  const request = async () => {
+    const response = await lifecycleResponse({ action: 'discard-unpublished-ad', submissionId }, controller.signal);
+    return checkDeletion(response.status, await response.json().catch(() => null));
+  };
+  try {
+    return await Promise.race([request(), deadline]);
+  } finally {
+    window.clearTimeout(timer);
+  }
 }
 
 export function setAdvertiserAdPaused(submissionId: string, paused: boolean) {

@@ -985,3 +985,20 @@ test('admin request deletion removes a rejected video and receipt once, preview 
   assert.equal(removed.length,2);
   assert.equal(db.records.has('ad_submissions/demo'),false);
 });
+
+test('owner deletion returns safe reasons for active, busy and linked submissions', async () => {
+  const db = store({
+    ...eventRecords({adExpiresAt: iso(now + dayMs), lifecycleVersion: adLifecycleVersion}),
+    'ad_submissions/blocked': {status:'approved',advertiserId:'owner',eventRef:4100,eventData:{id:'old-event'}},
+    'ad_submissions/conflict': {eventRef:4100},
+  });
+  const handler = createAdCleanupHandler({getDb:()=>db,verifyUser:async req=>({uid:req.actor}),
+    canWrite:()=>true, clock:()=>now, getMediaConfig:()=>config,removeMedia:async()=>assert.fail('unexpected media deletion')});
+  const request = (submissionId,actor='owner') => invoke(handler,{method:'POST',actor,body:{action:'discard-unpublished-ad',submissionId}});
+  assert.equal((await request('request')).result.reason,'ACTIVE');
+  db.records.get('events/example').lifecycleLeaseUntil = iso(now + dayMs);
+  assert.equal((await request('request')).result.reason,'BUSY');
+  assert.equal((await request('blocked')).result.reason,'DUPLICATE');
+  assert.equal((await request('blocked','other')).result.reason,undefined);
+  assert.deepEqual(db.effects,[]);
+});
