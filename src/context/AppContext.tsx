@@ -1,4 +1,4 @@
-import { isHeaderBroadcast } from '../../shared/publicNotifications.js';
+import { isHeaderBroadcast, isLiveBroadcast } from '../../shared/publicNotifications.js';
 import { serializeProfile } from '../../shared/signupGuard';
 import { showInterest } from '../lib/pushPrompt';
 import { recordEventView } from '../lib/useViewCount';
@@ -774,7 +774,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
       const viewer = notificationViewer.current;
       const incoming = newNotifications.filter(item =>
-        (item.userId || isHeaderBroadcast(item)) && isNotificationForUser(item, viewer.userId, viewer.lang, viewer.isAdmin));
+        (item.userId || isLiveBroadcast(item)) && isNotificationForUser(item, viewer.userId, viewer.lang, viewer.isAdmin));
       if (!incoming.length) return;
       triggerPushToast(incoming[0]);
       if (deviceAlertsEnabled()) {

@@ -6,9 +6,13 @@ export function isPublicBroadcast(item) {
     && typeof item.date === 'string' && !!item.date;
 }
 
-// Both manual admin send forms use these IDs. Never infer origin from the icon/type.
+// Only the general alert form writes notif_admin_ IDs. The icon is independent of the source.
 export function isHeaderBroadcast(item) {
-  return isPublicBroadcast(item) && /^(notif_admin_|notif-push-)\d+$/.test(item.id);
+  return isPublicBroadcast(item) && /^notif_admin_\d+$/.test(item.id);
+}
+
+export function isLiveBroadcast(item) {
+  return isHeaderBroadcast(item) || (isPublicBroadcast(item) && /^notif-push-\d+$/.test(item.id));
 }
 
 export function isStaffAlert(item, user) {

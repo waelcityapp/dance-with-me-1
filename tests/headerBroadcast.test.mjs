@@ -1,20 +1,24 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { isHeaderBroadcast, isStaffAlert } from '../shared/publicNotifications.js';
+import { isHeaderBroadcast, isLiveBroadcast, isStaffAlert } from '../shared/publicNotifications.js';
 import { isNotificationForUser } from '../src/lib/liveNotifications.ts';
 
 const general = { id:'notif_admin_123', date:'2026-12-15', publicAnnouncement:true, type:'system' };
 const staff = { id:'owner', isAdmin:true };
 const approval = { id:'notif_appr_adm_123_owner_3887', userId:'owner' };
-test('only manual public sends enter the header for guests, members and admins', () => {
-  const manual = {...general, id:'notif-push-123', type:'new_party', contentLangMode:'ar'};
-  const mixed = [general, manual, approval, {...general, id:'notif-new-3887'},
+test('only the general alert form sends enter the header for guests, members and admins', () => {
+  const eventPush = {...general, id:'notif-push-123', type:'new_party', targetEventId:'3887'};
+  const generalEvent = {...general, id:'notif_admin_456', type:'new_party'};
+  assert.ok(isLiveBroadcast(eventPush));
+  assert.ok(isLiveBroadcast(general));
+  assert.ok(!isLiveBroadcast({...general, id:'notif-new-3887'}));
+  const mixed = [general, generalEvent, eventPush, approval, {...general, id:'notif-new-3887'},
     {...general, id:'notif_appr_123_3887', userId:'owner'}, {...general, adminTarget:{}},
     {...general, userId:'owner'}, {...general, publicAnnouncement:false}];
   for (const user of [{}, {id:'owner'}, staff]) {
     const visible = lang => mixed.filter(n => isHeaderBroadcast(n) && isNotificationForUser(n,user.id,lang));
-    assert.deepEqual(visible('ar'), [general,manual]);
-    assert.deepEqual(visible('en'), [general]);
+    assert.deepEqual(visible('ar'), [general, generalEvent]);
+    assert.deepEqual(visible('en'), [general, generalEvent]);
   }
 });
 test('staff view separates request and publication alerts from personal approvals', () => {
