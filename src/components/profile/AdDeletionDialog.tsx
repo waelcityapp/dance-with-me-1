@@ -11,7 +11,7 @@ export type DeletionState = {
   issues: { label: string; codes: string[]; skipped?: number }[];
 };
 
-export function AdDeletionDialog({ state, ar, close }: {state: DeletionState; ar: boolean; close: () => void}) {
+export function AdDeletionDialog({ state, ar, showDiagnostics, close }: {state: DeletionState; ar: boolean; showDiagnostics: boolean; close: () => void}) {
   const dialog = useRef<HTMLDialogElement>(null);
   const done = useRef<HTMLButtonElement>(null);
   const busy = state.current !== undefined;
@@ -46,7 +46,7 @@ export function AdDeletionDialog({ state, ar, close }: {state: DeletionState; ar
       </div>
       {!busy && <>
         {!!state.excluded && <p className="mt-3 text-sm">{ar ? 'إعلانات مستبعدة من الحذف الجماعي' : 'Ads excluded from bulk deletion'} ({state.excluded})</p>}
-        {state.issues.map(({label, codes, skipped}) => <div key={label} className="mt-4 rounded-xl bg-neutral-100 p-3 text-start text-sm leading-relaxed dark:bg-white/5">
+        {showDiagnostics && state.issues.map(({label, codes, skipped}) => <div key={label} className="mt-4 rounded-xl bg-neutral-100 p-3 text-start text-sm leading-relaxed dark:bg-white/5">
           <bdi className="block break-all font-semibold">{label}</bdi>
           {skipped ? <p>{ar ? 'ملفات لم تُحذف' : 'Files not removed'} ({skipped})</p> : null}
           {codes.map(code => <div key={code} className="mt-2">

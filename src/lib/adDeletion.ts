@@ -1,4 +1,5 @@
 const messages: Record<string, [string, string]> = {
+  DECLINED: ['تعذّر حذف الإعلان.', 'The ad could not be deleted.'],
   ACTIVE: ['مدة عرض الإعلان لسه ما انتهتش. انتظر انتهاء العرض.', 'This ad is still active. Wait until its display period ends.'],
   BUSY: ['في عملية حذف سابقة أو اتغيّرت حالة الطلب. حدّث القائمة قبل المحاولة تاني.', 'Another operation is running or the request changed. Refresh the list before retrying.'],
   REVIEW: ['في طلب تعديل أو تجديد مرتبط بالإعلان. راجع حالته مع الإدارة.', 'A related change or renewal needs review. Check with the admin team.'],
@@ -41,7 +42,8 @@ export function deletionError(error: unknown) {
 export function checkDeletion(status: number, body: {success?: boolean; skipped?: number; error?: string; reason?: string; reasons?: string[]} | null) {
   if (status < 200 || status >= 300) {
     const byStatus: Record<number,string> = {401:'UNAUTHENTICATED',403:'FORBIDDEN',408:'TIMEOUT',429:'RATE_LIMIT',504:'TIMEOUT'};
-    throw new Error(byStatus[status] || body?.reason || body?.error || 'AD_LIFECYCLE_UNAVAILABLE');
+    const fallback = status < 500 || body?.success === false ? 'DECLINED' : 'AD_LIFECYCLE_UNAVAILABLE';
+    throw new Error(byStatus[status] || body?.reason || body?.error || fallback);
   }
   if (body?.success !== true || !Number.isSafeInteger(body.skipped) || body.skipped! < 0) throw new Error('INVALID_RESPONSE');
   const reasons = Array.isArray(body.reasons) ? body.reasons.filter(key => ['MEDIA_CHECK','MEDIA_SERVICE','SHARED_MEDIA'].includes(key)) : [];

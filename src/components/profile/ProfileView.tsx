@@ -140,6 +140,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
     alert(lang === 'ar' ? `في حسابك ${count} طلب بدون وسائط.` : `Your account has ${count} submissions without media.`);
   };
 
+  const showDeletionDiagnostics = !isAdminView && contextUser?.isAdmin === true && !contextUser.isSuspended;
   const [deletion, setDeletion] = useState<DeletionState | null>(null);
   const deleteLock = React.useRef(false);
   const handleDeleteAds = async (single?: AdSubmission) => {
@@ -161,12 +162,12 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
       for (const [index, sub] of targets.entries()) {
         const name = ar ? sub.eventData?.titleAr || sub.titleAr : sub.eventData?.titleEn || sub.titleEn;
         const label = [name, sub.eventRef ?? sub.eventData?.eventRef, sub.id].filter(Boolean).join(' · ');
-        setDeletion({...summary, issues: [], current: {name: name || sub.id, index: index + 1}});
+        setDeletion({...summary, issues: [], current: {name: name || (ar ? 'إعلان' : 'Ad'), index: index + 1}});
         try {
           const { skipped, reasons } = await discardUnpublishedAd(sub.id);
           removed.add(sub.id);
           summary.deleted++;
-          if (skipped) summary.issues.push({label, skipped, codes: reasons.length ? reasons : ['MEDIA_CHECK']});
+          if (skipped) summary.issues.push({label, skipped, codes: reasons});
         } catch (error) {
           summary.issues.push({label, codes: [deletionError(error)]});
         }
@@ -590,7 +591,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
 
   return (
     <div className="relative space-y-6 pb-12" dir={lang === 'ar' ? 'rtl' : 'ltr'}>
-      {deletion && <AdDeletionDialog state={deletion} ar={ar} close={() => setDeletion(null)} />}
+      {deletion && <AdDeletionDialog state={deletion} ar={ar} showDiagnostics={showDeletionDiagnostics} close={() => setDeletion(null)} />}
       {isAdminView && (
         <div className="sticky top-4 z-50 mb-6 bg-purple-500/90 backdrop-blur-md border border-purple-400 text-slate-900 dark:text-white p-3 rounded-2xl flex items-center justify-between shadow-2xl">
           <div className="flex items-center gap-2 font-bold">
