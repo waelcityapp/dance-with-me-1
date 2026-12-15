@@ -1,3 +1,4 @@
+import { isHeaderBroadcast } from '../../shared/publicNotifications.js';
 import { serializeProfile } from '../../shared/signupGuard';
 import { showInterest } from '../lib/pushPrompt';
 import { recordEventView } from '../lib/useViewCount';
@@ -25,7 +26,6 @@ import {
   saveEventToFirestore,
   saveUserToFirestore,
   setEventFavorite,
-  saveNotificationToFirestore,
   saveSupportMessageToFirestore,
   checkAndSeedEvents,
   countImagelessAds,
@@ -422,7 +422,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const notifications = applyReads(rawNotifications, receiptKeys ?? new Set<string>());
   // Admin management must retain the full list, even for messages hidden from the admin's own bell.
   const bellNotifications = receiptKeys ? bellItems(notifications, receiptKeys)
-    .filter(n => isNotificationForUser(n, user?.id, lang, user?.isAdmin)) : [];
+    .filter(n => isHeaderBroadcast(n) && isNotificationForUser(n, user?.id, lang)) : [];
   const dismissNotifications = async (items: NotificationItem[]) => {
     if (!readOwner || !receiptKeys) throw new Error('ACCOUNT_NOT_READY');
     const visible = new Set(bellNotifications.map(receiptKey));
@@ -773,13 +773,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setActivePushToast(current => current && currentList.some(item => item.id === current.id) ? current : null);
 
       const viewer = notificationViewer.current;
-      const incoming = newNotifications.filter(item => isNotificationForUser(item, viewer.userId, viewer.lang, viewer.isAdmin));
+      const incoming = newNotifications.filter(item =>
+        (item.userId || isHeaderBroadcast(item)) && isNotificationForUser(item, viewer.userId, viewer.lang, viewer.isAdmin));
       if (!incoming.length) return;
       triggerPushToast(incoming[0]);
       if (deviceAlertsEnabled()) {
         for (const item of incoming) {
-          // Publication alerts use Web Push only. Keep the in-app toast for every tier.
-          if (item.id === `notif-new-${item.relatedEventId}`) continue;
           void showNotificationItem(item, viewer.lang);
         }
       }
@@ -1343,6 +1342,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const announcePublishedAd: AppContextType['announcePublishedAd'] = (createdEvent) => {
+    // Automatic publication only triggers the separate VIP phone alert.
+    if (createdEvent.adType !== 'vip') return;
     const arabic = eventSupportsLanguage(createdEvent, 'ar');
     const english = eventSupportsLanguage(createdEvent, 'en');
     const notification: NotificationItem = {
@@ -1358,8 +1359,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       type: 'new_party',
       relatedEventId: createdEvent.id,
     };
-    void saveNotificationToFirestore(notification);
-    if (createdEvent.adType !== 'vip') return;
+
     void sendBroadcastPushNotification({
       titleAr: notification.titleAr, titleEn: notification.titleEn,
       bodyAr: notification.messageAr, bodyEn: notification.messageEn,
