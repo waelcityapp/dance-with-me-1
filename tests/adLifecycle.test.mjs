@@ -985,3 +985,54 @@ test('admin request deletion removes a rejected video and receipt once, preview 
   assert.equal(removed.length,2);
   assert.equal(db.records.has('ad_submissions/demo'),false);
 });
+
+test('only a verified admin sees deletion reasons for active, busy and linked submissions', async () => {
+  const db = store({
+    'users/owner': {isAdmin:true},
+    ...eventRecords({adExpiresAt: iso(now + dayMs), lifecycleVersion: adLifecycleVersion}),
+    'ad_submissions/blocked': {status:'approved',advertiserId:'owner',eventRef:4100,eventData:{id:'old-event'}},
+    'ad_submissions/conflict': {eventRef:4100},
+  });
+  const handler = createAdCleanupHandler({getDb:()=>db,verifyUser:async req=>({uid:req.actor}),
+    canWrite:()=>true, clock:()=>now, getMediaConfig:()=>config,removeMedia:async()=>assert.fail('unexpected media deletion')});
+  const request = (submissionId,actor='owner') => invoke(handler,{method:'POST',actor,body:{action:'discard-unpublished-ad',submissionId}});
+  assert.equal((await request('request')).result.reason,'ACTIVE');
+  db.records.get('events/example').lifecycleLeaseUntil = iso(now + dayMs);
+  assert.equal((await request('request')).result.reason,'BUSY');
+  assert.equal((await request('blocked')).result.reason,'DUPLICATE');
+  assert.deepEqual((await request('blocked','other')).result,{success:false});
+  db.records.set('users/owner',{isAdmin:false});
+  assert.deepEqual((await request('blocked')).result,{success:false});
+  assert.deepEqual((await request('request')).result,{success:false});
+  const spoof = await invoke(handler,{method:'POST',actor:'owner',body:{action:'discard-unpublished-ad',submissionId:'blocked',isAdmin:true}});
+  assert.deepEqual(spoof.result,{success:false});
+  db.records.set('users/owner',{isAdmin:true,isSuspended:true});
+  assert.deepEqual((await request('blocked')).result,{success:false});
+  assert.deepEqual(db.effects,[]);
+});
+
+test('deletion diagnostics fail closed when the role cannot be read or login fails', async () => {
+  const body = {action:'discard-unpublished-ad',submissionId:'request'};
+  const db = {collection(){ throw new Error('unavailable'); }};
+  for (const verifyUser of [async()=>({uid:'owner'}), async()=>{throw new Error('UNAUTHENTICATED')}]) {
+    const handler=createAdCleanupHandler({getDb:()=>db,verifyUser,canWrite:()=>false});
+    const response=await invoke(handler,{method:'POST',body});
+    assert.deepEqual(response.result,{success:false});
+  }
+});
+
+test('only administrators receive reasons for skipped files after confirmed deletion', async () => {
+  for (const isAdmin of [false,true]) {
+    const db = store({
+      ...eventRecords({adSubmissionId:'request', createdSource:'admin', adExpiresAt:iso(now-dayMs), eventDate:'2026-11-24'}),
+      'users/owner': {isAdmin},
+    });
+    const handler = createAdCleanupHandler({getDb:()=>db, verifyUser:async()=>({uid:'owner'}),
+      canWrite:()=>true, clock:()=>now, getMediaConfig:()=>config, removeMedia:async()=>assert.fail('unexpected media removal')});
+    const {code,result} = await invoke(handler,{method:'POST',body:{action:'discard-unpublished-ad',submissionId:'request'}});
+    assert.equal(code,200);
+    assert.ok(result.skipped > 0);
+    if (isAdmin) assert.deepEqual(result.reasons,['MEDIA_CHECK']);
+    else assert.deepEqual(result,{success:true,skipped:result.skipped});
+  }
+});

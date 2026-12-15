@@ -1,7 +1,8 @@
+import { deletionReason, deletionSuccess } from '../../../shared/adDeletion.js';
 import { inspectMediaAudit, canAuditMediaOwnership } from '../mediaOwnershipAudit.js';
 import { rejectionDeadline } from '../../../shared/adRejection.js';
 import { randomUUID } from 'node:crypto';
-import { admin, getAdminDb, verifyRequestUser } from '../firebaseAdmin.js';
+import { admin, getAdminDb, isAdminProfile, verifyRequestUser } from '../firebaseAdmin.js';
 import { validEventId } from '../adTrackingLinks.js';
 import {
   hasAdPublicationIdentity, adExpiryDetails, adLifecycleVersion, adSubmissionId, advertiserAdAction, dateMillis, dayMs, getAdLifecycle, getPublishedAdState, isPublishedAd, linkedAdSubmission, verifiedAdExpiry,
@@ -294,7 +295,7 @@ async function processEvent(db, snapshot, options) {
         lifecycleLeaseUntil: null, lifecycleDueAt: iso(now + retryMs), lifecycleIssue: error.code ?? error.message,
       });
     });
-    return 'failed';
+    return ownerDiscard ? { failed: true, reason: deletionReason(error.message) } : 'failed';
   }
 }
 
@@ -527,6 +528,7 @@ export async function sweepRejectedSubmissions(db, { now, config, removeMedia, g
     : (await submissions.where('rejectionDueAt', '<=', iso(now)).orderBy('rejectionDueAt').limit(batchLimit).get()).docs;
   const removed = [];
   let failed = 0;
+  let reason;
   for (const item of due) {
     const token = randomUUID();
     try {
@@ -536,18 +538,22 @@ export async function sweepRejectedSubmissions(db, { now, config, removeMedia, g
         if (!ad || (ad.status !== 'rejected' && !(manual || ad.rejectionPurgeStarted))) return null;
         if (adminReview && !matchesAdminReview(ad, adminReview)) return null;
         if (manual && (ad.advertiserId !== advertiserId || (rejectedOnly && ad.status !== 'rejected'))) return null;
-        if ((ad.rejectionPurgeStarted || !manual) && !(dateMillis(ad.rejectionDueAt) <= now)) return null;
+        if ((ad.rejectionPurgeStarted || !manual) && !(dateMillis(ad.rejectionDueAt) <= now)) return { blocked: 'busy' };
         const diagnostic = {};
         const plan = await orphanPlan(tx, db, fresh, 'ad_submissions', now, manual, diagnostic);
         if (!plan) {
           console.info('Ad discard blocked:', item.id, JSON.stringify(diagnostic));
           if (!manual) tx.update(item.ref, { rejectionDueAt: iso(now + 7 * dayMs) });
-          return null;
+          return { blocked: diagnostic.reason };
         }
         tx.update(item.ref, { rejectionPurgeStarted: true, rejectionPurgeToken: token, rejectionDueAt: iso(now + leaseMs) });
         return { snapshot: fresh, plan };
       });
       if (!locked) continue;
+      if ('blocked' in locked) {
+        if (manual) reason = deletionReason(locked.blocked);
+        continue;
+      }
       const allowed = new Set(locked.plan.records.map(doc => doc.ref.path));
       const media = await resolvePurgeMedia(candidatesForMedia(null, locked.snapshot, { bookings: [], changes: locked.plan.changes }), allowed, getReferences, config, !!adminReview);
       const result = await removePurgeMedia(media, config, removeMedia);
@@ -569,6 +575,7 @@ export async function sweepRejectedSubmissions(db, { now, config, removeMedia, g
       removed.push({ id: item.id, ...result });
     } catch (error) {
       failed++;
+      if (manual) reason = deletionReason(error.message);
       console.warn('Rejected ad cleanup retry:', item.id, error.code ?? error.message);
       await db.runTransaction(async tx => {
         const fresh = await tx.get(item.ref);
@@ -576,7 +583,7 @@ export async function sweepRejectedSubmissions(db, { now, config, removeMedia, g
       }).catch(() => undefined);
     }
   }
-  return { checked: due.length, removed, failed };
+  return { checked: due.length, removed, failed, ...(reason ? { reason } : {}) };
 }
 
 export async function runAdLifecycle(db, { now, config, removeMedia, getIndexes = loadAssetReferences }) {
@@ -861,6 +868,23 @@ export function createAdCleanupHandler({
 } = {}) {
   return async function handler(req, res) {
     res.setHeader('Cache-Control', 'private, no-store');
+    const isDiscard = req.method === 'POST' && ['discard-unpublished-ad', 'discard-rejected-ad'].includes(req.body?.action);
+    let actor, db;
+    // Check privileges only when there are diagnostics. Failure to read the role must
+    // never expose details or change the outcome of an already completed deletion.
+    const discardReply = async (status, result) => {
+      if (actor?.uid && db && (result.error || result.reasons)) {
+        let allowed = false;
+        try {
+          const profile = (await db.collection('users').doc(actor.uid).get()).data();
+          allowed = profile?.isSuspended !== true && isAdminProfile(actor, profile);
+        } catch { /* Return only the public outcome. */ }
+        if (allowed) return res.status(status).json(result);
+      }
+      return res.status(status).json(result.success === true
+        ? { success: true, skipped: result.skipped }
+        : { success: false });
+    };
     try {
       if (req.method === 'GET') {
         const secret = process.env.CRON_SECRET;
@@ -884,8 +908,8 @@ export function createAdCleanupHandler({
         return res.status(failed ? 503 : 200).json({ success: !failed, ...results });
       }
       if (req.method !== 'POST') return res.status(405).json({ success: false, error: 'Method not allowed' });
-      const actor = await verifyUser(req);
-      const db = getDb();
+      actor = await verifyUser(req);
+      db = getDb();
       if (req.body?.action === 'audit-media-ownership') {
         if (!['preview', 'production'].includes(process.env.VERCEL_ENV)) return res.status(404).json({ error: 'AUDIT_UNAVAILABLE' });
         if (!canAuditMediaOwnership(actor, process.env.ADMIN_EMAIL, process.env.VERCEL_ENV)) {
@@ -912,10 +936,13 @@ export function createAdCleanupHandler({
         });
         return updated ? res.status(200).json({ success: true }) : res.status(409).json({ error: 'AD_PAUSE_UNAVAILABLE' });
       }
-      if (['discard-unpublished-ad', 'discard-rejected-ad'].includes(req.body?.action)) {
+      if (isDiscard) {
         const { submissionId } = req.body;
-        if (!validEventId(submissionId)) return res.status(400).json({ error: 'INVALID_SUBMISSION_ID' });
-        if (!canWrite()) return res.status(503).json({ error: 'AD_PURGE_DISABLED' });
+        if (!validEventId(submissionId)) return discardReply(400, { error: 'INVALID_SUBMISSION_ID' });
+        if (!canWrite()) return discardReply(503, {
+          error: 'AD_PURGE_DISABLED',
+          ...(process.env.VERCEL_ENV === 'preview' ? { reason: 'PREVIEW_DISABLED' } : {}),
+        });
         const config = getMediaConfig();
         let references;
         const getReferences = () => references ??= loadAssetReferences(db, config.cloudName);
@@ -927,16 +954,16 @@ export function createAdCleanupHandler({
           if (publication) {
             const outcome = await processEvent(db, publication, { now: clock(), config, removeMedia, getReferences,
               ownerDiscard: { submissionId, uid: actor.uid } });
-            if (outcome === 'failed') return res.status(503).json({ error: 'AD_LIFECYCLE_UNAVAILABLE' });
-            if (!outcome.report) return res.status(409).json({ error: 'AD_DISCARD_UNVERIFIED' });
-            return res.status(200).json({ success: true, skipped: outcome.report.skipped.length });
+            if (outcome.failed) return discardReply(503, { error: 'AD_LIFECYCLE_UNAVAILABLE', reason: outcome.reason });
+            if (!outcome.report) return discardReply(409, { error: 'AD_DISCARD_UNVERIFIED', reason: deletionReason(outcome) });
+            return discardReply(200, deletionSuccess(outcome.report));
           }
         }
         const result = await sweepRejectedSubmissions(db, { now: clock(), config, removeMedia,
           getReferences, submissionId, advertiserId: actor.uid, rejectedOnly: req.body.action === 'discard-rejected-ad' });
-        if (result.failed) return res.status(503).json({ error: 'AD_LIFECYCLE_UNAVAILABLE' });
-        if (!result.removed.length) return res.status(409).json({ error: 'AD_DISCARD_UNVERIFIED' });
-        return res.status(200).json({ success: true, skipped: result.removed[0].skipped.length });
+        if (result.failed) return discardReply(503, { error: 'AD_LIFECYCLE_UNAVAILABLE', reason: result.reason });
+        if (!result.removed.length) return discardReply(409, { error: 'AD_DISCARD_UNVERIFIED', reason: result.reason });
+        return discardReply(200, deletionSuccess(result.removed[0]));
       }
       const actorProfile = await db.collection('users').doc(actor.uid).get();
       const owner = String(process.env.ADMIN_EMAIL || 'waelvts@gmail.com').toLowerCase();
@@ -979,12 +1006,16 @@ export function createAdCleanupHandler({
     } catch (error) {
       if (req.body?.action === 'discard-unpublished-ad' && ['AD_PUBLICATION_OR_LINK_UNVERIFIED', 'AD_SUBMISSION_OWNERSHIP_UNVERIFIED',
         'AMBIGUOUS_AD_SUBMISSION', 'AMBIGUOUS_AD_PUBLICATION', 'LINKED_AD_SUBMISSION_MISSING'].includes(error.message)) {
-        return res.status(409).json({ error: 'AD_DISCARD_UNVERIFIED' });
+        return discardReply(409, { error: 'AD_DISCARD_UNVERIFIED', reason: deletionReason(error.message) });
       }
       if (error.message === 'UNAUTHENTICATED' || String(error.code).startsWith('auth/')) {
+        if (isDiscard) return discardReply(401, { success: false, error: 'UNAUTHENTICATED' });
         return res.status(401).json({ success: false, error: 'UNAUTHENTICATED' });
       }
       console.error('Ad lifecycle error:', error.code ?? error.message);
+      if (isDiscard) {
+        return discardReply(503, { success: false, error: 'AD_LIFECYCLE_UNAVAILABLE', reason: deletionReason(error.message) });
+      }
       return res.status(503).json({ success: false, error: 'AD_LIFECYCLE_UNAVAILABLE' });
     }
   };
