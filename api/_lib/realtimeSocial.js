@@ -40,7 +40,13 @@ async function connection() {
 export function locked(rules, path) {
   if (!rules || typeof rules !== 'object') return false;
   return Object.entries(rules).every(([key, child]) => {
-    if (key === '.read' || key === '.write') return child === false || child === 'false';
+    if (key === '.read' || key === '.write') {
+      if (child === false || child === 'false') return true;
+      // Firebase test mode generates an absolute deadline. Accept only an
+      // expired literal with a clock-skew margin, never compound expressions.
+      const deadline = typeof child === 'string' && /^now\s*<\s*(\d{13})$/.exec(child.trim());
+      return !!deadline && Number(deadline[1]) < Date.now() - 300_000;
+    }
     if (key.startsWith('.')) return true;
     if (path.length && key !== path[0] && !key.startsWith('$')) return true;
     return locked(child, path.slice(1));

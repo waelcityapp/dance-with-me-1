@@ -108,6 +108,9 @@ test('event reactions are unique and private, interest is independent and member
 test('private social data requires closed client rules at all levels', () => {
   const path = ['cityeve', 'engagementPreview'];
   assert.equal(locked({ '.read': true }, path), false);
+  assert.equal(locked({ '.read': 'now < 1600000000000' }, path), true);
+  assert.equal(locked({ '.write': 'now < 9999999999999' }, path), false);
+  assert.equal(locked({ '.write': 'now < 1600000000000 || auth != null' }, path), false);
   assert.equal(locked({ cityeve: { '$child': { '.write': 'auth != null' } } }, path), false);
   assert.equal(locked({ cityeve: { engagementPreview: { '$event': { '.read': true } } } }, path), false);
   assert.equal(locked({ '.read': false, '.write': false, public: { '.read': true } }, path), true);
