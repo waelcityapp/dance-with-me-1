@@ -1,7 +1,7 @@
 import { generalAlertId, isStaffAlert } from '../../../shared/publicNotifications.js';
 import { GoogleAnalyticsReport } from './GoogleAnalyticsReport';
-import { OfferFields, type OfferInput } from '../BookingOffer';
-import { ticketOffer } from '../../../shared/approvalBooking.js';
+import { OfferFields, OfferPrice, offerWarning, type OfferInput } from '../BookingOffer';
+import { ticketOffer, offerIssue } from '../../../shared/approvalBooking.js';
 import { PublicNotifications } from './PublicNotifications';
 import { adminApi } from '../../lib/adminAlerts';
 import { AdminDevice } from './AdminDevice';
@@ -424,7 +424,9 @@ export const AdminPanel: React.FC = () => {
   const [adminIsFeatured, setAdminIsFeatured] = useState(true);
   const [adminOffer, setAdminOffer] = useState<OfferInput>({ amount: '' });
   const adminPrices = ticketOffer(adminOffer.amount, adminOffer.discount, true, adminOffer);
+  const adminSchedule = { eventDate: adminEventDate, eventEndDate: adminEventEndDate, eventEndTime: adminEventEndTime };
   const [adminShowBookingButton, setAdminShowBookingButton] = useState(false);
+  const numericBooking = adminShowBookingButton && Number(adminPrices?.adminBookingPrice) > 0;
   const [adminShowViewsCount, setAdminShowViewsCount] = useState(false);
   const [adminBookingSubtextAr, setAdminBookingSubtextAr] = useState('');
   const [adminBookingSubtextEn, setAdminBookingSubtextEn] = useState('');
@@ -795,7 +797,8 @@ export const AdminPanel: React.FC = () => {
   const handleAdminPublish = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!draftRestored) return;
-    if (adminShowBookingButton && !adminPrices) return alert(lang === 'ar' ? 'راجع أسعار الحجز' : 'Check ticket prices');
+    const issue = offerIssue(adminPrices, adminSchedule, adminBookingSubtextAr, adminBookingSubtextEn);
+    if (adminShowBookingButton && issue) return alert(offerWarning(issue, lang));
     if (!adminPosition && !adminPositionWarningShown) {
       alert(lang === 'ar' ? '⚠️ الرجاء إدخال الرقم التسلسلي (الترتيب). إذا كنت متأكداً من النشر بدون ترتيب، اضغط على نشر مرة أخرى.' : '⚠️ Please enter a Position number. If you are sure you want to publish without a position, click publish again.');
       setAdminPositionWarningShown(true);
@@ -873,8 +876,8 @@ export const AdminPanel: React.FC = () => {
         eventStartTime: adminEventStartTime,
         eventEndDate: adminEventEndDate,
         eventEndTime: adminEventEndTime,
-        priceAr: (adminPriceAr || '').trim(),
-        priceEn: (adminPriceEn || '').trim(),
+        priceAr: numericBooking ? '' : adminPriceAr.trim(),
+        priceEn: numericBooking ? '' : adminPriceEn.trim(),
         location: {
           nameAr: (adminLocationNameAr || '').trim(),
           nameEn: (adminLocationNameEn || '').trim(),
@@ -1489,6 +1492,10 @@ export const AdminPanel: React.FC = () => {
       alert(lang === 'ar' ? `✅ تم قبول ونشر الإعلان "${publishedEvent.titleAr || publishedEvent.titleEn}" بنجاح!` : `✅ Ad "${publishedEvent.titleEn || publishedEvent.titleAr}" approved and published successfully!`);
     } catch (err) {
       console.error('Error approving ad:', err);
+      if (err instanceof Error && ['OFFER_AFTER_EVENT', 'MANUAL_OFFER_DEADLINE', 'INVALID_OFFER_DATE'].includes(err.message)) {
+        alert(offerWarning(err.message, lang));
+        return;
+      }
       if (err instanceof Error && err.message === 'INVALID_AD_END_DATE') {
         alert(lang === 'ar' ? 'يتعذر نشر الطلب قبل تحديد تاريخ انتهاء صالح.' : 'The ad requires a valid end date before it can be published.');
         return;
@@ -3741,7 +3748,7 @@ export const AdminPanel: React.FC = () => {
                         <h4 className="font-bold text-white text-sm mt-1 truncate">{ev.isEmpty ? (lang === 'ar' ? 'سجل غير صالح — يحتاج فحصًا' : 'Invalid record — needs inspection') : (lang === 'ar' ? ev.titleAr : ev.titleEn)}</h4>
                         {!ev.isEmpty && (
                           <div className="text-xs text-neutral-400 flex flex-wrap items-center gap-x-4 gap-y-1 mt-1">
-                            <span>💰 <strong className="text-white">{lang === 'ar' ? ev.priceAr : ev.priceEn}</strong></span>
+                            <span>💰 <strong className="text-white">{ev.showBookingButton && ev.adminBookingPrice ? <OfferPrice event={ev} lang={lang} /> : lang === 'ar' ? ev.priceAr : ev.priceEn}</strong></span>
                             <span>❤️ <strong className="text-white">{String(ev.likesCount || 0)}</strong> {lang === 'ar' ? 'إعجاب' : 'likes'}</span>
                             <span>📍 {lang === 'ar' ? ev.location?.nameAr : ev.location?.nameEn}</span>
                             <span>{adStateLabel(getPublishedAdState(ev, adVisibilityNow), lang)}</span>
@@ -5887,7 +5894,7 @@ export const AdminPanel: React.FC = () => {
                     </div>
                     <p className="text-xs text-neutral-300">{lang === 'ar' ? 'الوقت بتوقيت القاهرة. اختار التاريخ من التقويم.' : 'Times use Cairo time. Choose a date from the calendar.'}</p>
                   </div>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  {!numericBooking && <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                     {/* Price Arabic */}
                     <div className="space-y-2">
                       <label className="text-xs font-black text-neutral-300">
@@ -5915,7 +5922,7 @@ export const AdminPanel: React.FC = () => {
                         className="placeholder-neutral-400 dark:placeholder-neutral-600 w-full rounded-2xl bg-neutral-950 border border-neutral-800 px-4 py-3 text-sm text-white focus:outline-none focus:border-indigo-500 transition-colors"
                       />
                     </div>
-                  </div>
+                  </div>}
 
                   <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                     {/* Phone */}
@@ -6006,7 +6013,7 @@ export const AdminPanel: React.FC = () => {
                     {/* Custom Subtext Input Field below the button */}
                     {adminShowBookingButton && (
                       <div className="mt-3 pt-3 border-t border-neutral-800/80 space-y-3 animate-fadeIn">
-                        <OfferFields value={adminOffer} change={setAdminOffer} lang={lang} optional />
+                        <OfferFields event={adminSchedule} noteAr={adminBookingSubtextAr} noteEn={adminBookingSubtextEn} value={adminOffer} change={setAdminOffer} lang={lang} optional />
                         <div className="space-y-1.5">
                           <label className="text-xs font-extrabold text-amber-400 flex items-center gap-1.5">
                             <span>✏️ {lang === 'ar' ? 'النص المصاحب أسفل زر احجز الآن (بالعربية):' : 'Booking Subtext below button (Arabic):'}</span>
@@ -6015,13 +6022,13 @@ export const AdminPanel: React.FC = () => {
                             type="text"
                             value={adminBookingSubtextAr}
                             onChange={e => setAdminBookingSubtextAr(e.target.value)}
-                            placeholder={lang === 'ar' ? 'مثال: 500 بدل 700 أو احجز واحصل على 10% خصم' : 'e.g. 500 بدل 700'}
+                            placeholder="الحجز للفرد فقط"
                             className="w-full bg-neutral-900 border border-neutral-700/80 rounded-xl px-4 py-2.5 text-xs text-white focus:outline-none focus:border-amber-400 font-bold transition-all"
                           />
                           <p className="text-[11px] text-neutral-500">
                             {lang === 'ar'
-                              ? 'إذا تركته فارغاً، يظهر السعر فقط إذا أدخلته في حقل السعر أعلاه.'
-                              : 'If left empty, the price appears only if entered in the price field above.'}
+                              ? 'السعر وموعد الخصم بيظهروا تلقائيًا. اكتب أي ملاحظات إضافية فقط.'
+                              : 'Price and deadline appear automatically. Add extra notes only.'}
                           </p>
                         </div>
 
@@ -6033,7 +6040,7 @@ export const AdminPanel: React.FC = () => {
                             type="text"
                             value={adminBookingSubtextEn}
                             onChange={e => setAdminBookingSubtextEn(e.target.value)}
-                            placeholder="e.g. 500 instead of 700 or Book & Get 10% OFF"
+                            placeholder="Individual bookings only"
                             className="w-full bg-neutral-900 border border-neutral-700/80 rounded-xl px-4 py-2.5 text-xs text-white focus:outline-none focus:border-amber-400 font-bold transition-all text-left"
                             dir="ltr"
                           />
@@ -6540,8 +6547,8 @@ export const AdminPanel: React.FC = () => {
                             eventStartTime: adminEventStartTime,
         eventEndDate: adminEventEndDate,
         eventEndTime: adminEventEndTime,
-                            priceAr: adminPriceAr.trim(),
-                            priceEn: adminPriceEn.trim(),
+                            priceAr: numericBooking ? '' : adminPriceAr.trim(),
+                            priceEn: numericBooking ? '' : adminPriceEn.trim(),
                             showBookingButton: adminShowBookingButton,
         ...(adminShowBookingButton ? adminPrices : {}),
                             bookingSubtextAr: adminBookingSubtextAr, bookingSubtextEn: adminBookingSubtextEn,
@@ -7486,7 +7493,7 @@ export const AdminPanel: React.FC = () => {
                       <div className="grid grid-cols-2 gap-2 text-xs sm:text-sm text-neutral-400 bg-neutral-950/50 p-3 rounded-xl border border-white/5">
                         <div className="flex flex-col">
                            <span className="text-[10px] uppercase font-bold text-neutral-500 mb-0.5">{lang === 'ar' ? 'السعر' : 'Price'}</span>
-                           <span className="font-bold text-emerald-400 truncate">{lang === 'ar' ? ev.priceAr : ev.priceEn}</span>
+                           <span className="font-bold text-emerald-400 truncate">{ev.showBookingButton && ev.adminBookingPrice ? <OfferPrice event={ev} lang={lang} /> : lang === 'ar' ? ev.priceAr : ev.priceEn}</span>
                         </div>
                         <div className="flex flex-col">
                            <span className="text-[10px] uppercase font-bold text-neutral-500 mb-0.5">{lang === 'ar' ? 'المكان' : 'Location'}</span>

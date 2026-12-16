@@ -1,3 +1,4 @@
+import { bookingPatch } from '../../../shared/approvalBooking.js';
 import { notifyAdmins } from './admin-alerts.js';
 import { createHash } from 'node:crypto';
 import { adTextFields, normalizeAdContent, resolveEventLanguage, resolveSubmissionLanguage, submissionAdContent } from '../../../shared/adLanguage.js';
@@ -104,6 +105,7 @@ async function reviewRequest(db, requestId, decision, actor, reviewNote, clock) 
         eventChanges.retiredMediaUrls = [...new Set([...(event.retiredMediaUrls || []),
           ...[event.mediaUrl, event.thumbnailUrl].filter(Boolean)])];
       }
+      if (event && change.eventData) Object.assign(eventChanges, bookingPatch({ ...event, ...eventChanges }));
       tx.set(submission.ref, { ...change, reviewedAt: review.reviewedAt }, { merge: true });
       if (published && Object.keys(eventChanges).length) {
         const scheduleChanged = ['eventDate', 'eventStartTime', 'eventEndDate', 'eventEndTime']
@@ -155,7 +157,8 @@ async function reviewRequest(db, requestId, decision, actor, reviewNote, clock) 
         adExpiresAt: expiresAt, adDurationDays: days, adSubmissionId: submission.id,
         lifecycleVersion: adLifecycleVersion, lifecycleDueAt: new Date(adRenewalDeadline(nextExpiry)).toISOString(),
         lifecycleIssue: null, renewalRequestId: null, renewalFormSubmitted: false, status: 'approved',
-        ...(newOccurrence ? { bookingOccurrenceId: ref.id } : {}),
+        ...(newOccurrence ? { bookingOccurrenceId: ref.id, adminBookingPrice: null,
+          bookingOriginalPrice: 0, offerDate: '', offerTime: '', offerEndsAt: 0 } : {}),
         price: '', ticketPrice: '', bookingSubtextAr: '', bookingSubtextEn: '',
         isFeatured: proposal.adType === 'vip', retiredMediaUrls,
         isPaused: event.isArchived ? false : Boolean(event.isPaused),
@@ -163,6 +166,7 @@ async function reviewRequest(db, requestId, decision, actor, reviewNote, clock) 
       };
       const obsolete = ['archiveSubmissionId', 'archiveExpiresAt', 'archivePurgeStarted', 'isArchived', 'archivedAt', 'isExpiredBy15DaysRule'];
       const remove = admin.firestore.FieldValue.delete();
+      Object.assign(publishedChanges, bookingPatch({ ...event, ...publishedChanges }));
       const nextEvent = { ...event, ...publishedChanges, id: published.id };
       for (const key of obsolete) delete nextEvent[key];
       tx.update(published.ref, { ...publishedChanges, ...Object.fromEntries(obsolete.map(key => [key, remove])) });

@@ -1,3 +1,4 @@
+import { bookingPatch } from '../../shared/approvalBooking.js';
 import { submitAdminAlert, detachAdminDevice } from './adminAlerts';
 import { adContentChanged, normalizeAdContent, submissionAdContent } from '../../shared/adLanguage.js';
 import { isLocalQa, localQaProjectId } from './localQa';
@@ -271,6 +272,7 @@ export async function saveEventToFirestore(event: DanceEvent, options: {
     if (!eventId) return false;
     const docRef = doc(db, COLLECTIONS.EVENTS, eventId);
     if (publish) {
+      const pricing = bookingPatch(event);
       const content = normalizeAdContent(event.contentLangMode, event);
       if (!hasValidSubmissionEnd(event)) throw new Error('INVALID_AD_END_DATE');
       if (!event.mediaUrl) throw new Error('AD_MEDIA_REQUIRED');
@@ -282,8 +284,8 @@ export async function saveEventToFirestore(event: DanceEvent, options: {
           || submission.advertiserId !== event.creatorId) throw new Error('AD_SUBMISSION_EVENT_MISMATCH');
         const submissionRef = doc(db, COLLECTIONS.AD_SUBMISSIONS, submission.id);
         if ((await tx.get(submissionRef)).exists()) throw new Error('AD_SUBMISSION_ALREADY_EXISTS');
-        tx.set(docRef, sanitizeForFirestore({ ...event, ...content, id: eventId, adMediaPolicyVersion: 2 }));
-        tx.set(submissionRef, sanitizeForFirestore({ ...submission, ...content, eventData: { ...submission.eventData, ...content }, adMediaPolicyVersion: 2 }));
+        tx.set(docRef, sanitizeForFirestore({ ...event, ...content, ...pricing, id: eventId, adMediaPolicyVersion: 2 }));
+        tx.set(submissionRef, sanitizeForFirestore({ ...submission, ...content, eventData: { ...submission.eventData, ...content, ...pricing }, adMediaPolicyVersion: 2 }));
       });
     } else {
       // Ordinary edits, pause and position controls must not restore a stale renewal or purge state.
@@ -330,6 +332,7 @@ export async function saveEventToFirestore(event: DanceEvent, options: {
           likesCount: undefined, viewsCount: undefined,
           ...(changed && current.lifecycleVersion === adLifecycleVersion ? { lifecycleDueAt: new Date(adRenewalDeadline(expiry)).toISOString() } : {}),
         });
+        if (editSchedule) Object.assign(patch, bookingPatch({ ...current, ...patch }));
         // Administrative content edits must update the verified request in the same transaction.
         // Do not create a missing request or match another ad using only its public reference.
         if (editSchedule || contentChanged) {

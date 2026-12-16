@@ -1,4 +1,4 @@
-import { approvalBooking, ticketOffer } from '../../shared/approvalBooking.js';
+import { approvalBooking, ticketOffer, bookingPatch } from '../../shared/approvalBooking.js';
 export type BookingChoice = { mode: 'off' | 'name_only' | 'priced'; amount: string; discount?: string; offerDate?: string; offerTime?: string; noteAr?: string; noteEn?: string };
 import { submissionAdContent } from '../../shared/adLanguage.js';
 import { adLifecycleVersion, adRenewalDeadline, hasValidSubmissionEnd, verifiedAdExpiry, dayMs, isAdPurgeLocked, linkedAdSubmission, hasAdPublicationIdentity } from '../../shared/eventExpiry.js';
@@ -169,6 +169,8 @@ export async function reviewAdSubmission(
       if (existing.renewalRequestId) throw new Error('AD_RENEWAL_PENDING');
       const changes = mediaEdit(request, existing, content);
       const event = { ...existing, ...changes, id: eventId };
+      Object.assign(changes, bookingPatch(event));
+      Object.assign(event, changes);
       const expiry = verifiedAdExpiry(event);
       if (!Number.isFinite(expiry)) throw new Error('INVALID_AD_EXPIRY');
       transaction.update(eventRef, { ...changes,
@@ -194,6 +196,7 @@ export async function reviewAdSubmission(
     const position = options.position ?? (request.eventData?.position || options.defaultPosition);
     const event = buildPublishedAd(request, eventId, reserved, position, eventDate, expiresAt, reviewedAt, content);
     Object.assign(event, booking);
+    Object.assign(event, bookingPatch(event));
     transaction.set(eventRef, sanitizeForFirestore(event));
 
     transaction.update(requestRef, sanitizeForFirestore({

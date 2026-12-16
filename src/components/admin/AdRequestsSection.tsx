@@ -5,8 +5,8 @@ import { useMemo, useState, type ReactNode } from 'react';
 import { Check, ChevronDown, FileText, Image as ImageIcon, RefreshCw, X } from 'lucide-react';
 import { resolveSubmissionLanguage } from '../../../shared/adLanguage.js';
 import { getSubcategoriesForCategory } from '../../data/categoriesConfig';
-import { OfferFields } from '../BookingOffer';
-import { approvalBooking, ticketOffer } from '../../../shared/approvalBooking.js';
+import { OfferFields, OfferPrice } from '../BookingOffer';
+import { approvalBooking, ticketOffer, offerIssue } from '../../../shared/approvalBooking.js';
 import { type BookingChoice, getAdSubmissionReviewKind } from '../../lib/reviewAdSubmission';
 import type { AdChangeRequest, AdSubmission, DanceEvent, Language } from '../../types';
 
@@ -147,7 +147,7 @@ function AdPreview({ ad, lang }: { ad?: Partial<AdSubmission>; lang: Language })
     mode === 'en' ? '' : event?.descriptionAr ?? ad?.descriptionAr,
     mode === 'ar' ? '' : event?.descriptionEn ?? ad?.descriptionEn,
   ];
-  const price = lang === 'ar' ? event?.priceAr || event?.priceEn : event?.priceEn || event?.priceAr;
+  const price = event?.showBookingButton && event.adminBookingPrice ? <OfferPrice event={event} lang={lang} /> : lang === 'ar' ? event?.priceAr || event?.priceEn : event?.priceEn || event?.priceAr;
   return <div className="space-y-2">
     {title && <p className="font-semibold" dir="auto">{title}</p>}
     {price && <p className="text-sm text-slate-600 dark:text-neutral-300">{copy[lang].ticket} <bdi>{price}</bdi></p>}
@@ -187,6 +187,7 @@ function RequestCard({ item, props }: { item: ReviewItem; props: Props }) {
   const canApprove = Boolean(submission && (!isRenewal || change?.renewalDetails));
   const rejectedNew = isSubmission && submissionKind === 'new' && status === 'rejected' && Boolean(submission);
   const rejectedDeadline = rejectedNew ? rejectionDeadline(submission) : NaN;
+  const issue = offerIssue(validBooking, submission?.eventData, booking.noteAr, booking.noteEn);
   const decide = (decision: Decision) => {
     if (change) onReviewChange(change, decision);
     else if (submission) onReviewSubmission(submission, decision, decision === 'reject' && submissionKind === 'new' ? { reason: rejectFinal ? '' : rejectReason.trim(), final: rejectFinal } : undefined,
@@ -285,11 +286,11 @@ function RequestCard({ item, props }: { item: ReviewItem; props: Props }) {
               ))}
             </div>
             {booking.mode === 'priced' && <>
-              <OfferFields value={booking} change={fields => setBooking({ ...booking, ...fields })} lang={lang} />
+              <OfferFields event={submission?.eventData} noteAr={booking.noteAr} noteEn={booking.noteEn} value={booking} change={fields => setBooking({ ...booking, ...fields })} lang={lang} />
               {(['noteAr', 'noteEn'] as const).map(key => <label key={key} className="mt-2 block">
-                {lang === 'ar' ? 'نص توضيحي اختياري' : 'Optional offer note'} ({key === 'noteAr' ? 'عربي' : 'English'})
+                {lang === 'ar' ? 'ملاحظة إضافية بدون سعر أو موعد خصم' : 'Extra note without price or deadline'} ({key === 'noteAr' ? 'عربي' : 'English'})
                 <input dir={key === 'noteAr' ? 'rtl' : 'ltr'} value={booking[key] ?? ''} maxLength={180}
-                  placeholder={key === 'noteAr' ? 'الخصم متاح حتى ٣١ ديسمبر' : 'Offer valid until 31 December'}
+                  placeholder={key === 'noteAr' ? 'الحجز للفرد فقط' : 'Individual bookings only'}
                   onChange={e => setBooking({ ...booking, [key]: e.currentTarget.value })}
                   className="mt-1 block w-full rounded-lg border bg-white p-2 text-slate-900" />
               </label>)}
@@ -307,7 +308,7 @@ function RequestCard({ item, props }: { item: ReviewItem; props: Props }) {
             </> : <button type="button" className={`${outlineStyle} text-rose-700 dark:text-rose-300`} disabled={Boolean(activeDecision)} onClick={() => decide('reject')}>
               <X className="size-4" aria-hidden="true" />{labels.reject}
             </button>}
-            {canApprove && <button type="button" className={`${buttonStyle} bg-emerald-700 text-white hover:bg-emerald-800`} disabled={Boolean(activeDecision) || !validBooking} onClick={() => decide('approve')}>
+            {canApprove && <button type="button" className={`${buttonStyle} bg-emerald-700 text-white hover:bg-emerald-800`} disabled={Boolean(activeDecision) || !!issue} onClick={() => decide('approve')}>
               <Check className="size-4" aria-hidden="true" />{change || submissionKind !== 'new' ? labels.approveChange : labels.approve}
             </button>}
           </div>
