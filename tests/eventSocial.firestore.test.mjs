@@ -1,3 +1,4 @@
+import { socialTotals } from '../api/_lib/socialTotals.js';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
@@ -52,6 +53,23 @@ test('event reactions are unique and private, interest is independent and member
   await send(b, 'interest', true);
   await send(b, 'interest', true);
   assert.deepEqual(await send(null, 'summary'), { like: 0, love: 1, fire: 1, reaction: null, interested: 1, joined: false });
+  if (process.env.FIREBASE_DATABASE_EMULATOR_HOST) {
+    const cache = await socialTotals(eventId, undefined, true);
+    assert.equal(await socialTotals(eventId, undefined, false), undefined);
+    const totals = await cache.load();
+    assert.deepEqual(Object.keys(totals).sort(), ['fire','interested','like','love','until','version']);
+    assert.equal(totals.love, 1);
+    await cache.publish({ version: 1, love: 900 });
+    assert.equal((await cache.load()).love, 1);
+    const fresh = await socialTotals(eventId, 'a'.repeat(32), true);
+    assert.equal(await fresh.load(), null);
+    await cache.remove();
+    assert.equal(await cache.load(), null);
+    assert.equal((await send(a, 'summary')).reaction, 'love');
+    assert.equal((await cache.load()).interested, 1);
+    assert.equal((await send(b, 'summary')).joined, true);
+    await cache.remove(true);
+  }
   assert.deepEqual(await send(a, 'people'), { people: [{ name: 'B', avatar: '' }], cursor: null });
   assert.equal((await send(b, 'react', null)).joined, true);
   assert.equal((await send(b, 'interest', false)).interested, 0);

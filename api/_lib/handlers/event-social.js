@@ -1,3 +1,4 @@
+import { socialTotals } from '../socialTotals.js';
 import { editionKey, validEdition } from '../../../shared/adEdition.js';
 import { createHash } from 'node:crypto';
 import { getAdminDb, verifyRequestUser } from '../firebaseAdmin.js';
@@ -41,6 +42,10 @@ async function people(db, members, cursor) {
 export default async function eventSocial(req, res) {
   res.setHeader('Cache-Control', 'private, no-store');
   const fail = status => res.status(status).json({ error: status });
+  if (req.method === 'GET' && process.env.VERCEL_ENV === 'preview' && req.query?.status === 'totals') {
+    const cache = await socialTotals('healthcheck', undefined, true);
+    return res.json({ totals: await cache?.load() === undefined ? 'firestore' : 'realtime' });
+  }
   if (req.method !== 'POST') return fail(405);
   const { eventId, edition, action, value, cursor } = req.body || {};
   if (!validEventId(eventId) || (edition !== undefined && !validEdition(edition)) || !['summary', 'react', 'interest', 'people', 'favorite'].includes(action)
@@ -64,9 +69,16 @@ export default async function eventSocial(req, res) {
     const profile = uid && db.collection('users').doc(uid);
     const event = db.collection('events').doc(eventId);
     if (action === 'summary') {
-      const [ad, counts, mine] = await db.getAll(event, root, ...(member ? [member] : []));
+      const cache = await socialTotals(eventId, edition, preview);
+      const [docs, cached] = await Promise.all([
+        db.getAll(event, ...(member ? [member] : []), ...(cache ? [] : [root])),
+        cache?.load()
+      ]);
+      const ad = docs[0], mine = member ? docs[1] : undefined;
       if (!matches(ad) || getPublishedAdState(ad.data()) !== 'active') return res.json(summary());
-      return res.json(summary(counts.data(), mine?.data()));
+      const counts = cached || (cache ? await root.get() : docs.at(-1)).data() || {};
+      if (cached === null) await cache.publish(counts);
+      return res.json(summary(counts, mine?.data()));
     }
     if (action === 'people') {
       const [account, ad] = await db.getAll(profile, event);
@@ -103,11 +115,17 @@ export default async function eventSocial(req, res) {
         next.joined = value;
       }
       const { reaction, joined, ...totals } = next;
-      tx.set(root, totals);
+      const version = (counts.get('version') || 0) + 1;
+      tx.set(root, { ...totals, version });
       if (joined || reaction) tx.set(member, { uid, reaction, joined });
       else tx.delete(member);
-      return next;
+      return { updated: next, version };
     });
+    if (result.updated) {
+      const cache = await socialTotals(eventId, edition, preview);
+      await cache?.publish({ ...result.updated, version: result.version });
+      return res.json(result.updated);
+    }
     return typeof result === 'number' ? fail(result) : res.json(result);
   } catch (error) {
     console.error('Event social request failed', error.code);

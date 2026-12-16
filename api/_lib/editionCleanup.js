@@ -1,3 +1,4 @@
+import { socialTotals } from './socialTotals.js';
 import { admin } from './firebaseAdmin.js';
 import { editionKey, validEdition } from '../../shared/adEdition.js';
 
@@ -12,6 +13,7 @@ async function removeFavorites(db, key) {
 
 async function removeEdition(db, eventId, version, preview) {
   if (version !== '' && !validEdition(version)) throw Error('BAD_RETIRED_EDITION');
+  if (preview) await (await socialTotals(eventId, version, true))?.remove();
   const base = db.collection(preview ? 'event_social_preview' : 'event_social').doc(eventId);
   if (version) {
     await db.recursiveDelete(base.collection('editions').doc(version));
@@ -49,6 +51,7 @@ export async function purgeEngagement(db, snapshot) {
       await removeFavorites(db, editionKey(snapshot.id, version));
     }
   }
+  await (await socialTotals(snapshot.id, undefined, true))?.remove(true);
   for (const collection of ['event_social', 'event_social_preview']) {
     await db.recursiveDelete(db.collection(collection).doc(snapshot.id));
   }
