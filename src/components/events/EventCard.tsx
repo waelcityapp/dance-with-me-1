@@ -1,3 +1,4 @@
+import { EventSocial } from './EventSocial';
 import { OfferPrice } from '../BookingOffer';
 import { byName } from '../../../shared/approvalBooking.js';
 import { showInterest } from '../../lib/pushPrompt';
@@ -7,7 +8,7 @@ import { getPublishedAdState, isPublishedAdExpired, recordedEventDate } from '..
 import React, { useRef, useState, useEffect } from 'react';
 import { useApp } from '../../context/AppContext';
 import { DanceEvent, getStyleLabel } from '../../types';
-import { Volume2, VolumeX, MapPin, Calendar, Heart, Share2, Phone, MessageCircle, Clock, CheckCircle, ShieldAlert, Trash2, Edit, Pause, Play, Maximize2, Eye, EyeOff, BarChart3, Crown, Sparkles, UserCheck, User, BellRing, Smartphone, Radio, ZoomIn } from 'lucide-react';
+import { Volume2, VolumeX, MapPin, Calendar, Star, Share2, Phone, MessageCircle, Clock, CheckCircle, ShieldAlert, Trash2, Edit, Pause, Play, Maximize2, Eye, EyeOff, BarChart3, Crown, Sparkles, UserCheck, User, BellRing, Smartphone, Radio, ZoomIn } from 'lucide-react';
 import { motion } from 'motion/react';
 import { formatDate, getDaysRemainingBeforeExpiry } from '../../utils/dateUtils';
 import { isGoogleDriveUrl, getGoogleDrivePreviewUrl, getSafePlayableVideoUrl } from '../../lib/mediaUtils';
@@ -603,7 +604,7 @@ export const EventCard: React.FC<EventCardProps> = ({ event, index, onOpenMap, o
 
         {/* Action Buttons Bar: Views & Icons on Row 1, Full-width Book Now on Row 2 */}
         <div className="pt-2 sm:pt-2.5 border-t border-neutral-200 dark:border-neutral-800 mt-auto space-y-2">
-          {/* Row 1: Views Counter + All Action Icons (Phone, WhatsApp, Share, Like) */}
+          {/* Row 1: Views Counter + All Action Icons (Phone, WhatsApp, Share, Favorite) */}
           <div className="flex items-center justify-between gap-1.5 sm:gap-2 w-full">
             {/* Views Counter Badge */}
             {(() => {
@@ -665,7 +666,7 @@ export const EventCard: React.FC<EventCardProps> = ({ event, index, onOpenMap, o
               );
             })()}
 
-            {/* Action Icons Group: Phone, WhatsApp, Share, Like */}
+            {/* Action Icons Group: Phone, WhatsApp, Share, Favorite */}
             <div className="flex items-center gap-1.5 sm:gap-2 shrink-0 ms-auto">
               {contactPhone && (
                 <button
@@ -720,7 +721,7 @@ export const EventCard: React.FC<EventCardProps> = ({ event, index, onOpenMap, o
                 <Share2 className="h-4 w-4" />
               </motion.button>
 
-              {/* Like / Remove from Favorites */}
+              {/* Favorite / Remove from Favorites */}
               {isFavoritesTab ? (
                 <motion.button
                   whileHover={{ scale: 1.05 }}
@@ -740,19 +741,23 @@ export const EventCard: React.FC<EventCardProps> = ({ event, index, onOpenMap, o
                 <motion.button
                   whileHover={{ scale: 1.05 }}
                   whileTap={{ scale: 0.95 }}
+                  aria-pressed={!!isLiked}
+                  aria-label={lang === 'ar' ? 'المفضلة' : 'Favorite'}
                   onClick={(e) => { if (!isAdPreview) toggleLikeEvent(event.id, e.currentTarget); }}
                   className={`flex h-10 items-center gap-1.5 rounded-xl px-2.5 sm:px-3 text-xs font-bold border transition-all cursor-pointer shrink-0 ${
                     isLiked
-                      ? 'bg-red-600 text-white border-red-500 shadow-md'
-                      : 'bg-neutral-100 dark:bg-neutral-900 text-red-500 hover:bg-red-600 hover:text-white border-neutral-200 dark:border-neutral-700'
+                      ? 'bg-amber-100 text-amber-500 border-amber-400 dark:bg-amber-950 shadow-md'
+                      : 'bg-neutral-100 dark:bg-neutral-900 text-neutral-500 dark:text-neutral-300 hover:text-amber-500 border-neutral-200 dark:border-neutral-700'
                   }`}
                 >
-                  <Heart className={`h-4 w-4 ${isLiked ? 'fill-current' : ''}`} />
+                  <Star className={`h-4 w-4 ${isLiked ? 'fill-current' : ''}`} />
                   <span className="font-mono">{String(event.likesCount || 0)}</span>
                 </motion.button>
               ) : null}
             </div>
           </div>
+
+          {active && !isAdPreview && <EventSocial eventId={event.id} lang={lang} />}
 
           {/* Row 2: Book Now & Price/Promo Subtext (Full Width) */}
           {active && event.showBookingButton === true && (() => {

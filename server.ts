@@ -42,7 +42,7 @@ async function startServer() {
   app.post('/api/delete-media', deleteMedia);
 
   for (const [route, handler] of Object.entries(pushHandlers)) app.all('/api' + route, handler);
-  app.all(['/api/ad-change-requests', '/api/translate'], apiHandler);
+  app.all(['/api/event-social', '/api/ad-change-requests', '/api/translate'], apiHandler);
 
   // Dynamic Open Graph / SEO Preview for Shared Events
   // Allows WhatsApp, Facebook, Twitter, and Telegram to render the event banner & details

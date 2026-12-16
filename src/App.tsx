@@ -225,11 +225,13 @@ const AppContent: React.FC = () => {
   const [adRenewalDraft, setAdRenewalDraft] = useState<AdRenewalDraft | null>(null);
   const [createAdInitialType, setCreateAdInitialType] = useState<'vip' | 'standard' | 'free' | null>(null);
   const authPageMode = window.location.pathname === '/register' ? 'register' : window.location.pathname === '/login' ? 'login' : null;
-  const openLoginPage = () => window.location.assign('/login');
+  const returnEvent = new URLSearchParams(window.location.search).get('returnEvent');
+  const authDestination = returnEvent ? '/?event=' + encodeURIComponent(returnEvent) : '/';
+  const openLoginPage = () => window.location.assign('/login' + (authPageMode ? window.location.search : ''));
 
   useEffect(() => {
-    if (authPageMode && user) window.location.replace('/');
-  }, [authPageMode, user]);
+    if (authPageMode && user) window.location.replace(authDestination);
+  }, [authPageMode, user, authDestination]);
 
   const handleOpenCreateAd = (type?: 'vip' | 'standard' | 'free' | null) => {
     if (!user) {
@@ -297,7 +299,7 @@ const AppContent: React.FC = () => {
     return (
       <div className="min-h-screen bg-[#fdfdfd] font-sans text-neutral-900 transition-colors duration-200 dark:bg-neutral-950 dark:text-neutral-100">
         <Header onOpenNotifications={() => window.location.assign('/')} onOpenAuth={openLoginPage} onOpenInstallModal={() => window.location.assign('/?install=1')} onOpenAboutUs={() => window.location.assign('/')} />
-        <AuthPage mode={authPageMode} onClose={() => window.location.assign('/')} />
+        <AuthPage mode={authPageMode} onClose={() => window.location.assign(authDestination)} />
       </div>
     );
   }

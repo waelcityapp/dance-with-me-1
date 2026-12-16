@@ -1,3 +1,5 @@
+import { getPublishedAdState } from '../../../shared/eventExpiry.js';
+import { EventSocial } from './EventSocial';
 import { OfferPrice } from '../BookingOffer';
 import { byName } from '../../../shared/approvalBooking.js';
 import { showInterest } from '../../lib/pushPrompt';
@@ -6,7 +8,7 @@ import { recordAdReportAction, useAdReportVisit } from '../../lib/adReporting';
 import React, { useRef, useState, useEffect } from 'react';
 import { useApp } from '../../context/AppContext';
 import { DanceEvent, getStyleLabel } from '../../types';
-import { Volume2, VolumeX, Sparkles, MapPin, Calendar, Heart, Share2, Phone, MessageCircle, Edit, Pause, Play, Maximize2, Eye, EyeOff, BarChart3, Crown, UserCheck, User, BellRing, Smartphone, Radio, ZoomIn } from 'lucide-react';
+import { Volume2, VolumeX, Sparkles, MapPin, Calendar, Star, Share2, Phone, MessageCircle, Edit, Pause, Play, Maximize2, Eye, EyeOff, BarChart3, Crown, UserCheck, User, BellRing, Smartphone, Radio, ZoomIn } from 'lucide-react';
 import { motion } from 'motion/react';
 import { formatDate, getDaysRemainingBeforeExpiry } from '../../utils/dateUtils';
 import { isGoogleDriveUrl, getGoogleDrivePreviewUrl, getSafePlayableVideoUrl } from '../../lib/mediaUtils';
@@ -547,7 +549,7 @@ export const WeeklyPromoBanner: React.FC<WeeklyPromoBannerProps> = ({ promoEvent
 
         {/* Action Buttons Bar: Views & Icons on Row 1, Full-width Book Now on Row 2 */}
         <div className="pt-3.5 sm:pt-4 border-t border-neutral-200 dark:border-neutral-800 mt-auto space-y-2.5">
-          {/* Row 1: Views Counter + All Action Icons (Phone, WhatsApp, Share, Like) */}
+          {/* Row 1: Views Counter + All Action Icons (Phone, WhatsApp, Share, Favorite) */}
           <div className="flex items-center justify-between gap-1.5 sm:gap-2 w-full">
             {/* Views Counter Badge */}
             {(() => {
@@ -608,7 +610,7 @@ export const WeeklyPromoBanner: React.FC<WeeklyPromoBannerProps> = ({ promoEvent
               );
             })()}
 
-            {/* Action Icons Group: Phone, WhatsApp, Share, Like */}
+            {/* Action Icons Group: Phone, WhatsApp, Share, Favorite */}
             <div className="flex items-center gap-1.5 sm:gap-2 shrink-0 ms-auto">
               {/* Direct Call Button */}
               <button
@@ -658,22 +660,26 @@ export const WeeklyPromoBanner: React.FC<WeeklyPromoBannerProps> = ({ promoEvent
                 <Share2 className="h-4 w-4 shrink-0" />
               </motion.button>
 
-              {/* Like Button */}
+              {/* Favorite */}
               <motion.button
                 whileHover={{ scale: 1.05 }}
                 whileTap={{ scale: 0.95 }}
+                aria-pressed={!!isLiked}
+                aria-label={lang === 'ar' ? 'المفضلة' : 'Favorite'}
                 onClick={(e) => toggleLikeEvent(promoEvent.id, e.currentTarget)}
                 className={`flex h-10 px-2.5 sm:px-3 items-center justify-center gap-1.5 rounded-xl border font-bold transition-all shrink-0 cursor-pointer ${
                   isLiked
-                    ? 'bg-red-600 text-white border-red-500 shadow-lg'
-                    : 'bg-neutral-100 dark:bg-neutral-900 text-red-500 border-neutral-200 dark:border-neutral-700 hover:bg-red-600 hover:text-white'
+                    ? 'bg-amber-100 text-amber-500 border-amber-400 dark:bg-amber-950 shadow-lg'
+                    : 'bg-neutral-100 dark:bg-neutral-900 text-neutral-500 dark:text-neutral-300 border-neutral-200 dark:border-neutral-700 hover:text-amber-500'
                 }`}
               >
-                <Heart className={`h-4 w-4 shrink-0 ${isLiked ? 'fill-current' : ''}`} />
+                <Star className={`h-4 w-4 shrink-0 ${isLiked ? 'fill-current' : ''}`} />
                 <span className="font-mono text-[11px] sm:text-xs">{String(promoEvent.likesCount || 0)}</span>
               </motion.button>
             </div>
           </div>
+
+          {getPublishedAdState(promoEvent) === 'active' && <EventSocial eventId={promoEvent.id} lang={lang} />}
 
           {/* Row 2: Book Now & Price/Promo Subtext (Full Width) */}
           {promoEvent.showBookingButton !== false && (() => {
