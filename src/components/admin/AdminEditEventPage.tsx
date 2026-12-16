@@ -1,5 +1,5 @@
-import { OfferFields, offerFromEvent } from '../BookingOffer';
-import { ticketOffer } from '../../../shared/approvalBooking.js';
+import { OfferFields, offerWarning, offerFromEvent } from '../BookingOffer';
+import { ticketOffer, offerIssue } from '../../../shared/approvalBooking.js';
 import { useAdTranslation } from '../events/useAdTranslation';
 import { adContentChanged, normalizeAdContent, resolveEventLanguage } from '../../../shared/adLanguage.js';
 import { AdLanguageSelect } from '../events/AdLanguageSelect';
@@ -76,6 +76,9 @@ export const AdminEditEventPage: React.FC<AdminEditEventPageProps> = ({ onComple
   const [isFeatured, setIsFeatured] = useState<boolean>(editingEvent?.isFeatured || false);
   const [offer, setOffer] = useState(() => offerFromEvent(editingEvent));
   const [showBookingButton, setShowBookingButton] = useState<boolean>(editingEvent?.showBookingButton === true);
+  const prices = ticketOffer(offer.amount, offer.discount, true, offer);
+  const numericBooking = showBookingButton && Number(prices?.adminBookingPrice) > 0;
+  const schedule = { eventDate, eventEndDate, eventEndTime };
   const [showViewsCount, setShowViewsCount] = useState<boolean>(editingEvent?.showViewsCountToAdvertiser === true);
   const [bookingSubtextAr, setBookingSubtextAr] = useState<string>(editingEvent?.bookingSubtextAr || '');
   const [bookingSubtextEn, setBookingSubtextEn] = useState<string>(editingEvent?.bookingSubtextEn || '');
@@ -166,8 +169,8 @@ export const AdminEditEventPage: React.FC<AdminEditEventPageProps> = ({ onComple
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!editingEvent || isSubmitting || isUploading) return;
-    const prices = ticketOffer(offer.amount, offer.discount, true, offer);
-    if (showBookingButton && !prices) return alert(lang === 'ar' ? 'راجع أسعار الحجز' : 'Check ticket prices');
+    const issue = offerIssue(prices, schedule, bookingSubtextAr, bookingSubtextEn);
+    if (showBookingButton && issue) return alert(offerWarning(issue, lang));
     setIsSubmitting(true);
     try {
       const newPos = Number(position) || 0;
@@ -198,8 +201,8 @@ export const AdminEditEventPage: React.FC<AdminEditEventPageProps> = ({ onComple
         retiredMediaUrls: retainReplacedMedia(editingEvent, mediaUrl),
         thumbnailUrl: mediaType === 'video' ? (mediaUrl.includes('cloudinary.com') ? mediaUrl.replace(/\.[^.]+$/, '.jpg') : mediaUrl) : mediaUrl,
         styles: selectedStyles,
-        priceAr,
-        priceEn,
+        priceAr: numericBooking ? '' : priceAr,
+        priceEn: numericBooking ? '' : priceEn,
         eventDate: eventDate ? new Date(eventDate).toISOString() : editingEvent.eventDate,
         eventStartTime, eventEndDate, eventEndTime,
         location: {
@@ -224,7 +227,9 @@ export const AdminEditEventPage: React.FC<AdminEditEventPageProps> = ({ onComple
         adType,
         isFeatured,
         showBookingButton,
-        ...(showBookingButton && prices ? (offer.amount.trim() ? prices : { adminBookingPrice: null, bookingOriginalPrice: 0 }) : {}),
+        ...(showBookingButton && offer.amount.trim() ? prices : {
+          adminBookingPrice: null, bookingOriginalPrice: 0, offerDate: '', offerTime: '', offerEndsAt: 0,
+        }),
         showViewsCount: false,
         showViewsCountToAdvertiser: showViewsCount,
         bookingSubtextAr: bookingSubtextAr.trim(),
@@ -491,7 +496,7 @@ export const AdminEditEventPage: React.FC<AdminEditEventPageProps> = ({ onComple
               onDateChange={setEventEndDate} onTimeChange={setEventEndTime} />
           </div>
           
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
+          {!numericBooking && <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
             <div className="space-y-2">
               <label className="text-sm font-bold text-neutral-700 dark:text-neutral-300">
                 {lang === 'ar' ? 'السعر (بالعربية)' : 'Price (Arabic)'}
@@ -517,7 +522,7 @@ export const AdminEditEventPage: React.FC<AdminEditEventPageProps> = ({ onComple
                 placeholder="Optional — leave blank if there is no price"
               />
             </div>
-          </div>
+          </div>}
 
           {/* Booking Button & Subtext Toggle (ON / OFF) */}
           <div className="p-4 rounded-2xl bg-neutral-50 dark:bg-neutral-950 border border-neutral-200 dark:border-neutral-800 space-y-4">
@@ -565,7 +570,7 @@ export const AdminEditEventPage: React.FC<AdminEditEventPageProps> = ({ onComple
             {/* Custom Subtext Input Field below the button */}
             {showBookingButton && (
               <div className="pt-3 border-t border-neutral-200 dark:border-neutral-800/80 space-y-3 animate-fadeIn">
-                <OfferFields value={offer} change={setOffer} lang={lang} optional />
+                <OfferFields event={schedule} noteAr={bookingSubtextAr} noteEn={bookingSubtextEn} value={offer} change={setOffer} lang={lang} optional />
                 <div className="space-y-1.5">
                   <label className="text-xs font-extrabold text-amber-600 dark:text-amber-400 flex items-center gap-1.5">
                     <span>✏️ {lang === 'ar' ? 'النص المصاحب أسفل زر احجز الآن (بالعربية):' : 'Booking Subtext below button (Arabic):'}</span>
@@ -574,13 +579,13 @@ export const AdminEditEventPage: React.FC<AdminEditEventPageProps> = ({ onComple
                     type="text"
                     value={bookingSubtextAr}
                     onChange={e => setBookingSubtextAr(e.target.value)}
-                    placeholder={lang === 'ar' ? 'مثال: 500 بدل 700 أو احجز واحصل على 10% خصم' : 'e.g. 500 بدل 700'}
+                    placeholder="الحجز للفرد فقط"
                     className="w-full bg-white dark:bg-neutral-900 border border-neutral-300 dark:border-neutral-700/80 rounded-xl px-4 py-2.5 text-xs text-neutral-900 dark:text-white focus:outline-none focus:border-amber-400 font-bold transition-all"
                   />
                   <p className="text-[11px] text-neutral-500">
                     {lang === 'ar'
-                      ? 'إذا تركته فارغاً، يظهر السعر فقط إذا أدخلته في حقل السعر أعلاه.'
-                      : 'If left empty, the price appears only if entered in the price field above.'}
+                      ? 'السعر وموعد الخصم بيظهروا تلقائيًا. اكتب أي ملاحظات إضافية فقط.'
+                      : 'Price and deadline appear automatically. Add extra notes only.'}
                   </p>
                 </div>
 
@@ -592,7 +597,7 @@ export const AdminEditEventPage: React.FC<AdminEditEventPageProps> = ({ onComple
                     type="text"
                     value={bookingSubtextEn}
                     onChange={e => setBookingSubtextEn(e.target.value)}
-                    placeholder="e.g. 500 instead of 700 or Book & Get 10% OFF"
+                    placeholder="Individual bookings only"
                     className="w-full bg-white dark:bg-neutral-900 border border-neutral-300 dark:border-neutral-700/80 rounded-xl px-4 py-2.5 text-xs text-neutral-900 dark:text-white focus:outline-none focus:border-amber-400 font-bold transition-all text-left"
                     dir="ltr"
                   />

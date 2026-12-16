@@ -182,9 +182,11 @@ test('admin saves both descriptions, end time and slot swap together or leaves b
   const request = database.doc('ad_submissions/qa-free');
   const [event, occupant, original] = await Promise.all([first, other, request].map(async ref => (await ref.get()).data()));
   const edited = { ...event, descriptionAr: 'وصف جديد', descriptionEn: 'Edited', eventEndTime: '04:15',
+    showBookingButton: true, priceAr: 'قديم', priceEn: 'Old',
     offerDate: '2099-12-01', offerTime: '14:00', bookingOriginalPrice: 200, adminBookingPrice: 150, position: occupant.position };
   const options = { editSchedule: true, expectedEvent: event, swap: { id: other.id, position: event.position } };
   try {
+    assert.equal(await sdk.saveEventToFirestore({ ...edited, offerDate: '2099-12-02' }, options), false);
     const stale = { ...event, eventEndTime: '02:30' };
     assert.equal(await sdk.saveEventToFirestore(edited, { ...options, expectedEvent: stale }), false);
     await request.update({ status: 'pending' });
@@ -199,6 +201,10 @@ test('admin saves both descriptions, end time and slot swap together or leaves b
       assert.equal(saved[key], edited[key]);
       assert.equal(linked.eventData[key], edited[key]);
     }
+    assert.equal(saved.priceAr, '');
+    assert.equal(linked.eventData.priceEn, '');
+    assert.equal(saved.offerEndsAt, Date.parse('2099-12-01T12:00:00Z'));
+    assert.equal(linked.eventData.offerEndsAt, saved.offerEndsAt);
     assert.equal(linked.descriptionAr, edited.descriptionAr);
     assert.equal((await other.get()).get('position'), event.position);
   } finally {
@@ -592,4 +598,33 @@ test('new ads start at zero and favorite updates keep the counter and account in
   await sdk.setEventFavorite(ownerId, event.id, false);
   assert.equal((await published.get()).get('likesCount'), 0);
   assert.ok(!(await profile.get()).get('likedEventIds').includes(event.id));
+});
+
+test('approval and later admin edits share a Cairo offer without stale advertiser prices', async () => {
+  const ad = submission('qa-offer-overnight', 'free');
+  Object.assign(ad.eventData, { eventStartTime: '21:30', eventEndTime: '03:00', priceAr: 'قديم', priceEn: 'old' });
+  await login('owner');
+  assert.equal(await sdk.saveAdSubmissionToFirestore(ad), true);
+  await login('admin');
+  const booking = { mode: 'priced', amount: '200', discount: '150', offerDate: '2099-12-02', offerTime: '15:00' };
+  const approve = () => review.reviewAdSubmission(ad.id, 'approve', { kind: 'new', submittedAt: ad.submittedAt },
+    { defaultPosition: 100, booking });
+  await assert.rejects(approve(), /OFFER_AFTER_EVENT/);
+  const request = database.doc(`ad_submissions/${ad.id}`);
+  assert.equal((await request.get()).get('status'), 'pending');
+  booking.offerDate = '2099-12-01';
+  booking.noteEn = 'Individual bookings only';
+  const { event } = await approve();
+  assert.equal(event.offerEndsAt, Date.parse('2099-12-01T13:00Z'));
+  assert.equal(event.priceAr, '');
+  assert.equal(event.priceEn, '');
+  assert.equal(await sdk.saveEventToFirestore({ ...event, offerTime: '14:00' },
+    { editSchedule: true, expectedEvent: event }), true);
+  for (const saved of [(await request.get()).get('eventData'), (await database.doc(`events/${event.id}`).get()).data()]) {
+    assert.equal(saved.offerEndsAt, Date.parse('2099-12-01T12:00Z'));
+    assert.equal(saved.offerDate, booking.offerDate);
+    assert.equal(saved.bookingSubtextEn, booking.noteEn);
+    assert.equal(saved.eventEndTime, '03:00');
+    assert.equal(saved.adminBookingPrice, 150);
+  }
 });
