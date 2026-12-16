@@ -1,3 +1,5 @@
+import { editionPatch } from '../../../shared/adEdition.js';
+import { drainEditions, purgeEngagement } from '../editionCleanup.js';
 import { deletionReason, deletionSuccess } from '../../../shared/adDeletion.js';
 import { inspectMediaAudit, canAuditMediaOwnership } from '../mediaOwnershipAudit.js';
 import { rejectionDeadline } from '../../../shared/adRejection.js';
@@ -242,6 +244,12 @@ async function processEvent(db, snapshot, options) {
       lifecycleVersion: adLifecycleVersion, lifecycleIssue: null,
       ...(currentSubmission ? { adSubmissionId: currentSubmission.id } : {}),
     };
+    if (state.phase !== 'active' && !event.editionExpired && (pending || state.phase !== 'purge')) {
+      Object.assign(policy, editionPatch(event, {}, false, true), { editionExpired: true });
+      if (currentSubmission?.exists && currentSubmission.get('eventData.id') === fresh.id) {
+        tx.update(currentSubmission.ref, { 'eventData.edition': policy.edition, 'eventData.likesCount': 0, 'eventData.viewsCount': 0 });
+      }
+    }
     if (pending) {
       if (ownerDiscard) return 'reviewPending';
       if (pending.imported) tx.create(pending.ref, pending.data);
@@ -250,7 +258,7 @@ async function processEvent(db, snapshot, options) {
     }
 
     if (state.phase !== 'purge' && !ownerEligible) {
-      tx.update(fresh.ref, { ...policy, lifecycleDueAt: iso(state.deadline), renewalRequestId: null });
+      tx.update(fresh.ref, { ...policy, lifecycleDueAt: iso(state.phase === 'active' ? expiry : state.deadline), renewalRequestId: null });
       return state.phase;
     }
     if (now < dateMillis(event.lifecycleLeaseUntil)) return 'busy';
@@ -266,6 +274,7 @@ async function processEvent(db, snapshot, options) {
   try {
     const related = await planPurge(db, result.snapshot, result.submission, now, getReferences, config);
     const media = await removePurgeMedia(related, config, removeMedia);
+    await purgeEngagement(db, result.snapshot);
     await db.recursiveDelete(db.collection('ad_reports').doc(snapshot.id));
     for (const doc of related.records) await doc.ref.delete();
     const removeLink = admin.firestore.FieldValue.arrayRemove(snapshot.id);
@@ -616,6 +625,18 @@ export async function runAdLifecycle(db, { now, config, removeMedia, getIndexes 
     if (outcome.report) details.push(outcome.report);
     const status = outcome.outcome || outcome;
     results[status] = (results[status] || 0) + 1;
+  }
+  // Retry partial cleanup independently of renewal/purge dates, including
+  // editions retired by edits on ads that are still active.
+  for (const preview of [false, true]) {
+    const pending = await events.where(preview ? 'previewCleanupPending' : 'editionCleanupPending', '==', true).limit(batchLimit).get();
+    for (const ad of pending.docs) {
+      try { await drainEditions(db, ad, preview); }
+      catch (error) {
+        console.warn('Edition cleanup deferred', ad.id, error.code ?? error.message);
+        results.failed = (results.failed || 0) + 1;
+      }
+    }
   }
   if (legacy) await stateRef.set({
     version: adLifecycleVersion, done: legacy.size < legacyPageSize,

@@ -456,7 +456,7 @@ test('disabling an automatic sharing method stops its links and counters for thi
 
 test('a regular account cannot grant itself admin access to overwrite the renewal or purge schedule', async () => {
   const uid = 'archive-rules-visitor';
-  const client = ruleTest.authenticatedContext(uid, { email: 'visitor@example.test' }).firestore();
+  const client = ruleTest.authenticatedContext(uid, { email: 'visitor@example.test', email_verified: true }).firestore();
   const profile = doc(client, 'users', uid);
   await assertFails(setDoc(profile, { isAdmin: true }));
   await assertSucceeds(setDoc(profile, { isAdmin: false, name: 'Visitor' }));
@@ -611,7 +611,8 @@ test('concurrent renewals serialize in Firestore and cannot bypass the original 
   await db.doc('users/renew-test-admin').set({ isAdmin: true });
   assert.equal((await post('renew-test-admin', approval)).code, 200);
   const result = await published.get();
-  assert.equal(result.get('viewsCount'), 35);
+  assert.equal(result.get('viewsCount'), 0);
+  assert.ok(result.get('edition'));
   assert.equal(result.get('eventRef'), 6112);
   assert.equal(Date.parse(result.get('adExpiresAt')), clock + 7 * dayMs);
   assert.equal(result.get('renewalRequestId'), null);

@@ -1,3 +1,5 @@
+import { changesEdition } from '../../../shared/adEdition.js';
+import { editionWarning } from '../../lib/adEdition';
 import { adAppearanceOption, adAppearancePrompt } from './AdLanguageSelect';
 import { useAdTranslation } from './useAdTranslation';
 import { adContentLanguages, normalizeAdContent, resolveEventLanguage } from '../../../shared/adLanguage.js';
@@ -304,7 +306,7 @@ function AdComparison() {
 }
 
 export const CreateEventPage: React.FC<CreateEventPageProps> = ({ onComplete, onCancel, initialAdType = null, renewal }) => {
-  const { lang, user, addNewEvent, updateEvent, editingEvent, setEditingEvent, isAdminUnlocked, pricingConfig, loadPricingConfig } = useApp();
+  const { lang, user, triggerConfirm, addNewEvent, updateEvent, editingEvent, setEditingEvent, isAdminUnlocked, pricingConfig, loadPricingConfig } = useApp();
   const [savedDraft] = useState<CreateAdDraft | null>(() => renewal ? previousAdValues(renewal) : editingEvent ? null : readCreateAdDraft());
   const [mediaAdId] = useState(() => renewal?.submission.id || editingEvent?.adSubmissionId || editingEvent?.archiveSubmissionId
     || editingEvent?.id || savedDraft?.mediaAdId || `sub-${crypto.randomUUID()}`);
@@ -882,6 +884,7 @@ export const CreateEventPage: React.FC<CreateEventPageProps> = ({ onComplete, on
         showViewsCountToAdvertiser: showViewsCount
       };
 
+      if (changesEdition(editingEvent, updatedEv) && !await triggerConfirm(editionWarning(lang))) { setIsUploadingMedia(false); return; }
       if (!await updateEvent(updatedEv, true)) {
         setIsUploadingMedia(false);
         alert(lang === 'ar' ? 'تعذّر حفظ التعديل. راجع موعد الفعالية وحالة التجديد.' : 'Could not save the edit. Check the schedule and renewal status.');

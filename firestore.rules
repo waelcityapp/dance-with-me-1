@@ -72,8 +72,23 @@ service cloud.firestore {
       allow get: if true;
       allow create: if request.resource.data.keys().hasOnly(['delta'])
         && request.resource.data.delta is int && request.resource.data.delta == 1
-        && exists(/databases/$(database)/documents/events/$(eventId));
+        && get(/databases/$(database)/documents/events/$(eventId)).data.get('edition', '') == '';
       allow update: if request.resource.data.keys().hasOnly(['delta'])
+        && get(/databases/$(database)/documents/events/$(eventId)).data.get('edition', '') == ''
+        && request.resource.data.delta is int
+        && request.resource.data.delta == resource.data.delta + 1;
+    }
+
+    // A delayed or offline increment must never reach a replacement edition.
+    match /ad_reports/{eventId}/view_editions/{edition} {
+      function currentEdition() {
+        let ad = get(/databases/$(database)/documents/events/$(eventId)).data;
+        return ad.get('edition', '') == edition && !ad.get('editionExpired', false)
+          && request.resource.data.keys().hasOnly(['delta']);
+      }
+      allow get: if true;
+      allow create: if currentEdition() && request.resource.data.delta is int && request.resource.data.delta == 1;
+      allow update: if currentEdition()
         && request.resource.data.delta is int
         && request.resource.data.delta == resource.data.delta + 1;
     }

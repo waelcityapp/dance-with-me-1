@@ -7,7 +7,7 @@ const cairoDate = new Intl.DateTimeFormat('en-CA', {
 export const hourMs = 3600000;
 export const dayMs = 24 * hourMs;
 export const adRenewalDays = 15;
-export const adLifecycleVersion = 3;
+export const adLifecycleVersion = 4;
 
 export function dateMillis(value) {
   if (typeof value?.toMillis === 'function') return value.toMillis();

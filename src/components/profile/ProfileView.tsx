@@ -1,3 +1,5 @@
+import { savedKey, editionWarning } from '../../lib/adEdition';
+import { changesEdition } from '../../../shared/adEdition.js';
 import { AdDeletionDialog, type DeletionState } from './AdDeletionDialog';
 import { deletionError } from '../../lib/adDeletion';
 import { useProfileBadges } from '../../lib/profileBadges';
@@ -11,7 +13,7 @@ import { isBookingForOccurrence } from '../../../shared/bookingOccurrence.js';
 import { EventEndFields, EventStartTimeField } from '../events/EventStartTimeField';
 import React, { useState, useEffect, useMemo } from 'react';
 import { useApp } from '../../context/AppContext';
-import { User, Users, PlusCircle, Heart, Ticket, ShieldAlert, ShieldCheck, Sparkles, Clock, Trash2, LogOut, CheckCircle, RotateCcw, FileText, Edit3, RefreshCw, AlertTriangle, Check, X, Upload, MessageSquare, Camera, Loader2, Info, Crown, ChevronDown, LockKeyhole } from 'lucide-react';
+import { User, Users, PlusCircle, Star, Ticket, ShieldAlert, ShieldCheck, Sparkles, Clock, Trash2, LogOut, CheckCircle, RotateCcw, FileText, Edit3, RefreshCw, AlertTriangle, Check, X, Upload, MessageSquare, Camera, Loader2, Info, Crown, ChevronDown, LockKeyhole } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import { EventCard } from '../events/EventCard';
 import { ActualAttendanceModal } from '../modals/ActualAttendanceModal';
@@ -542,6 +544,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
         }
       };
 
+      if (stagedEvent && changesEdition(stagedEvent, updated.eventData || {}) && !await triggerConfirm(editionWarning(lang))) return;
       if (rejectedSubmission) {
         await resubmitRejectedAd(sub.id, updated);
         setEditingSubId(null);
@@ -586,7 +589,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
     );
   }
 
-  const likedEvents = events.filter(ev => (user.likedEventIds || []).includes(ev.id) && eventSupportsLanguage(ev, lang));
+  const likedEvents = events.filter(ev => (user.likedEventIds || []).includes(savedKey(ev)) && !(verifiedAdExpiry(ev) <= Date.now()) && eventSupportsLanguage(ev, lang));
   const mySupportMessages = supportMessages.filter(m => user && m.userId === user.id);
 
   return (
@@ -845,7 +848,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
             onClick={() => setActiveSection('liked')}
             className={`min-w-0 flex min-h-11 items-center justify-center gap-1.5 rounded-xl px-2 py-2.5 text-xs font-bold transition-all sm:text-sm focus-visible:outline-2 focus-visible:outline-[#b08d57] ${activeSection === 'liked' ? 'bg-[#5b1220] text-[#f4d58d] border border-[#b08d57] shadow-sm dark:bg-[#78101F]' : 'border border-[#b08d57]/40 bg-white/80 text-[#6b101c] hover:bg-[#FBF3E2] dark:border-[#d4af67]/30 dark:bg-neutral-900 dark:text-[#f4d58d] dark:hover:bg-[#42030A]'}`}
           >
-            <Heart className="h-4 w-4" />
+            <Star className="h-4 w-4" />
             <span>{lang === 'ar' ? 'المفضلة' : 'Favorites'}</span>
             <span className={`ms-0.5 shrink-0 rounded-full px-1.5 py-0.5 text-[10px] ${activeSection === 'liked' ? 'bg-white/15 text-[#f4d58d]' : 'bg-[#d4af67]/15'}`}>{likedEvents.length}</span>
           </button>
@@ -2318,16 +2321,16 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
           </div>
         )}
 
-      {/* Liked Events Section */}
+      {/* Favorite Events Section */}
       {activeSection === 'liked' && (
       <div>
         <div className="flex items-center justify-between gap-4 mb-4">
           <div className="flex items-center gap-2">
             <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-[#d4af67]/20 text-[#7d2332] dark:text-[#f4d58d]">
-              <Heart className="h-4 w-4 fill-current" />
+              <Star className="h-4 w-4 fill-current" />
             </div>
             <h3 className="text-lg font-bold text-[#7d2332] dark:text-[#f4d58d]">
-              {lang === 'ar' ? `الفعاليات المفضلة (${likedEvents.length})` : `My Liked Events (${likedEvents.length})`}
+              {lang === 'ar' ? `الفعاليات المفضلة (${likedEvents.length})` : `My Favorite Events (${likedEvents.length})`}
             </h3>
           </div>
           {likedEvents.length > 0 && (
@@ -2348,7 +2351,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
 
         {likedEvents.length === 0 ? (
           <div className="rounded-2xl border border-[#d4af67]/45 bg-[#fffaf0] dark:border-[#d4af67]/25 dark:bg-neutral-900 p-8 text-center text-[#765c54] dark:text-neutral-300 text-sm">
-            {lang === 'ar' ? 'لم تعجب بأي فعالية بعد. اضغط على زر القلب في الصفحة الرئيسية!' : 'No liked events yet. Click the heart icon on any party!'}
+            {lang === 'ar' ? 'لم تحفظ أي فعالية بعد. اضغط على النجمة لحفظها في المفضلة.' : 'No saved events yet. Tap the star to save an event.'}
           </div>
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 gap-6">

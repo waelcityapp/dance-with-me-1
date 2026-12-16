@@ -1,3 +1,5 @@
+import { savedKey } from '../../lib/adEdition';
+import { EventSocial } from './EventSocial';
 import { OfferPrice } from '../BookingOffer';
 import { byName } from '../../../shared/approvalBooking.js';
 import { adLanguageForDisplay, resolveEventLanguage } from '../../../shared/adLanguage.js';
@@ -6,7 +8,7 @@ import React, { useState, useRef, useEffect } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { 
   X, MapPin, Calendar, Clock, DollarSign, Phone, MessageCircle, 
-  Share2, Heart, ExternalLink, Ticket, Sparkles, Volume2, VolumeX, 
+  Share2, Star, ExternalLink, Ticket, Sparkles, Volume2, VolumeX,
   Play, Pause, Maximize2, ShieldAlert, CheckCircle, UserCheck
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
@@ -62,7 +64,7 @@ export const EventQuickDetailsModal: React.FC<EventQuickDetailsModalProps> = ({
 
   useEffect(() => {
     if (event && event.id) {
-      recordEventView(event.id);
+      recordEventView(event.id, event.edition);
     }
     playbackCountedRef.current = false;
   }, [event, viewerKey]);
@@ -70,7 +72,7 @@ export const EventQuickDetailsModal: React.FC<EventQuickDetailsModalProps> = ({
   if (!event) return null;
 
   const canBook = event.showBookingButton === true && getPublishedAdState(event) === 'active';
-  const isLiked = user?.likedEventIds.includes(event.id);
+  const isLiked = user?.likedEventIds.includes(savedKey(event));
   const mediaUrl = event.mediaUrl || event.thumbnailUrl || '';
   const isVideo = event.mediaType === 'video' || /\.(mp4|webm|ogg|mov)$/i.test(mediaUrl);
   const playableVideoUrl = isVideo ? getSafePlayableVideoUrl(mediaUrl) : '';
@@ -143,13 +145,14 @@ export const EventQuickDetailsModal: React.FC<EventQuickDetailsModalProps> = ({
                 <Share2 className="h-4 w-4" />
               </button>
               {event.adType !== 'free' && <button
+                aria-pressed={!!isLiked}
                 onClick={() => toggleLikeEvent(event.id)}
                 className={`p-2 rounded-full bg-neutral-800 hover:bg-neutral-700 transition-colors ${
-                  isLiked ? 'text-red-500' : 'text-neutral-300 hover:text-red-400'
+                  isLiked ? 'text-amber-400' : 'text-neutral-300 hover:text-amber-400'
                 }`}
-                title={lang === 'ar' ? 'إعجاب' : 'Like'}
+                title={lang === 'ar' ? 'المفضلة' : 'Favorite'}
               >
-                <Heart className={`h-4 w-4 ${isLiked ? 'fill-red-500' : ''}`} />
+                <Star className={`h-4 w-4 ${isLiked ? 'fill-current' : ''}`} />
               </button>}
               <button
                 onClick={onClose}
@@ -263,6 +266,8 @@ export const EventQuickDetailsModal: React.FC<EventQuickDetailsModalProps> = ({
                 </div>
               )}
             </div>
+
+            {getPublishedAdState(event) === 'active' && <EventSocial edition={event.edition} eventId={event.id} lang={lang} />}
 
             {/* Key Event Metadata Cards */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">

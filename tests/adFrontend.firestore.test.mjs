@@ -261,6 +261,7 @@ test('the scan detects a published type that differs from its approved request',
 test('the real preview card renders its selected language and hides administrative controls', async () => {
   const { createElement } = await import('react');
   const { renderToStaticMarkup } = await import('react-dom/server');
+  globalThis.location = new URL('http://localhost/');
   const store = new Map([['dwm_lang_v1', 'ar'], ['dwm_user_v1', JSON.stringify({ id: accounts.admin.uid, isAdmin: true, likedEventIds: [] })]]);
   Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: {
     getItem: key => store.get(key) ?? null, setItem: (key, value) => store.set(key, value), removeItem: key => store.delete(key),
@@ -277,7 +278,7 @@ test('the real preview card renders its selected language and hides administrati
     assert.doesNotMatch(html, /إرسال إشعار للمستخدمين|إظهار أدوات الإدارة/);
     assert.equal((await database.collection('notifications').get()).size, 0);
     assert.equal((await database.doc('events/preview-id').get()).exists, false);
-  } finally { delete globalThis.localStorage; }
+  } finally { delete globalThis.localStorage; delete globalThis.location; }
 });
 
 test('a different user cannot edit or delete another publication', async () => {
@@ -487,7 +488,9 @@ for (const route of ['free', 'standard', 'vip', 'exclusive', 'admin']) {
       assert.equal(await sdk.saveEventToFirestore({ ...stored, ...nextContent }, { editSchedule: true }), true);
       const after = (await database.doc(`events/${event.id}`).get()).data();
       const synced = (await database.doc(`ad_submissions/${id}`).get()).data();
-      assert.deepEqual([after.contentLangMode, after.viewsCount, after.likesCount, after.eventRef], [nextMode, 37, 23, stored.eventRef]);
+      assert.deepEqual([after.contentLangMode, after.viewsCount, after.likesCount, after.eventRef], [nextMode, 0, 0, stored.eventRef]);
+      assert.ok(after.edition);
+      assert.equal(synced.eventData.edition, after.edition);
       assert.equal(synced.contentLangMode, nextMode);
       assert.equal(synced.eventData.contentLangMode, nextMode);
       assert.equal(synced.eventData.mediaUrl, stored.mediaUrl);
@@ -552,6 +555,7 @@ test('owner proposal changes language and public contact only after administrati
 
 test('notification rules restrict guests to public announcements and members to their own inbox', async () => {
   const fixtures = database.collection('notifications');
+  await database.recursiveDelete(fixtures);
   await Promise.all([
     fixtures.doc('qa-public').set({ publicAnnouncement: true }),
     fixtures.doc('qa-private').set({ userId: accounts.owner.uid }),
@@ -575,8 +579,10 @@ test('notification rules restrict guests to public announcements and members to 
 });
 
 test('new ads start at zero and favorite updates keep the counter and account in sync', async () => {
-  const request = submission('qa-real-favorite-count', 'free', 'image', 'ar');
+  const request = submission('qa-real-favorite-count', 'standard', 'image', 'ar');
   await login('owner');
+  await database.doc('events/qa-free-favorite').set({ adType: 'free', eventDate: '2099-01-02' });
+  await assert.rejects(sdk.setEventFavorite(accounts.owner.uid, 'qa-free-favorite', true), /FAVORITES_PAID_ADS_ONLY/);
   assert.equal(await sdk.saveAdSubmissionToFirestore(request), true);
   await login('admin');
   const { event } = await review.reviewAdSubmission(request.id, 'approve', {
@@ -598,6 +604,19 @@ test('new ads start at zero and favorite updates keep the counter and account in
   await sdk.setEventFavorite(ownerId, event.id, false);
   assert.equal((await published.get()).get('likesCount'), 0);
   assert.ok(!(await profile.get()).get('likedEventIds').includes(event.id));
+  await sdk.setEventFavorite(ownerId, event.id, true);
+  await login('admin');
+  assert.equal(await sdk.saveEventToFirestore({ ...event, titleAr: 'حفل جديد' }, { editSchedule: true }), true);
+  const fresh = (await published.get()).data();
+  assert.equal(fresh.likesCount, 0);
+  assert.ok(fresh.edition);
+  assert.equal(await sdk.saveEventToFirestore({ ...fresh, position: 31, showViewsCountToAdvertiser: true }, { editSchedule: true }), true);
+  assert.equal((await published.get()).get('edition'), fresh.edition);
+  await login('owner');
+  await assert.rejects(sdk.setEventFavorite(ownerId, event.id, true), /AD_UNAVAILABLE/);
+  await sdk.setEventFavorite(ownerId, event.id, true, fresh.edition);
+  assert.equal((await published.get()).get('likesCount'), 1);
+  assert.ok((await profile.get()).get('likedEventIds').includes(event.id + '~' + fresh.edition));
 });
 
 test('approval and later admin edits share a Cairo offer without stale advertiser prices', async () => {

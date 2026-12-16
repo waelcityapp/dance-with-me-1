@@ -1,6 +1,6 @@
 import React from 'react';
 import { useApp, GuestAlertReason } from '../../context/AppContext';
-import { X, ShieldAlert, Sparkles, User, MessageCircle, Heart, Ticket, PlusCircle, ScanLine } from 'lucide-react';
+import { X, ShieldAlert, Sparkles, User, MessageCircle, Star, Ticket, PlusCircle, ScanLine } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 
 interface GuestAlertModalProps {
@@ -48,7 +48,7 @@ export const GuestAlertModal: React.FC<GuestAlertModalProps> = ({ isOpen, onClos
         };
       case 'favorite':
         return {
-          icon: Heart,
+          icon: Star,
           titleAr: 'تنبيه: لابد من وجود حساب لحفظ المفضلة',
           titleEn: 'Notice: Account Required to Save Favorites',
           subtitleAr: 'قائمة الفعاليات المفضلة',

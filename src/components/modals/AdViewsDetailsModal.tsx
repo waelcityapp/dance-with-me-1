@@ -19,7 +19,7 @@ export const AdViewsDetailsModal: React.FC<AdViewsDetailsModalProps> = ({
   onShare
 }) => {
   const { lang, user } = useApp();
-  const rawViews = useViewCount(event?.id ?? '', event?.viewsCount);
+  const rawViews = useViewCount(event?.id ?? '', event?.viewsCount, event?.edition);
 
   if (!isOpen || !event || !user?.isAdmin) return null;
 

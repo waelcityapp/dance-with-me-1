@@ -1,3 +1,4 @@
+import { savedKey } from '../lib/adEdition';
 import { isHeaderBroadcast, isLiveBroadcast } from '../../shared/publicNotifications.js';
 import { serializeProfile } from '../../shared/signupGuard';
 import { showInterest } from '../lib/pushPrompt';
@@ -10,7 +11,7 @@ import { requestedEventId, requestedLanguage } from '../utils/seoUrl';
 import { adDisplayTier } from '../../shared/adPricing.js';
 import { adLanguageForDisplay, eventSupportsLanguage } from '../../shared/adLanguage.js';
 import { reserveAdReference } from '../lib/adChangeRequests';
-import { adLifecycleVersion, adRenewalDeadline, getPublishedAdState, verifiedAdExpiry } from '../../shared/eventExpiry.js';
+import { adLifecycleVersion, getPublishedAdState, verifiedAdExpiry } from '../../shared/eventExpiry.js';
 import { recordAdReportAction } from '../lib/adReporting';
 import React, { createContext, useContext, useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { onAuthStateChanged } from 'firebase/auth';
@@ -101,7 +102,7 @@ interface AppContextType {
   setSelectedViewsEvent: (ev: DanceEvent | null) => void;
   adReport: { event: DanceEvent; returnTab: TabType; scrollY: number } | null;
   openAdReport: (event: DanceEvent) => void;
-  recordEventView: (eventId: string) => void;
+  recordEventView: (eventId: string, edition?: string) => void;
   notifications: NotificationItem[];
   bellNotifications: NotificationItem[];
   dismissNotifications: (items: NotificationItem[]) => Promise<void>;
@@ -887,6 +888,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     };
   }, [events, adVisibilityNow]);
 
+  // Suppress expired counters immediately, including admin lists, while
+  // the scheduled server cleanup handles physical removal.
+  const displayEvents = useMemo(() => events.map(ad =>
+    verifiedAdExpiry(ad) <= adVisibilityNow && (ad.viewsCount || ad.likesCount)
+      ? { ...ad, likesCount: 0, viewsCount: 0 } : ad), [events, adVisibilityNow]);
+
   const activeEvents = useMemo(() => {
     const filtered = events.filter(event => getPublishedAdState(event, adVisibilityNow) === 'active' && eventSupportsLanguage(event, lang));
     const result = [...filtered].sort((a, b) => {
@@ -1019,12 +1026,13 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const pendingFavorites = useRef(new Set<string>());
 
-  const updateFavorite = async (userId: string, eventId: string, favorite: boolean) => {
+  const updateFavorite = async (userId: string, ad: DanceEvent, favorite: boolean) => {
+    const eventId = savedKey(ad);
     const key = JSON.stringify([userId, eventId]);
     if (pendingFavorites.current.has(key)) return false;
     pendingFavorites.current.add(key);
     try {
-      await setEventFavorite(userId, eventId, favorite);
+      await setEventFavorite(userId, ad.id, favorite, ad.edition);
       setUser(current => current?.id === userId ? {
         ...current,
         likedEventIds: favorite
@@ -1041,13 +1049,14 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const toggleLikeEvent = async (eventId: string, eventElement?: HTMLElement) => {
-    if (events.find(event => event.id === eventId)?.adType === 'free' && !user?.likedEventIds.includes(eventId)) return;
+    const ad = events.find(event => event.id === eventId);
+    if (!ad || (ad.adType === 'free' && !user?.likedEventIds.includes(savedKey(ad)))) return;
     if (!user) {
       openGuestAlert('favorite');
       return;
     }
-    const favorite = !user.likedEventIds.includes(eventId);
-    const changed = await updateFavorite(user.id, eventId, favorite);
+    const favorite = !user.likedEventIds.includes(savedKey(ad));
+    const changed = await updateFavorite(user.id, ad, favorite);
     if (!changed || !favorite) return;
     showInterest(eventId, true);
     const rect = eventElement?.getBoundingClientRect();
@@ -1066,7 +1075,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   const clearAllLikedEvents = async () => {
     if (!user) return;
-    for (const eventId of user.likedEventIds) await updateFavorite(user.id, eventId, false);
+    for (const ad of events) if (user.likedEventIds.includes(savedKey(ad))) await updateFavorite(user.id, ad, false);
   };
 
   const bookTicket = (eventId: string) => {
@@ -1319,10 +1328,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       creatorId: user.id,
       eventRef,
       likesCount: 0,
-      viewsCount: newEv.viewsCount || 1,
+      viewsCount: 0,
       eventDate,
       lifecycleVersion: adLifecycleVersion,
-      lifecycleDueAt: new Date(adRenewalDeadline(expiry)).toISOString(),
+      lifecycleDueAt: new Date(expiry).toISOString(),
       uploadDate: new Date().toISOString()
     } as DanceEvent;
 
@@ -1389,12 +1398,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const saved = await saveEventToFirestore(updatedEv, editSchedule
       ? { editSchedule, swap, expectedEvent: editingEvent?.id === updatedEv.id ? editingEvent : undefined }
       : { field: 'position' });
-    if (saved) setEvents(prev => prev.map(ev => {
-      if (editSchedule && swap && ev.id === swap.id) return { ...ev, position: swap.position };
-      if (ev.id !== updatedEv.id) return ev;
-      return editSchedule ? { ...updatedEv, viewsCount: ev.viewsCount, likesCount: ev.likesCount }
-        : { ...ev, position: updatedEv.position };
-    }));
+    // The live snapshot contains the committed edition, including swaps and counter resets.
     return saved;
   };
 
@@ -1510,7 +1514,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       setSelectedCategory,
       feedViewMode,
       setFeedViewMode,
-      events,
+      events: displayEvents,
       activeEvents,
       adVisibilityNow,
       eventsVerified,
@@ -1530,7 +1534,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       updateEventPosition,
       editingEvent,
       setEditingEvent,
-      selectedViewsEvent,
+      selectedViewsEvent: selectedViewsEvent
+        ? displayEvents.find(ad => ad.id === selectedViewsEvent.id && !(verifiedAdExpiry(ad) <= adVisibilityNow)) ?? null
+        : null,
       setSelectedViewsEvent,
       adReport,
       openAdReport,

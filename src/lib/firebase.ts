@@ -1,9 +1,12 @@
+import { submissionCopy, editionPatch, editionKey } from '../../shared/adEdition.js';
+import { previewEditionMode } from './adEdition';
+import { eventSocialRequest } from './eventSocialRequest';
 import { bookingPatch } from '../../shared/approvalBooking.js';
 import { submitAdminAlert, detachAdminDevice } from './adminAlerts';
 import { adContentChanged, normalizeAdContent, submissionAdContent } from '../../shared/adLanguage.js';
 import { isLocalQa, localQaProjectId } from './localQa';
 import { defaultAdPricing, isExclusiveAd } from '../../shared/adPricing.js';
-import { hasValidSubmissionEnd, isValidMediaUrl, isAdPurgeLocked, verifiedAdExpiry, adLifecycleVersion, adRenewalDeadline, hasAdPublicationIdentity, sameAdPublicationIdentity, linkedAdSubmission } from '../../shared/eventExpiry.js';
+import { hasValidSubmissionEnd, isValidMediaUrl, isAdPurgeLocked, verifiedAdExpiry, adLifecycleVersion, hasAdPublicationIdentity, sameAdPublicationIdentity, linkedAdSubmission } from '../../shared/eventExpiry.js';
 export { isValidMediaUrl };
 import { initializeApp, getApps } from 'firebase/app';
 import { 
@@ -205,6 +208,11 @@ export function subscribeToEvents(
           // We no longer skip events without images at the DB level, 
           // because we need empty ads (deleted slots) to maintain position numbers in the admin panel.
           // The frontend (AppContext activeEvents) will filter out incomplete events for normal users.
+          if (previewEditionMode && ev.previewEdition) {
+            ev.edition = ev.previewEdition;
+            ev.viewsCount = 0;
+            ev.likesCount = ev.previewLikesCount ?? 0;
+          }
           const hasImage = isValidMediaUrl(ev.mediaUrl) || isValidMediaUrl(ev.thumbnailUrl);
           if (!hasImage && !ev.isEmpty) {
             console.warn('Event has no image and is not empty:', ev.id, ev.titleAr);
@@ -293,7 +301,8 @@ export async function saveEventToFirestore(event: DanceEvent, options: {
         adSubmissionId, adExpiresAt, adDurationDays, adPurgeStarted, renewalRequestId, lifecycleVersion, lifecycleDueAt,
         lifecycleLeaseUntil, lifecycleToken, lifecycleIssue, bookingOccurrenceId, renewalFormSubmitted, adMediaPolicyVersion,
         archiveSubmissionId, archiveExpiresAt, archivePurgeStarted, archivedAt, isArchived, eventRef,
-        eventDate, eventStartTime, eventEndDate, eventEndTime, endDate, ...editable
+        eventDate, eventStartTime, eventEndDate, eventEndTime, endDate, edition, previewEdition, previewLikesCount,
+        retiredEditions, previewRetiredEditions, editionCleanupPending, previewCleanupPending, editionExpired, ...editable
       } = event;
       await runTransaction(db, async tx => {
         const snapshot = await tx.get(docRef);
@@ -315,7 +324,8 @@ export async function saveEventToFirestore(event: DanceEvent, options: {
         if (expectedEvent && guardedFields.some(key => (current[key] ?? '') !== (expectedEvent[key] ?? ''))) {
           throw new Error('AD_SCHEDULE_PRICE_OR_POSITION_CHANGED');
         }
-        if (expectedEvent && adContentChanged(expectedEvent, current)) throw new Error('AD_CONTENT_CHANGED');
+        if (expectedEvent && (expectedEvent.edition !== (previewEditionMode ? current.previewEdition || current.edition : current.edition)
+          || adContentChanged(expectedEvent, current))) throw new Error('AD_CONTENT_CHANGED');
         if (event.mediaUrl !== current.mediaUrl || event.thumbnailUrl !== current.thumbnailUrl) {
           await validateAdMedia(current.adSubmissionId || current.archiveSubmissionId || eventId, [event],
             [current.mediaUrl, current.thumbnailUrl].filter(Boolean));
@@ -330,9 +340,10 @@ export async function saveEventToFirestore(event: DanceEvent, options: {
         const content = contentChanged ? normalizeAdContent(event.contentLangMode, event) : {};
         const patch = sanitizeForFirestore({ ...editable, ...schedule, ...content, id: eventId,
           likesCount: undefined, viewsCount: undefined,
-          ...(changed && current.lifecycleVersion === adLifecycleVersion ? { lifecycleDueAt: new Date(adRenewalDeadline(expiry)).toISOString() } : {}),
+          ...(changed && current.lifecycleVersion === adLifecycleVersion ? { lifecycleDueAt: new Date(expiry).toISOString() } : {}),
         });
         if (editSchedule) Object.assign(patch, bookingPatch({ ...current, ...patch }));
+        Object.assign(patch, editionPatch(current, patch, previewEditionMode));
         // Administrative content edits must update the verified request in the same transaction.
         // Do not create a missing request or match another ad using only its public reference.
         if (editSchedule || contentChanged) {
@@ -352,7 +363,7 @@ export async function saveEventToFirestore(event: DanceEvent, options: {
                 adType: nextEvent.adType,
                 category: nextEvent.category, subcategory: nextEvent.subcategory, styles: nextEvent.styles,
                 mediaUrl: nextEvent.mediaUrl, mediaType: nextEvent.mediaType, thumbnailUrl: nextEvent.thumbnailUrl,
-                retiredMediaUrls: nextEvent.retiredMediaUrls, eventData: nextEvent,
+                retiredMediaUrls: nextEvent.retiredMediaUrls, eventData: submissionCopy(nextEvent),
               }));
             }
           }
@@ -406,19 +417,25 @@ export function subscribeToUser(
  * Save user profile to Firestore
  */
 export async function setEventFavorite(
-  userId: string, eventId: string, favorite: boolean,
+  userId: string, eventId: string, favorite: boolean, edition?: string,
 ): Promise<void> {
   if (auth.currentUser?.uid !== userId) throw new Error('UNAUTHENTICATED');
+  const key = editionKey(eventId, edition);
+  if (previewEditionMode && edition) {
+    await eventSocialRequest(auth, userId, { action: 'favorite', eventId, edition, value: favorite });
+    return;
+  }
   const profileRef = doc(db, COLLECTIONS.USERS, userId);
   const eventRef = doc(db, COLLECTIONS.EVENTS, eventId);
   await runTransaction(db, async transaction => {
     const [profile, event] = await Promise.all([transaction.get(profileRef), transaction.get(eventRef)]);
     if (!profile.exists()) throw new Error('PROFILE_NOT_FOUND');
-    const alreadyFavorite = (profile.get('likedEventIds') || []).includes(eventId);
+    if (event.exists() && (event.get('edition') !== edition || verifiedAdExpiry(event.data()) <= Date.now())) throw new Error('AD_UNAVAILABLE');
+    const alreadyFavorite = (profile.get('likedEventIds') || []).includes(key);
     if (alreadyFavorite === favorite) return;
     if (favorite && !event.exists()) throw new Error('AD_UNAVAILABLE');
     if (favorite && event.get('adType') === 'free') throw new Error('FAVORITES_PAID_ADS_ONLY');
-    transaction.update(profileRef, { likedEventIds: favorite ? arrayUnion(eventId) : arrayRemove(eventId) });
+    transaction.update(profileRef, { likedEventIds: favorite ? arrayUnion(key) : arrayRemove(key) });
     if (event.exists()) {
       const storedCount = event.get('likesCount');
       const count = Number.isSafeInteger(storedCount) && storedCount > 0 ? storedCount : 0;

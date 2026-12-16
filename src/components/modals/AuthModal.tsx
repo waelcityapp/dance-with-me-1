@@ -109,7 +109,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, presentat
 
   const changeAuthTab = (tab: 'login' | 'register' | 'google_consent' | 'google_onboarding') => {
     if (presentation === 'page' && (tab === 'login' || tab === 'register') && window.location.pathname !== `/${tab}`) {
-      window.location.assign(`/${tab}`);
+      window.location.assign(`/${tab}${window.location.search}`);
       return;
     }
     setActiveTab(tab);

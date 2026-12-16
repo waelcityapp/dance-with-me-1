@@ -13,7 +13,7 @@ import type { AdContentLanguage } from '../../types';
 import { deleteAdminRequest, rejectAdSubmission } from '../../lib/adChangeRequests';
 import { isCurrentEventBooking } from '../../../shared/bookingOccurrence.js';
 import { adStateLabel } from '../../utils/adStateLabel';
-import { adLifecycleVersion, adRenewalDeadline, findLinkedPublishedAd, getAdSubmissionState, getPublishedAdState, hasValidSubmissionEnd, verifiedAdExpiry } from '../../../shared/eventExpiry.js';
+import { adLifecycleVersion, findLinkedPublishedAd, getAdSubmissionState, getPublishedAdState, hasValidSubmissionEnd, verifiedAdExpiry } from '../../../shared/eventExpiry.js';
 import { prepareLifecycleUpload } from '../../utils/cloudinary';
 import { adContentLanguages, normalizeAdContent, resolveSubmissionLanguage, submissionAdContent } from '../../../shared/adLanguage.js';
 import React, { useState, useEffect } from 'react';
@@ -38,7 +38,7 @@ import {
   Check,
   User,
   Users,
-  Heart,
+  Star,
   MapPin,
   Search,
   Ban,
@@ -863,7 +863,7 @@ export const AdminPanel: React.FC = () => {
         adExpiresAt: expiresAt,
         adDurationDays: 30,
         lifecycleVersion: adLifecycleVersion,
-        lifecycleDueAt: new Date(adRenewalDeadline(expiry)).toISOString(),
+        lifecycleDueAt: new Date(expiry).toISOString(),
         ...content,
         category: adminCategory === 'all' ? 'party' : adminCategory,
         styles: adminSelectedStyles || [],
@@ -3749,7 +3749,7 @@ export const AdminPanel: React.FC = () => {
                         {!ev.isEmpty && (
                           <div className="text-xs text-neutral-400 flex flex-wrap items-center gap-x-4 gap-y-1 mt-1">
                             <span>💰 <strong className="text-white">{ev.showBookingButton && ev.adminBookingPrice ? <OfferPrice event={ev} lang={lang} /> : lang === 'ar' ? ev.priceAr : ev.priceEn}</strong></span>
-                            <span>❤️ <strong className="text-white">{String(ev.likesCount || 0)}</strong> {lang === 'ar' ? 'إعجاب' : 'likes'}</span>
+                            <span>⭐ <strong className="text-white">{String(ev.likesCount || 0)}</strong> {lang === 'ar' ? 'حفظ' : 'saves'}</span>
                             <span>📍 {lang === 'ar' ? ev.location?.nameAr : ev.location?.nameEn}</span>
                             <span>{adStateLabel(getPublishedAdState(ev, adVisibilityNow), lang)}</span>
                             <button type="button" onClick={() => togglePauseEvent(ev.id)} className="rounded border border-neutral-600 px-2 py-1">
@@ -5375,8 +5375,8 @@ export const AdminPanel: React.FC = () => {
           <div className="rounded-3xl border border-neutral-800 bg-neutral-900/80 p-6 shadow-xl space-y-6 text-right">
             <div>
               <h3 className="text-base sm:text-lg font-black text-white flex items-center gap-2">
-                <Heart className="h-5 w-5 text-red-500 fill-red-500" />
-                <span>{lang === 'ar' ? '💖 إعلانات الحفلات الأكثر حفظاً في المفضلة للجمهور' : '💖 Most Favorited (Saved) Events & Ads Leaderboard'}</span>
+                <Star className="h-5 w-5 text-amber-500 fill-amber-500" />
+                <span>{lang === 'ar' ? 'إعلانات الحفلات الأكثر حفظاً في المفضلة للجمهور' : 'Most Favorited (Saved) Events & Ads Leaderboard'}</span>
               </h3>
               <p className="text-xs text-neutral-400 mt-1">
                 {lang === 'ar' 
@@ -5490,7 +5490,7 @@ export const AdminPanel: React.FC = () => {
                               <div className="flex items-center gap-3 justify-center">
                                 {/* Favorite count bubble */}
                                 <div className="flex items-center gap-1 bg-red-500/10 border border-red-500/20 px-2.5 py-1 rounded-2xl text-red-400 shrink-0">
-                                  <Heart className="h-3 w-3 fill-current text-red-500" />
+                                  <Star className="h-3 w-3 fill-current text-amber-500" />
                                   <span className="font-extrabold font-mono text-sm">{String(likes)}</span>
                                 </div>
                                 {/* Progress visualizer */}
@@ -7501,7 +7501,7 @@ export const AdminPanel: React.FC = () => {
                         </div>
                         <div className="flex flex-col mt-1">
                            <span className="text-[10px] uppercase font-bold text-neutral-500 mb-0.5">{lang === 'ar' ? 'التفاعل' : 'Engagement'}</span>
-                           <span className="text-pink-400 font-bold">❤️ {String(ev.likesCount || 0)} {lang === 'ar' ? 'إعجاب' : 'likes'}</span>
+                           <span className="text-amber-400 font-bold">⭐ {String(ev.likesCount || 0)} {lang === 'ar' ? 'حفظ' : 'saves'}</span>
                         </div>
                         <div className="flex flex-col mt-1">
                            <span className="text-[10px] uppercase font-bold text-neutral-500 mb-0.5">{lang === 'ar' ? 'التاريخ' : 'Date'}</span>
