@@ -94,7 +94,7 @@ export function OfferPrice({ event, lang, note = false }: {
     : '';
   return <span className="inline-flex flex-wrap items-baseline justify-center gap-x-2 gap-y-1">
     {expired ? <strong>{event.bookingOriginalPrice} {currency}</strong> : <>
-      {!!event.bookingOriginalPrice && <del className="text-xs font-medium opacity-75 decoration-2">{event.bookingOriginalPrice} {currency}</del>}
+      {!!event.bookingOriginalPrice && <del className="text-base font-semibold decoration-1">{event.bookingOriginalPrice} {currency}</del>}
       {!!event.adminBookingPrice && <strong>{event.adminBookingPrice} {currency}</strong>}
       {deadline && <span className="basis-full text-center text-xs font-medium">
         {ar ? 'الخصم حتى ' : 'Offer until '}{!event.offerTime && (ar ? 'نهاية يوم ' : 'end of ')}
