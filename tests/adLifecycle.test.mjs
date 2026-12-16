@@ -149,7 +149,7 @@ test('a known legacy event uses its original Cairo date without inventing a new 
   assert.equal(dateMillis(event.lifecycleDueAt), adRenewalDeadline(legacyEventExpiry(oldDate)));
   assert.equal(db.records.get('events/orphan').lifecycleIssue, null);
   assert.equal(db.records.get('events/invalid-expiry').adExpiresAt, 'bad');
-  assert.equal(db.effects.some(([effect, path]) => effect === "delete" && !/^(event_social|ad_reports)\//.test(path)), false);
+  assert.equal(db.effects.some(([effect, path]) => effect === "delete" && !path.startsWith('ad_reports/')), false);
   assert.equal(event.editionExpired, true);
 });
 

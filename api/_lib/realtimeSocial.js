@@ -2,7 +2,6 @@ import JSON5 from 'json5';
 import { createHash } from 'node:crypto';
 import { getAdminApp } from './firebaseAdmin.js';
 
-const reactions = ['like', 'love', 'fire'];
 const hash = value => createHash('sha256').update(value).digest('hex');
 let discovered, retryAt = 0;
 
@@ -54,7 +53,7 @@ export function locked(rules, path) {
 }
 
 let check, checkUntil = 0;
-export async function connect(preview) {
+async function connect(preview) {
   const config = await connection();
   if (!config) throw Error('RTDB_UNAVAILABLE');
   const area = preview ? 'engagementPreview' : 'engagement';
@@ -106,30 +105,21 @@ export async function realtimeSocial(eventId, edition, preview, uid) {
   const { request, area } = await connect(preview);
   const base = 'cityeve/' + area + '/' + hash(eventId);
   const path = base + '/' + (edition || 'original');
-  const memberKey = user => hash(JSON.stringify([eventId, edition || '', user]));
-  const key = uid && memberKey(uid);
+  const key = uid && hash(JSON.stringify([eventId, edition || '', uid]));
   const read = async child => (await request(path + '/' + child)).json();
   const result = (counts, member) => ({ ...counts, reaction: member?.reaction || null, joined: !!member?.joined });
 
-  // Compare-and-swap the complete edition only on mutations or first import.
+  // Compare-and-swap the complete edition only on mutations.
   // A normal card reads only the four counters and its own membership.
-  async function commit(importOld, action, value) {
+  async function commit(action, value, ensureActive) {
     for (let attempt = 0; attempt < 8; attempt++) {
       const response = await request(path, 'GET', { 'X-Firebase-ETag': 'true' });
       const tag = response.headers.get('etag');
       if (!tag) throw Error('RTDB_NO_ETAG');
       const current = await response.json();
       const state = { ...empty(), ...current };
-      if (!current) {
-        for (const row of await importOld()) {
-          if (!row.uid) continue;
-          const id = memberKey(row.uid);
-          if (reactions.includes(row.reaction)) apply(state, id, row.uid, 'react', row.reaction);
-          if (row.joined) apply(state, id, row.uid, 'interest', true);
-        }
-      }
-      const changed = action && apply(state, key, uid, action, value);
-      if (current && !changed) return result(state.counts, state.members[key]);
+      if (!apply(state, key, uid, action, value)) return result(state.counts, state.members[key]);
+      if (!current) await ensureActive();
       const write = await request(path, 'PUT', { 'if-match': tag, 'Content-Type': 'application/json' },
         JSON.stringify(state));
       await write.body?.cancel();
@@ -142,12 +132,11 @@ export async function realtimeSocial(eventId, edition, preview, uid) {
   return {
     commit,
     async probe() { await read('counts'); },
-    async summary(importOld) {
+    async summary() {
       const [counts, member] = await Promise.all([read('counts'), key && read('members/' + key)]);
-      return counts ? result(counts, member) : commit(importOld);
+      return result(counts || empty().counts, member);
     },
-    async people(importOld, cursor) {
-      if (!await read('counts')) await commit(importOld);
+    async people(cursor) {
       const params = { orderBy: '"$key"', limitToFirst: cursor ? 22 : 21 };
       if (cursor) params.startAt = JSON.stringify(cursor);
       const data = await (await request(path + '/people', 'GET', {}, undefined, params)).json();
@@ -156,7 +145,6 @@ export async function realtimeSocial(eventId, edition, preview, uid) {
     },
     async remove(all = false) {
       await request(all ? base : path, 'DELETE');
-      if (preview) await request((all ? base : path).replace('/engagementPreview/', '/socialPreview/'), 'DELETE');
     }
   };
 }

@@ -14,14 +14,6 @@ async function removeFavorites(db, key) {
 async function removeEdition(db, eventId, version, preview) {
   if (version !== '' && !validEdition(version)) throw Error('BAD_RETIRED_EDITION');
   await (await realtimeSocial(eventId, version, preview)).remove();
-  const base = db.collection(preview ? 'event_social_preview' : 'event_social').doc(eventId);
-  if (version) {
-    await db.recursiveDelete(base.collection('editions').doc(version));
-  } else {
-    // The legacy root also parents new editions. Only retire its own members.
-    await db.recursiveDelete(base.collection('members'));
-    await base.delete();
-  }
   if (!preview) {
     const report = db.collection('ad_reports').doc(eventId);
     await (version ? report.collection('view_editions').doc(version) : report.collection('public').doc('views')).delete();
@@ -52,7 +44,4 @@ export async function purgeEngagement(db, snapshot) {
     }
   }
   for (const preview of [false, true]) await (await realtimeSocial(snapshot.id, undefined, preview)).remove(true);
-  for (const collection of ['event_social', 'event_social_preview']) {
-    await db.recursiveDelete(db.collection(collection).doc(snapshot.id));
-  }
 }

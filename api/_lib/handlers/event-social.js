@@ -61,22 +61,15 @@ export default async function eventSocial(req, res) {
       if (action !== 'summary' && (!account.exists || account.get('isSuspended'))) return fail(403);
       if (getPublishedAdState(ad.data()) !== 'active') return action === 'summary' ? res.json(inactive) : fail(404);
       if (!matches(ad)) return action === 'summary' ? res.json(inactive) : fail(409);
-      // Preview-only, read once for an uninitialized edition. Never dual-write
-      // or answer requests from this historical store during an outage.
-      const importOld = async () => {
-        // A delayed initialization must not restore a retired edition after cleanup.
-        const fresh = await event.get();
-        if (!matches(fresh) || getPublishedAdState(fresh.data()) !== 'active') throw Error('RTDB_RETIRED');
-        if (!preview) return [];
-        const base = db.collection('event_social_preview').doc(eventId);
-        const root = edition ? base.collection('editions').doc(edition) : base;
-        return (await root.collection('members').get()).docs.map(doc => doc.data());
-      };
       try {
         const social = await realtimeSocial(eventId, edition, preview, uid);
-        if (action === 'summary') return res.json(await social.summary(importOld));
-        if (action === 'people') return res.json(await people(db, await social.people(importOld, cursor)));
-        return res.json(await social.commit(importOld, action, value));
+        if (action === 'summary') return res.json(await social.summary());
+        if (action === 'people') return res.json(await people(db, await social.people(cursor)));
+        return res.json(await social.commit(action, value, async () => {
+          // A delayed first write must not recreate an edition after cleanup.
+          const fresh = await event.get();
+          if (!matches(fresh) || getPublishedAdState(fresh.data()) !== 'active') throw Error('RTDB_RETIRED');
+        }));
       } catch (error) {
         console.warn('Realtime engagement unavailable', /^RTDB_/.test(error.message) ? error.message : error.code || error.name);
         return fail(503);

@@ -5,8 +5,6 @@ import { randomUUID } from 'node:crypto';
 import express from 'express';
 import { admin } from '../api/_lib/firebaseAdmin.js';
 import handler from '../api/_lib/handlers/event-social.js';
-import { assertFails, initializeTestEnvironment } from '@firebase/rules-unit-testing';
-import { doc, getDoc, setDoc } from 'firebase/firestore';
 
 test('event reactions are unique and private, interest is independent and member-only', async t => {
   assert.equal(process.env.FIRESTORE_EMULATOR_HOST, '127.0.0.1:8185');
@@ -16,9 +14,8 @@ test('event reactions are unique and private, interest is independent and member
   const projectId = 'demo-cityeve-ad-reports';
   const app = admin.initializeApp({ projectId });
   const db = admin.firestore(app);
-  const rules = await initializeTestEnvironment({ projectId });
   const server = express().use(express.json()).post('/', handler).listen(0, '127.0.0.1');
-  t.after(async () => { server.close(); await rules.cleanup(); await app.delete(); });
+  t.after(async () => { server.close(); await app.delete(); });
   const eventId = randomUUID();
   const ad = { eventDate: '2099-12-02', mediaUrl: 'https://example.test/a.jpg', viewsCount: 31, likesCount: 9 };
   await db.doc('events/' + eventId).set(ad);
@@ -39,12 +36,11 @@ test('event reactions are unique and private, interest is independent and member
     return response.json();
   }
   const a = await member('A'), b = await member('B');
-  for (const context of [rules.unauthenticatedContext(), rules.authenticatedContext('member')]) {
-    const client = context.firestore();
-    const ref = doc(client, 'event_social_preview', eventId, 'members', 'private');
-    await assertFails(getDoc(ref));
-    await assertFails(setDoc(ref, { joined: true }));
-  }
+  const clientUrl = 'http://127.0.0.1:9105/cityeve/engagementPreview.json?ns=demo-cityeve-ad-reports-default-rtdb';
+  const tree = async () => (await fetch(clientUrl, { headers: { Authorization: 'Bearer owner' } })).json();
+  const before = await tree();
+  assert.equal((await send(null, 'summary')).fire, 0);
+  assert.deepEqual(await tree(), before);
   await send(null, 'people', undefined, 401);
   await send(null, 'interest', true, 401);
   await send(null, 'react', 'like', 401);
@@ -54,14 +50,11 @@ test('event reactions are unique and private, interest is independent and member
   await send(b, 'interest', true);
   await send(b, 'interest', true);
   assert.deepEqual(await send(null, 'summary'), { like: 0, love: 1, fire: 1, reaction: null, interested: 1, joined: false });
-  const legacy = db.doc('event_social_preview/' + eventId);
-  assert.equal((await legacy.get()).exists, false);
-  assert.equal((await legacy.collection('members').get()).size, 0);
+  assert.equal((await db.listCollections()).some(c => c.id.startsWith('event_social')), false);
   const social = await realtimeSocial(eventId, undefined, true);
-  assert.equal((await social.summary(() => assert.fail('reimported'))).interested, 1);
+  assert.equal((await social.summary()).interested, 1);
   assert.equal((await send(a, 'summary')).reaction, 'love');
   assert.equal((await send(b, 'summary')).joined, true);
-  const clientUrl = 'http://127.0.0.1:9105/cityeve/engagementPreview.json?ns=demo-cityeve-ad-reports-default-rtdb';
   assert.equal((await fetch(clientUrl)).status, 401);
   assert.equal((await fetch(clientUrl, { method: 'PUT', body: 'true' })).status, 401);
   assert.deepEqual(await send(a, 'people'), { people: [{ name: 'B', avatar: '' }], cursor: null });
@@ -74,7 +67,7 @@ test('event reactions are unique and private, interest is independent and member
   for (let i = 0; i < 21; i++) {
     const uid = 'test-' + i;
     seed.set(db.doc('users/' + uid), { name: uid });
-    seed.set(db.doc('event_social_preview/' + eventId + '/members/' + String(i).padStart(64, '0')), { uid, joined: true });
+    await (await realtimeSocial(eventId, undefined, true, uid)).commit('interest', true, async () => {});
   }
   await seed.commit();
   const first = await send(a, 'people');
@@ -97,7 +90,7 @@ test('event reactions are unique and private, interest is independent and member
   } finally { process.env.FIREBASE_DATABASE_EMULATOR_HOST = emulator; }
   assert.equal((await send(a, 'summary', undefined, 200, null, edition)).interested, 1);
   await social.remove(true);
-  assert.equal((await social.summary(async () => [])).interested, 0);
+  assert.equal((await social.summary()).interested, 0);
   await social.remove(true);
   const updated = (await db.doc('events/' + eventId).get()).data();
   assert.deepEqual([updated.likesCount, updated.viewsCount, updated.previewLikesCount], [9, 31, 1]);
