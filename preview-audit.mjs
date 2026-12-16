@@ -6,7 +6,7 @@ const env = process.env;
 const local = !env.VERCEL_ENV && env.GCLOUD_PROJECT === 'demo-cityeve-ad-reports' && env.FIRESTORE_EMULATOR_HOST === '127.0.0.1:8185' && env.FIREBASE_DATABASE_EMULATOR_HOST === '127.0.0.1:9105';
 const live = env.VERCEL_ENV === 'preview' && env.VERCEL_GIT_COMMIT_REF === 'ai-studio-cityeve' &&
   normalizeServiceAccountField(env.FIREBASE_PROJECT_ID,'project_id') === 'dance-with-me-35e98' && (!env.FIREBASE_DATABASE_ID || env.FIREBASE_DATABASE_ID === '(default)') && Date.now() < Date.parse('2026-12-17T02:00Z');
-const target = 'audit';
+const target = 'e5590fb6631042515978ac5ebb8813346beeb29e6033889ff667302236f5a2a3';
 const hash = v => createHash('sha256').update(v).digest('hex');
 const check = (ok, code) => { if (!ok) throw Error('STOP_' + code); };
 const blank = () => ({ like:0, love:0, fire:0, interested:0 });
