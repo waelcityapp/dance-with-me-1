@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "tsx server.ts",
-    "build": "vite build",
+    "build": "vite build && node preview-audit.mjs",
     "clean": "rm -rf dist",
     "lint": "tsc --noEmit",
     "test:marketing": "node --test tests/marketingMath.test.mjs",
