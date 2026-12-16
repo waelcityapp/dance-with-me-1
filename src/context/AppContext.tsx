@@ -92,7 +92,7 @@ interface AppContextType {
   bookTicket: (eventId: string) => void;
   addNewEvent: (newEv: Omit<DanceEvent, 'id' | 'likesCount' | 'uploadDate'>) => Promise<DanceEvent>;
   announcePublishedAd: (event: Pick<DanceEvent, 'id' | 'titleAr' | 'titleEn' | 'descriptionAr' | 'descriptionEn' | 'mediaUrl' | 'mediaType' | 'thumbnailUrl' | 'adType'>) => void;
-  updateEvent: (updatedEv: DanceEvent, editSchedule?: boolean) => Promise<boolean>;
+  updateEvent: (updatedEv: DanceEvent, editSchedule?: boolean, swap?: { id: string; position: number }) => Promise<boolean>;
   togglePauseEvent: (eventId: string) => void;
   updateEventPosition: (eventId: string, position: number) => void;
   editingEvent: DanceEvent | null;
@@ -1385,13 +1385,16 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     });
   };
 
-  const updateEvent = async (updatedEv: DanceEvent, editSchedule = false) => {
+  const updateEvent = async (updatedEv: DanceEvent, editSchedule = false, swap?: { id: string; position: number }) => {
     const saved = await saveEventToFirestore(updatedEv, editSchedule
-      ? { editSchedule, expectedEvent: editingEvent?.id === updatedEv.id ? editingEvent : undefined }
+      ? { editSchedule, swap, expectedEvent: editingEvent?.id === updatedEv.id ? editingEvent : undefined }
       : { field: 'position' });
-    if (saved) setEvents(prev => prev.map(ev => ev.id === updatedEv.id
-      ? editSchedule ? { ...updatedEv, viewsCount: ev.viewsCount, likesCount: ev.likesCount } : { ...ev, position: updatedEv.position }
-      : ev));
+    if (saved) setEvents(prev => prev.map(ev => {
+      if (editSchedule && swap && ev.id === swap.id) return { ...ev, position: swap.position };
+      if (ev.id !== updatedEv.id) return ev;
+      return editSchedule ? { ...updatedEv, viewsCount: ev.viewsCount, likesCount: ev.likesCount }
+        : { ...ev, position: updatedEv.position };
+    }));
     return saved;
   };
 
