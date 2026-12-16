@@ -33,7 +33,9 @@ export default async function eventSocial(req, res) {
       await (await realtimeSocial('healthcheck', undefined, true)).probe();
       return res.json({ totals: 'realtime', private: true });
     } catch (error) {
-      return res.status(503).json({ totals: 'unavailable', rules: error.message === 'RTDB_RULES' ? 'open' : 'unknown' });
+      const reason = /^RTDB_(RULES|UNAVAILABLE|[0-9]{3})$/.test(error.message)
+        ? error.message : error instanceof SyntaxError ? 'RULE_FORMAT' : error.name;
+      return res.status(503).json({ totals: 'unavailable', reason });
     }
   }
   if (req.method !== 'POST') return fail(405);

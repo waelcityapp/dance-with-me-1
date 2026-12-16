@@ -1,3 +1,4 @@
+import JSON5 from 'json5';
 import { createHash } from 'node:crypto';
 import { getAdminApp } from './firebaseAdmin.js';
 
@@ -63,7 +64,7 @@ async function connect(preview) {
   }
   if (Date.now() >= checkUntil || check?.area !== area || config.query) {
     checkUntil = Date.now() + 60_000;
-    check = { area, promise: request('.settings/rules').then(r => r.json()).then(({ rules }) => {
+    check = { area, promise: request('.settings/rules').then(r => r.text()).then(text => JSON5.parse(text)).then(({ rules }) => {
       if (!locked(rules, ['cityeve', area])) throw Error('RTDB_RULES');
     }) };
   }
