@@ -6,11 +6,10 @@ import { AdLanguageSelect } from '../events/AdLanguageSelect';
 import type { AdContentLanguage } from '../../types';
 import { EventEndFields, EventStartTimeField } from '../events/EventStartTimeField';
 import React, { useState, useRef, useEffect } from 'react';
-import { motion, AnimatePresence } from 'motion/react';
 import { 
-  X, Check, Image as ImageIcon, Video, Calendar as CalendarIcon, 
-  MapPin, Phone, MessageCircle, FileText, CheckCircle2, ChevronRight, UploadCloud, AlertCircle,
-  Languages, Loader2, Eye, EyeOff
+  X, Image as ImageIcon, Video,
+  MapPin, FileText, CheckCircle2, UploadCloud, AlertCircle,
+  Languages, Loader2, Eye
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { DanceCategory, DanceEvent, DanceStyle, ALL_DANCE_STYLES, getStyleLabel } from '../../types';
@@ -23,7 +22,7 @@ interface AdminEditEventPageProps {
 }
 
 export const AdminEditEventPage: React.FC<AdminEditEventPageProps> = ({ onComplete, onCancel }) => {
-  const { lang, updateEvent, addNewEvent, editingEvent, events } = useApp();
+  const { lang, updateEvent, editingEvent, events } = useApp();
   
   const currentDisplayIndex = editingEvent ? events.findIndex(e => e.id === editingEvent.id) + 1 : 0;
   const initialPosition = editingEvent?.position && editingEvent.position > 0 
@@ -86,51 +85,9 @@ export const AdminEditEventPage: React.FC<AdminEditEventPageProps> = ({ onComple
   const [isSubmitting, setIsSubmitting] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
+  // App keys this form by event ID. A parent render must never reset a draft.
   useEffect(() => {
-    if (!editingEvent) {
-      onCancel();
-      return;
-    }
-    setContentLangMode(resolveEventLanguage(editingEvent).mode);
-    setTitleAr(editingEvent.titleAr || '');
-    setTitleEn(editingEvent.titleEn || '');
-    setDescAr(editingEvent.descriptionAr || '');
-    setDescEn(editingEvent.descriptionEn || '');
-    setCategory(editingEvent.category || 'party');
-    setMediaType(editingEvent.mediaType || 'image');
-    setMediaUrl(editingEvent.mediaUrl || '');
-    try {
-      setEventStartTime(editingEvent.eventStartTime ?? '');
-      setEventEndDate(editingEvent.eventEndDate ?? '');
-      setEventEndTime(editingEvent.eventEndTime ?? '');
-      if (editingEvent.eventDate) {
-        setEventDate(new Date(editingEvent.eventDate).toISOString().split('T')[0]);
-      } else {
-        setEventDate('');
-      }
-    } catch(e) {
-      setEventDate('');
-    }
-    setPriceAr(editingEvent.priceAr || '');
-    setPriceEn(editingEvent.priceEn || '');
-    setOrganizerName(editingEvent.contact?.organizerName || (editingEvent as any)?.organizerName || '');
-    setPhone(editingEvent.contact?.phone || '');
-    setWhatsapp(editingEvent.contact?.whatsapp || '');
-    setLocationNameAr(editingEvent.location?.nameAr || '');
-    setLocationNameEn(editingEvent.location?.nameEn || '');
-    setAddressAr(editingEvent.location?.addressAr || '');
-    setAddressEn(editingEvent.location?.addressEn || '');
-    setGoogleMapsUrl(editingEvent.location?.googleMapsUrl || '');
-    setSelectedStyles(editingEvent.styles || []);
-    setPosition(editingEvent.position && editingEvent.position > 0 ? editingEvent.position : currentDisplayIndex);
-    setAdNumber(editingEvent.adNumber || '');
-    setAdType(editingEvent.adType || 'standard');
-    setIsFeatured(editingEvent.isFeatured || false);
-    setOffer(offerFromEvent(editingEvent));
-    setShowBookingButton(editingEvent.showBookingButton === true);
-    setShowViewsCount(editingEvent.showViewsCountToAdvertiser === true);
-    setBookingSubtextAr(editingEvent.bookingSubtextAr || '');
-    setBookingSubtextEn(editingEvent.bookingSubtextEn || '');
+    if (!editingEvent) onCancel();
   }, [editingEvent, onCancel]);
 
   const handleStyleToggle = (style: DanceStyle) => {
@@ -208,7 +165,7 @@ export const AdminEditEventPage: React.FC<AdminEditEventPageProps> = ({ onComple
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!editingEvent) return;
+    if (!editingEvent || isSubmitting || isUploading) return;
     const prices = ticketOffer(offer.amount, offer.discount, true, offer);
     if (showBookingButton && !prices) return alert(lang === 'ar' ? 'راجع أسعار الحجز' : 'Check ticket prices');
     setIsSubmitting(true);
@@ -276,20 +233,11 @@ export const AdminEditEventPage: React.FC<AdminEditEventPageProps> = ({ onComple
         seoIndexable: true
       };
 
-      // If position has changed, check if we need to swap with an existing event (or empty placeholder) at the new position
-      if (isPositionChanged && newPos > 0) {
-        const eventAtNewPos = events.find(ev => ev.position === newPos && ev.id !== editingEvent.id);
-        if (eventAtNewPos) {
-          const swappedEvent = {
-            ...eventAtNewPos,
-            position: originalPosition
-          };
-          await updateEvent(swappedEvent);
-        }
-      }
-
-      // Just update existing
-      if (!await updateEvent(baseUpdatedData, true)) throw new Error('AD_UPDATE_FAILED');
+      const occupant = isPositionChanged && newPos > 0
+        ? events.find(ev => ev.position === newPos && ev.id !== editingEvent.id)
+        : undefined;
+      const swap = occupant ? { id: occupant.id, position: originalPosition } : undefined;
+      if (!await updateEvent(baseUpdatedData, true, swap)) throw new Error('AD_UPDATE_FAILED');
 
       // Sync with local storage ad submissions
       try {
@@ -312,13 +260,11 @@ export const AdminEditEventPage: React.FC<AdminEditEventPageProps> = ({ onComple
         console.warn("Could not sync local ad submissions:", err);
       }
       
-      // Check if we need to clean up an empty placeholder at the new position
-      // Actually, we can just do a cleanup pass
-      
+      alert(lang === 'ar' ? 'تم حفظ تعديلات الإعلان بنجاح.' : 'Ad changes saved successfully.');
       onComplete();
     } catch (error) {
       console.error('Failed to update event:', error);
-      alert(lang === 'ar' ? 'فشل الحفظ!' : 'Failed to save!');
+      alert(lang === 'ar' ? 'فشل حفظ التعديلات. راجع الاتصال وحالة الإعلان. تعديلاتك ما زالت في النموذج.' : 'Save failed. Check your connection and ad status. Your edits are still in the form.');
     } finally {
       setIsSubmitting(false);
     }
@@ -341,6 +287,7 @@ export const AdminEditEventPage: React.FC<AdminEditEventPageProps> = ({ onComple
           </p>
         </div>
         <button
+          disabled={isSubmitting}
           onClick={onCancel}
           className="p-2 rounded-full bg-neutral-100 dark:bg-neutral-900 text-neutral-600 dark:text-neutral-400 hover:text-neutral-900 dark:hover:text-white hover:bg-neutral-200 dark:hover:bg-neutral-800 transition-colors cursor-pointer"
         >
@@ -348,7 +295,8 @@ export const AdminEditEventPage: React.FC<AdminEditEventPageProps> = ({ onComple
         </button>
       </div>
 
-      <form onSubmit={handleSubmit} className="space-y-8">
+      <form onSubmit={handleSubmit} aria-busy={isSubmitting}>
+        <fieldset disabled={isSubmitting} className="min-w-0 space-y-8">
         
         {/* Core Info */}
         <div className="bg-white dark:bg-neutral-900/50 border border-neutral-200 dark:border-neutral-800 rounded-2xl p-5 space-y-5 shadow-xs">
@@ -1042,7 +990,7 @@ export const AdminEditEventPage: React.FC<AdminEditEventPageProps> = ({ onComple
             className="w-full py-4 rounded-xl font-black text-lg bg-gradient-to-r from-blue-600 to-indigo-600 hover:from-blue-500 hover:to-indigo-500 text-white shadow-xl shadow-blue-900/20 disabled:opacity-50 disabled:cursor-not-allowed transition-all cursor-pointer flex items-center justify-center gap-2"
           >
             {isSubmitting ? (
-              <div className="h-6 w-6 rounded-full border-2 border-white/20 border-t-white animate-spin" />
+              <span role="status">{lang === 'ar' ? 'جارٍ حفظ التعديلات…' : 'Saving changes…'}</span>
             ) : (
               <>
                 <CheckCircle2 className="h-6 w-6" />
@@ -1051,6 +999,7 @@ export const AdminEditEventPage: React.FC<AdminEditEventPageProps> = ({ onComple
             )}
           </button>
         </div>
+        </fieldset>
       </form>
     </div>
   );

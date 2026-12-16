@@ -175,6 +175,37 @@ test('repeated approval cannot create a second publication and references remain
   assert.equal(new Set([...publications.values()].map(item => item.eventRef)).size, 4);
 });
 
+test('admin saves both descriptions, end time and slot swap together or leaves both ads intact', async () => {
+  await login('admin');
+  const first = database.doc(`events/${publications.get('free').id}`);
+  const other = database.doc(`events/${publications.get('vip').id}`);
+  const request = database.doc('ad_submissions/qa-free');
+  const [event, occupant, original] = await Promise.all([first, other, request].map(async ref => (await ref.get()).data()));
+  const edited = { ...event, descriptionAr: 'وصف جديد', descriptionEn: 'Edited', eventEndTime: '04:15',
+    offerDate: '2099-12-01', offerTime: '14:00', bookingOriginalPrice: 200, adminBookingPrice: 150, position: occupant.position };
+  const options = { editSchedule: true, expectedEvent: event, swap: { id: other.id, position: event.position } };
+  try {
+    const stale = { ...event, eventEndTime: '02:30' };
+    assert.equal(await sdk.saveEventToFirestore(edited, { ...options, expectedEvent: stale }), false);
+    await request.update({ status: 'pending' });
+    assert.equal(await sdk.saveEventToFirestore(edited, options), false);
+    assert.deepEqual((await first.get()).data(), event);
+    assert.deepEqual((await other.get()).data(), occupant);
+    await request.update({ status: 'approved' });
+    assert.equal(await sdk.saveEventToFirestore(edited, options), true);
+    const saved = (await first.get()).data();
+    const linked = (await request.get()).data();
+    for (const key of ['descriptionAr', 'descriptionEn', 'eventEndTime', 'offerDate', 'offerTime', 'bookingOriginalPrice', 'adminBookingPrice', 'position', 'eventRef']) {
+      assert.equal(saved[key], edited[key]);
+      assert.equal(linked.eventData[key], edited[key]);
+    }
+    assert.equal(linked.descriptionAr, edited.descriptionAr);
+    assert.equal((await other.get()).get('position'), event.position);
+  } finally {
+    await database.batch().set(first, event).set(other, occupant).set(request, original).commit();
+  }
+});
+
 test('a text-only admin edit retains media and does not request media validation', async () => {
   const event = publications.get('vip');
   const before = validationRequests;

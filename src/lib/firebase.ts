@@ -261,6 +261,7 @@ export async function saveEventToFirestore(event: DanceEvent, options: {
   submission?: AdSubmission;
   editSchedule?: boolean;
   expectedEvent?: DanceEvent;
+  swap?: { id: string; position: number };
   field?: 'isPaused' | 'position' | 'staffSettings';
 } = {}): Promise<boolean> {
   const { publish = false, submission, editSchedule = false, expectedEvent, field } = options;
@@ -299,6 +300,18 @@ export async function saveEventToFirestore(event: DanceEvent, options: {
         if (field) {
           tx.update(docRef, sanitizeForFirestore({ [field]: event[field] }));
           return;
+        }
+        const swap = options.swap;
+        const swapRef = swap ? doc(db, COLLECTIONS.EVENTS, swap.id) : null;
+        if (swapRef) {
+          const occupant = (await tx.get(swapRef)).data();
+          if (!editSchedule || swapRef.id === eventId || !occupant || isAdPurgeLocked(occupant)
+            || occupant.position !== event.position) throw new Error('AD_POSITION_CHANGED');
+        }
+        const guardedFields = ['position', 'eventDate', 'eventStartTime', 'eventEndDate', 'eventEndTime',
+          'offerDate', 'offerTime', 'bookingOriginalPrice', 'adminBookingPrice'] as const;
+        if (expectedEvent && guardedFields.some(key => (current[key] ?? '') !== (expectedEvent[key] ?? ''))) {
+          throw new Error('AD_SCHEDULE_PRICE_OR_POSITION_CHANGED');
         }
         if (expectedEvent && adContentChanged(expectedEvent, current)) throw new Error('AD_CONTENT_CHANGED');
         if (event.mediaUrl !== current.mediaUrl || event.thumbnailUrl !== current.thumbnailUrl) {
@@ -341,6 +354,7 @@ export async function saveEventToFirestore(event: DanceEvent, options: {
             }
           }
         }
+        if (swapRef && swap) tx.update(swapRef, { position: swap.position });
         tx.update(docRef, patch);
       });
     }
