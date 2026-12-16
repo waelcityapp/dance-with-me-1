@@ -1,13 +1,18 @@
 import { useEffect, useRef, useState } from 'react';
-import { motion } from 'motion/react';
-import { ChevronDown, Hand, Check, X } from 'lucide-react';
+import { motion, useReducedMotion } from 'motion/react';
+import { ThumbsUp, Heart, Flame, Hand, Check, X } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { eventSocialRequest } from '../../lib/eventSocialRequest';
 import { auth } from '../../lib/firebase';
 import { DEFAULT_NEUTRAL_AVATAR } from '../../utils/avatars';
 import type { Language } from '../../types';
 
-const icons = { like: '👍', love: '❤️', fire: '🔥' };
+const icons = { like: ThumbsUp, love: Heart, fire: Flame };
+const colors = {
+  like: 'text-blue-600 dark:text-blue-400',
+  love: 'text-red-600 dark:text-red-400',
+  fire: 'text-orange-600 dark:text-orange-400',
+};
 type Reaction = keyof typeof icons;
 const choices = Object.keys(icons) as Reaction[];
 type Summary = Record<Reaction, number> & { reaction: Reaction | null; joined: boolean; interested: number };
@@ -28,16 +33,13 @@ function Controls({ eventId, edition, lang, uid }: Props & { uid?: string }) {
     : { guest: 'Registration required', consent: 'Confirm interest', people: 'Interested people', counts: 'Reactions' };
   const [data, setData] = useState<Summary>();
   const [panel, setPanel] = useState<Panel>();
-  const [picker, setPicker] = useState(false);
+  const reduceMotion = useReducedMotion();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(false);
   const [people, setPeople] = useState<Person[]>([]);
   const [cursor, setCursor] = useState<string | null>(null);
   const dialog = useRef<HTMLDialogElement>(null);
   const row = useRef<HTMLDivElement>(null);
-  const group = useRef<HTMLDivElement>(null);
-  const timer = useRef<number | undefined>(undefined);
-  const held = useRef(false);
   const revision = useRef(0);
   const channel = 'cityeve-social:' + JSON.stringify([eventId, edition, uid]);
   const consentKey = 'cityeve-interest-consent-v1:' + uid;
@@ -68,28 +70,16 @@ function Controls({ eventId, edition, lang, uid }: Props & { uid?: string }) {
     return () => {
       revision.current++;
       observer.disconnect();
-      clearTimeout(timer.current);
       window.removeEventListener(channel, receive);
     };
   }, [channel]);
 
-  useEffect(() => {
-    if (!picker) return;
-    function outside(e: PointerEvent) {
-      if (!group.current?.contains(e.target as Node)) setPicker(false);
-    }
-    document.addEventListener('pointerdown', outside);
-    return () => document.removeEventListener('pointerdown', outside);
-  }, [picker]);
-
   function open(next: Panel) {
-    setPicker(false);
     setPanel(next);
     dialog.current?.showModal();
   }
 
   async function save(action: 'react' | 'interest', value: Reaction | boolean | null) {
-    setPicker(false);
     if (!uid) return open('guest');
     if (!data || busy) return;
     setBusy(true);
@@ -135,6 +125,7 @@ function Controls({ eventId, edition, lang, uid }: Props & { uid?: string }) {
   const disabled = busy || (!!uid && !data);
   const pill = 'flex items-center rounded-xl border border-neutral-200 bg-neutral-50 text-neutral-800 dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-100';
   const button = 'flex min-h-10 items-center justify-center gap-1 rounded-xl px-2 hover:bg-amber-500/15 disabled:opacity-60 cursor-pointer';
+  const countButton = 'flex h-10 min-w-7 shrink-0 cursor-pointer items-center justify-center rounded-xl border-s border-neutral-300 px-1 hover:bg-amber-500/15 dark:border-neutral-700 @[300px]:min-w-9';
   const primary = 'block w-full rounded-xl bg-amber-400 px-4 py-3 text-center font-bold text-neutral-950 cursor-pointer';
   const warning = <p role="alert" className="text-xs text-red-600 dark:text-red-400">
     {ar ? 'تعذر إتمام الطلب.' : 'Request failed.'}{' '}
@@ -142,50 +133,32 @@ function Controls({ eventId, edition, lang, uid }: Props & { uid?: string }) {
   </p>;
 
   return <div ref={row} dir={ar ? 'rtl' : 'ltr'} onClick={e => e.stopPropagation()}
-    className="flex w-full flex-wrap items-center justify-between gap-2 text-xs font-bold tabular-nums">
-    <div className={pill}>
-      <div ref={group} className="relative flex items-center select-none"
-        onMouseLeave={() => { if (matchMedia('(hover: hover)').matches) setPicker(false); }}
-        onKeyDown={e => { if (e.key === 'Escape') { e.stopPropagation(); setPicker(false); } }}
-        onBlur={e => { if (!e.currentTarget.contains(e.relatedTarget)) setPicker(false); }}>
-        <button className={button + (selected ? ' bg-amber-400/25' : '')} disabled={disabled}
-          aria-label={selected ? (ar ? 'إلغاء التفاعل' : 'Remove reaction') : labels.like} aria-pressed={!!selected}
-          onPointerEnter={e => { if (uid && e.pointerType === 'mouse') setPicker(true); }}
-          onPointerDown={() => {
-            held.current = false;
-            timer.current = window.setTimeout(() => {
-              held.current = true;
-              if (uid) setPicker(true); else open('guest');
-            }, 450);
-          }}
-          onContextMenu={e => e.preventDefault()}
-          onPointerLeave={() => clearTimeout(timer.current)} onPointerUp={() => clearTimeout(timer.current)} onPointerCancel={() => clearTimeout(timer.current)}
-          onClick={e => { if (!held.current || !e.detail) save('react', selected ? null : 'like'); held.current = false; }}>
-          <motion.span key={selected} initial={false} animate={{ scale: selected ? [1, 1.25, 1] : 1 }}
-            transition={{ duration: 0.22 }} className="text-lg">{icons[selected || 'like']}</motion.span>
-        </button>
-        <button className="h-10 w-6 cursor-pointer" disabled={disabled} aria-label={ar ? 'اختر تفاعلاً' : 'Choose reaction'} aria-expanded={picker}
-          onClick={() => uid ? setPicker(!picker) : open('guest')}><ChevronDown size={16} /></button>
-        {picker && <div className="absolute bottom-full start-0 z-30 pb-1">
-          <div className={pill + ' shadow-lg'}>
-            {choices.map(key => <button key={key} title={labels[key]} aria-label={labels[key]} aria-pressed={selected === key}
-              disabled={disabled} className={button + ' text-xl transition-transform hover:scale-125 aria-pressed:bg-amber-400/20'}
-              onClick={() => save('react', key === selected ? null : key)}>{icons[key]}</button>)}
-          </div>
-        </div>}
-      </div>
-      <button className={button + ' border-s border-neutral-300 dark:border-neutral-700'} title={titles.counts} onClick={() => open('counts')}>
-        {data && total !== 0 && <span className="flex -space-x-1 rtl:space-x-reverse">{choices.filter(k => data[k]).map(k => <span key={k}>{icons[k]}</span>)}</span>}
-        {total}
+    className="@container flex w-full flex-wrap items-center justify-between gap-1 text-xs font-bold tabular-nums">
+    <div role="group" aria-label={titles.counts} className={pill + ' min-w-0 flex-1 max-w-fit'}>
+      {choices.map(key => {
+        const Icon = icons[key];
+        const active = selected === key;
+        return <button key={key} type="button" title={labels[key]} aria-label={labels[key]} aria-pressed={active}
+          disabled={disabled} onClick={() => save('react', active ? null : key)}
+          className={'flex h-10 w-10 min-w-6 cursor-pointer items-center justify-center rounded-xl transition-colors hover:bg-neutral-500/10 disabled:opacity-60 ' +
+            (active ? colors[key] : 'text-neutral-500 dark:text-neutral-400')}>
+          <motion.span initial={false} animate={{ scale: active && !reduceMotion ? [1, 1.22, 1] : 1 }}
+            transition={{ duration: 0.22 }}>
+            <Icon aria-hidden="true" size={20} fill={active ? 'currentColor' : 'none'} />
+          </motion.span>
+        </button>;
+      })}
+      <button type="button" className={countButton} title={titles.counts} aria-haspopup="dialog" onClick={() => open('counts')}>
+        <span className="sr-only">{titles.counts} </span>{total}
       </button>
     </div>
-    <div className={pill}>
-      <button className={button + ' aria-pressed:bg-amber-400 aria-pressed:text-neutral-950'} aria-pressed={!!data?.joined}
-        disabled={disabled} onClick={interest}>
+    <div className={pill + ' shrink-0'}>
+      <button type="button" className="flex h-10 cursor-pointer items-center justify-center gap-1 rounded-xl px-1 hover:bg-amber-500/15 aria-pressed:bg-amber-400 aria-pressed:text-neutral-950 disabled:opacity-60 @[300px]:px-2"
+        aria-pressed={!!data?.joined} disabled={disabled} onClick={interest}>
         {data?.joined ? <Check size={16} /> : <Hand size={16} />}{ar ? 'مهتم' : 'Interested'}
       </button>
-      <button className={button + ' min-w-9 border-s border-neutral-300 dark:border-neutral-700'} title={titles.people}
-        disabled={busy} onClick={() => list()}>{data?.interested ?? pending}</button>
+      <button type="button" className={countButton} title={titles.people} aria-haspopup="dialog"
+        disabled={busy} onClick={() => list()}><span className="sr-only">{titles.people} </span>{data?.interested ?? pending}</button>
     </div>
     {error && !panel && warning}
     <dialog ref={dialog} aria-label={panel && titles[panel]} onClose={() => { setPanel(undefined); setPeople([]); }}
@@ -203,7 +176,13 @@ function Controls({ eventId, edition, lang, uid }: Props & { uid?: string }) {
         <p className="leading-relaxed">{ar ? 'سيظهر اسمك وصورتك للمستخدمين المسجلين ضمن قائمة المهتمين بهذا الحدث. يمكنك إلغاء اهتمامك في أي وقت. هذا لا يؤكد الحجز أو الحضور.' : 'Signed-in members will see your name and photo in the interested list. You can remove your interest anytime. This does not confirm booking or attendance.'}</p>
         <button className={primary} disabled={busy} onClick={() => save('interest', true)}>{ar ? 'موافق، أنا مهتم' : 'Confirm interest'}</button>
       </>}
-      {panel === 'counts' && choices.map(k => <p className="flex justify-between" key={k}><span>{icons[k]} {labels[k]}</span>{data?.[k] ?? '…'}</p>)}
+      {panel === 'counts' && choices.map(k => {
+        const Icon = icons[k];
+        return <p className="flex items-center justify-between" key={k}>
+          <span className="flex items-center gap-2"><Icon size={18} className={colors[k]} fill="currentColor" />{labels[k]}</span>
+          {data?.[k] ?? '…'}
+        </p>;
+      })}
       {panel === 'people' && <>
         {people.map((person, index) => <div className="flex items-center gap-3" key={index}>
           <img className="size-10 rounded-full object-cover" alt="" referrerPolicy="no-referrer" src={person.avatar || DEFAULT_NEUTRAL_AVATAR} />
