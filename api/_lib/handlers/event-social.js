@@ -1,3 +1,4 @@
+import { editionKey, validEdition } from '../../../shared/adEdition.js';
 import { createHash } from 'node:crypto';
 import { getAdminDb, verifyRequestUser } from '../firebaseAdmin.js';
 import { validEventId } from '../adTrackingLinks.js';
@@ -41,10 +42,10 @@ export default async function eventSocial(req, res) {
   res.setHeader('Cache-Control', 'private, no-store');
   const fail = status => res.status(status).json({ error: status });
   if (req.method !== 'POST') return fail(405);
-  const { eventId, action, value, cursor } = req.body || {};
-  if (!validEventId(eventId) || !['summary', 'react', 'interest', 'people'].includes(action)
+  const { eventId, edition, action, value, cursor } = req.body || {};
+  if (!validEventId(eventId) || (edition !== undefined && !validEdition(edition)) || !['summary', 'react', 'interest', 'people', 'favorite'].includes(action)
     || (action === 'react' && value !== null && !reactions.includes(value))
-    || (action === 'interest' && typeof value !== 'boolean')
+    || (['interest', 'favorite'].includes(action) && typeof value !== 'boolean')
     || (cursor != null && (typeof cursor !== 'string' || !/^[a-f0-9]{64}$/.test(cursor)))) return fail(400);
 
   try {
@@ -54,25 +55,42 @@ export default async function eventSocial(req, res) {
     }
     const db = getAdminDb();
     const uid = token?.uid;
-    const root = db.collection(process.env.VERCEL_ENV === 'production' ? 'event_social' : 'event_social_preview').doc(eventId);
+    const preview = process.env.VERCEL_ENV !== 'production';
+    const base = db.collection(preview ? 'event_social_preview' : 'event_social').doc(eventId);
+    const root = edition ? base.collection('editions').doc(edition) : base;
+    const matches = ad => (preview ? ad.get('previewEdition') || ad.get('edition') : ad.get('edition')) === edition;
     const members = root.collection('members');
     const member = uid && members.doc(createHash('sha256').update(JSON.stringify([eventId, uid])).digest('hex'));
     const profile = uid && db.collection('users').doc(uid);
     const event = db.collection('events').doc(eventId);
     if (action === 'summary') {
-      const [counts, mine] = await db.getAll(root, ...(member ? [member] : []));
+      const [ad, counts, mine] = await db.getAll(event, root, ...(member ? [member] : []));
+      if (!matches(ad) || getPublishedAdState(ad.data()) !== 'active') return res.json(summary());
       return res.json(summary(counts.data(), mine?.data()));
     }
     if (action === 'people') {
       const [account, ad] = await db.getAll(profile, event);
       if (!account.exists || account.get('isSuspended')) return fail(403);
       if (getPublishedAdState(ad.data()) !== 'active') return fail(404);
+      if (!matches(ad)) return fail(409);
       return res.json(await people(db, members, cursor));
     }
     const result = await db.runTransaction(async tx => {
       const [account, ad, counts, mine] = await tx.getAll(profile, event, root, member);
       if (!account.exists || account.get('isSuspended')) return 403;
       if (getPublishedAdState(ad.data()) !== 'active') return 404;
+      if (!matches(ad)) return 409;
+      if (action === 'favorite') {
+        // Preview editions never decrement a published favorite count.
+        if (!preview || !edition || edition !== ad.get('previewEdition') || (value && ad.get('adType') === 'free')) return 403;
+        const key = editionKey(eventId, edition);
+        const saved = account.get('likedEventIds') || [];
+        if (saved.includes(key) !== value) {
+          tx.update(profile, { likedEventIds: value ? [...saved, key] : saved.filter(id => id !== key) });
+          tx.update(event, { previewLikesCount: Math.max(0, (ad.get('previewLikesCount') || 0) + (value ? 1 : -1)) });
+        }
+        return { saved: value };
+      }
       const next = summary(counts.data(), mine.data());
       if (action === 'react') {
         if (value === next.reaction) return next;

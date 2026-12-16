@@ -8,7 +8,7 @@ export function validPendingRenewal(request, eventId, submission, expiry) {
   if (!request || !submission || !isRenewalRequest(request.requestType) || request.status !== 'pending') return false;
   return request.targetId === submission.id && request.advertiserId === submission.get('advertiserId')
     && (!request.eventId || request.eventId === eventId)
-    && (request.lifecycleVersion !== adLifecycleVersion || dateMillis(request.renewalDeadline) === adRenewalDeadline(expiry))
+    && ((request.lifecycleVersion !== 3 && request.lifecycleVersion !== adLifecycleVersion) || dateMillis(request.renewalDeadline) === adRenewalDeadline(expiry))
     && canRequestAdRenewal(expiry, dateMillis(request.submittedAt));
 }
 

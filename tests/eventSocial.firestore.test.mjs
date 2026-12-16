@@ -29,10 +29,10 @@ test('event reactions are unique and private, interest is independent and member
       method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email, password, returnSecureToken: true }) });
     return (await login.json()).idToken;
   }
-  async function send(token, action, value, status = 200, cursor) {
+  async function send(token, action, value, status = 200, cursor, edition) {
     const response = await fetch('http://127.0.0.1:' + server.address().port, {
       method: 'POST', headers: { 'Content-Type': 'application/json', ...(token && { Authorization: 'Bearer ' + token }) },
-      body: JSON.stringify({ eventId, action, value, cursor }) });
+      body: JSON.stringify({ eventId, action, value, cursor, edition }) });
     assert.equal(response.status, status, action);
     return response.json();
   }
@@ -68,6 +68,15 @@ test('event reactions are unique and private, interest is independent and member
   assert.equal(first.people.length, 20);
   const last = await send(a, 'people', undefined, 200, first.cursor);
   assert.deepEqual(last, { people: [{ name: 'test-20', avatar: '' }], cursor: null });
+  const edition = randomUUID().replaceAll('-', '');
+  await db.doc('events/' + eventId).update({ previewEdition: edition });
+  await send(a, 'react', 'love', 409);
+  await send(a, 'people', undefined, 409);
+  assert.equal((await send(a, 'summary', undefined, 200, null, edition)).love, 0);
+  assert.equal((await send(a, 'interest', true, 200, null, edition)).interested, 1);
+  await send(a, 'favorite', true, 200, null, edition);
+  const updated = (await db.doc('events/' + eventId).get()).data();
+  assert.deepEqual([updated.likesCount, updated.viewsCount, updated.previewLikesCount], [9, 31, 1]);
   await db.doc('events/' + eventId).update({ isPaused: true });
   await send(a, 'interest', true, 404);
 });

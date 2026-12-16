@@ -1,3 +1,4 @@
+import { savedKey } from '../../lib/adEdition';
 import { EventSocial } from './EventSocial';
 import { OfferPrice } from '../BookingOffer';
 import { byName } from '../../../shared/approvalBooking.js';
@@ -63,7 +64,7 @@ export const EventQuickDetailsModal: React.FC<EventQuickDetailsModalProps> = ({
 
   useEffect(() => {
     if (event && event.id) {
-      recordEventView(event.id);
+      recordEventView(event.id, event.edition);
     }
     playbackCountedRef.current = false;
   }, [event, viewerKey]);
@@ -71,7 +72,7 @@ export const EventQuickDetailsModal: React.FC<EventQuickDetailsModalProps> = ({
   if (!event) return null;
 
   const canBook = event.showBookingButton === true && getPublishedAdState(event) === 'active';
-  const isLiked = user?.likedEventIds.includes(event.id);
+  const isLiked = user?.likedEventIds.includes(savedKey(event));
   const mediaUrl = event.mediaUrl || event.thumbnailUrl || '';
   const isVideo = event.mediaType === 'video' || /\.(mp4|webm|ogg|mov)$/i.test(mediaUrl);
   const playableVideoUrl = isVideo ? getSafePlayableVideoUrl(mediaUrl) : '';
@@ -266,7 +267,7 @@ export const EventQuickDetailsModal: React.FC<EventQuickDetailsModalProps> = ({
               )}
             </div>
 
-            {getPublishedAdState(event) === 'active' && <EventSocial eventId={event.id} lang={lang} />}
+            {getPublishedAdState(event) === 'active' && <EventSocial edition={event.edition} eventId={event.id} lang={lang} />}
 
             {/* Key Event Metadata Cards */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">

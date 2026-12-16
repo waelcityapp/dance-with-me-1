@@ -1,7 +1,9 @@
+import { submissionCopy, editionPatch } from '../../shared/adEdition.js';
+import { previewEditionMode } from './adEdition';
 import { approvalBooking, ticketOffer, bookingPatch } from '../../shared/approvalBooking.js';
 export type BookingChoice = { mode: 'off' | 'name_only' | 'priced'; amount: string; discount?: string; offerDate?: string; offerTime?: string; noteAr?: string; noteEn?: string };
 import { submissionAdContent } from '../../shared/adLanguage.js';
-import { adLifecycleVersion, adRenewalDeadline, hasValidSubmissionEnd, verifiedAdExpiry, dayMs, isAdPurgeLocked, linkedAdSubmission, hasAdPublicationIdentity } from '../../shared/eventExpiry.js';
+import { adLifecycleVersion, hasValidSubmissionEnd, verifiedAdExpiry, dayMs, isAdPurgeLocked, linkedAdSubmission, hasAdPublicationIdentity } from '../../shared/eventExpiry.js';
 import { retainReplacedMedia } from '../utils/cloudinary';
 import { doc, runTransaction } from 'firebase/firestore';
 import { db, sanitizeForFirestore, validateAdMedia } from './firebase';
@@ -70,10 +72,10 @@ function buildPublishedAd(request: AdSubmission, eventId: string, eventRef: numb
     adExpiresAt: expiresAt,
     adDurationDays: (Date.parse(expiresAt) - Date.parse(now)) / dayMs,
     lifecycleVersion: adLifecycleVersion,
-    lifecycleDueAt: new Date(adRenewalDeadline(verifiedAdExpiry({
+    lifecycleDueAt: new Date(verifiedAdExpiry({
       adExpiresAt: expiresAt, eventDate, eventStartTime: fields?.eventStartTime,
       eventEndDate: fields?.eventEndDate, eventEndTime: fields?.eventEndTime,
-    }))).toISOString(),
+    })).toISOString(),
     category: fields?.category || request.category || 'party',
     subcategory: fields?.subcategory || request.subcategory,
     styles: fields?.styles || request.styles || ['Salsa'],
@@ -98,7 +100,7 @@ function buildPublishedAd(request: AdSubmission, eventId: string, eventRef: numb
     },
     eventRef,
     likesCount: 0,
-    viewsCount: 1,
+    viewsCount: 0,
     showViewsCount: false,
     showViewsCountToAdvertiser: false,
     showBookingButton: false,
@@ -170,15 +172,16 @@ export async function reviewAdSubmission(
       const changes = mediaEdit(request, existing, content);
       const event = { ...existing, ...changes, id: eventId };
       Object.assign(changes, bookingPatch(event));
+      Object.assign(changes, editionPatch(existing, changes, previewEditionMode));
       Object.assign(event, changes);
       const expiry = verifiedAdExpiry(event);
       if (!Number.isFinite(expiry)) throw new Error('INVALID_AD_EXPIRY');
       transaction.update(eventRef, { ...changes,
         ...(!existing.renewalRequestId && existing.lifecycleVersion === adLifecycleVersion
-          ? { lifecycleDueAt: new Date(adRenewalDeadline(expiry)).toISOString() } : {}),
+          ? { lifecycleDueAt: new Date(expiry).toISOString() } : {}),
       });
       transaction.update(requestRef, sanitizeForFirestore({
-        status: 'approved', userRead: false, ...content, reviewedAt, eventRef: event.eventRef, eventData: event,
+        status: 'approved', userRead: false, ...content, reviewedAt, eventRef: event.eventRef, eventData: submissionCopy(event),
       }));
       return { status: 'approved' as const, event, request, edited: true };
     }
@@ -200,7 +203,7 @@ export async function reviewAdSubmission(
     transaction.set(eventRef, sanitizeForFirestore(event));
 
     transaction.update(requestRef, sanitizeForFirestore({
-      status: 'approved', userRead: false, ...content, reviewedAt, expiresAt, eventRef: event.eventRef, eventData: event,
+      status: 'approved', userRead: false, ...content, reviewedAt, expiresAt, eventRef: event.eventRef, eventData: submissionCopy(event),
     }));
     return { status: 'approved' as const, event, request, edited: false };
   });

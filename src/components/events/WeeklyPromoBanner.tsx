@@ -1,3 +1,4 @@
+import { savedKey } from '../../lib/adEdition';
 import { getPublishedAdState } from '../../../shared/eventExpiry.js';
 import { EventSocial } from './EventSocial';
 import { OfferPrice } from '../BookingOffer';
@@ -43,10 +44,10 @@ export const WeeklyPromoBanner: React.FC<WeeklyPromoBannerProps> = ({ promoEvent
   // Auto record view for promo event
   useEffect(() => {
     if (promoEvent && promoEvent.id) {
-      recordEventView(promoEvent.id);
+      recordEventView(promoEvent.id, promoEvent.edition);
     }
-  }, [promoEvent?.id]);
-  const viewCount = useViewCount(promoEvent.id, promoEvent.viewsCount);
+  }, [promoEvent?.id, promoEvent?.edition]);
+  const viewCount = useViewCount(promoEvent.id, promoEvent.viewsCount, promoEvent.edition);
   const reportCardRef = useAdReportVisit(promoEvent.id, !user?.isAdmin && !promoEvent.isPaused);
   const videoRef = useRef<HTMLVideoElement>(null);
   const playbackCountedRef = useRef(false);
@@ -135,7 +136,7 @@ export const WeeklyPromoBanner: React.FC<WeeklyPromoBannerProps> = ({ promoEvent
     }
   };
 
-  const isLiked = user?.likedEventIds?.includes(promoEvent.id);
+  const isLiked = user?.likedEventIds?.includes(savedKey(promoEvent));
   const expiryInfo = getDaysRemainingBeforeExpiry(promoEvent);
 
   return (
@@ -679,7 +680,7 @@ export const WeeklyPromoBanner: React.FC<WeeklyPromoBannerProps> = ({ promoEvent
             </div>
           </div>
 
-          {getPublishedAdState(promoEvent) === 'active' && <EventSocial eventId={promoEvent.id} lang={lang} />}
+          {getPublishedAdState(promoEvent) === 'active' && <EventSocial edition={promoEvent.edition} eventId={promoEvent.id} lang={lang} />}
 
           {/* Row 2: Book Now & Price/Promo Subtext (Full Width) */}
           {promoEvent.showBookingButton !== false && (() => {

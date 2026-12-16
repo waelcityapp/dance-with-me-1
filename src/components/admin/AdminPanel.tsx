@@ -13,7 +13,7 @@ import type { AdContentLanguage } from '../../types';
 import { deleteAdminRequest, rejectAdSubmission } from '../../lib/adChangeRequests';
 import { isCurrentEventBooking } from '../../../shared/bookingOccurrence.js';
 import { adStateLabel } from '../../utils/adStateLabel';
-import { adLifecycleVersion, adRenewalDeadline, findLinkedPublishedAd, getAdSubmissionState, getPublishedAdState, hasValidSubmissionEnd, verifiedAdExpiry } from '../../../shared/eventExpiry.js';
+import { adLifecycleVersion, findLinkedPublishedAd, getAdSubmissionState, getPublishedAdState, hasValidSubmissionEnd, verifiedAdExpiry } from '../../../shared/eventExpiry.js';
 import { prepareLifecycleUpload } from '../../utils/cloudinary';
 import { adContentLanguages, normalizeAdContent, resolveSubmissionLanguage, submissionAdContent } from '../../../shared/adLanguage.js';
 import React, { useState, useEffect } from 'react';
@@ -863,7 +863,7 @@ export const AdminPanel: React.FC = () => {
         adExpiresAt: expiresAt,
         adDurationDays: 30,
         lifecycleVersion: adLifecycleVersion,
-        lifecycleDueAt: new Date(adRenewalDeadline(expiry)).toISOString(),
+        lifecycleDueAt: new Date(expiry).toISOString(),
         ...content,
         category: adminCategory === 'all' ? 'party' : adminCategory,
         styles: adminSelectedStyles || [],

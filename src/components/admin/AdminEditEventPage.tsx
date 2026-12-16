@@ -1,3 +1,5 @@
+import { changesEdition } from '../../../shared/adEdition.js';
+import { editionWarning } from '../../lib/adEdition';
 import { OfferFields, offerWarning, offerFromEvent } from '../BookingOffer';
 import { ticketOffer, offerIssue } from '../../../shared/approvalBooking.js';
 import { useAdTranslation } from '../events/useAdTranslation';
@@ -22,7 +24,7 @@ interface AdminEditEventPageProps {
 }
 
 export const AdminEditEventPage: React.FC<AdminEditEventPageProps> = ({ onComplete, onCancel }) => {
-  const { lang, updateEvent, editingEvent, events } = useApp();
+  const { lang, triggerConfirm, updateEvent, editingEvent, events } = useApp();
   
   const currentDisplayIndex = editingEvent ? events.findIndex(e => e.id === editingEvent.id) + 1 : 0;
   const initialPosition = editingEvent?.position && editingEvent.position > 0 
@@ -242,6 +244,7 @@ export const AdminEditEventPage: React.FC<AdminEditEventPageProps> = ({ onComple
         ? events.find(ev => ev.position === newPos && ev.id !== editingEvent.id)
         : undefined;
       const swap = occupant ? { id: occupant.id, position: originalPosition } : undefined;
+      if (changesEdition(editingEvent, baseUpdatedData) && !await triggerConfirm(editionWarning(lang))) { return; }
       if (!await updateEvent(baseUpdatedData, true, swap)) throw new Error('AD_UPDATE_FAILED');
 
       // Sync with local storage ad submissions

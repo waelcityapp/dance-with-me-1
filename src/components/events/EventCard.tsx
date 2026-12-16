@@ -1,3 +1,4 @@
+import { savedKey } from '../../lib/adEdition';
 import { EventSocial } from './EventSocial';
 import { OfferPrice } from '../BookingOffer';
 import { byName } from '../../../shared/approvalBooking.js';
@@ -60,11 +61,11 @@ export const EventCard: React.FC<EventCardProps> = ({ event, index, onOpenMap, o
   // Auto record view when event is mounted / displayed
   useEffect(() => {
     if (event.id && active && !isAdPreview) {
-      recordEventView(event.id);
+      recordEventView(event.id, event.edition);
     }
-  }, [event.id, active, isAdPreview]);
+  }, [event.id, event.edition, active, isAdPreview]);
 
-  const viewCount = useViewCount(isAdPreview ? '' : event.id, event.viewsCount);
+  const viewCount = useViewCount(isAdPreview || isPublishedAdExpired(event) ? '' : event.id, event.viewsCount, event.edition);
   const reportCardRef = useAdReportVisit(event.id, !user?.isAdmin && active && !isAdPreview);
   const videoRef = useRef<HTMLVideoElement>(null);
   const playbackCountedRef = useRef(false);
@@ -142,7 +143,7 @@ export const EventCard: React.FC<EventCardProps> = ({ event, index, onOpenMap, o
     }
   };
 
-  const isLiked = user?.likedEventIds.includes(event.id);
+  const isLiked = user?.likedEventIds.includes(savedKey(event));
   const expiryInfo = getDaysRemainingBeforeExpiry(event);
   const isExpired = isPublishedAdExpired(event);
 
@@ -757,7 +758,7 @@ export const EventCard: React.FC<EventCardProps> = ({ event, index, onOpenMap, o
             </div>
           </div>
 
-          {active && !isAdPreview && <EventSocial eventId={event.id} lang={lang} />}
+          {active && !isAdPreview && <EventSocial edition={event.edition} eventId={event.id} lang={lang} />}
 
           {/* Row 2: Book Now & Price/Promo Subtext (Full Width) */}
           {active && event.showBookingButton === true && (() => {

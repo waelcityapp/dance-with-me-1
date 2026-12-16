@@ -149,14 +149,15 @@ test('a known legacy event uses its original Cairo date without inventing a new 
   assert.equal(dateMillis(event.lifecycleDueAt), adRenewalDeadline(legacyEventExpiry(oldDate)));
   assert.equal(db.records.get('events/orphan').lifecycleIssue, null);
   assert.equal(db.records.get('events/invalid-expiry').adExpiresAt, 'bad');
-  assert.equal(db.effects.some(([effect]) => effect === 'delete'), false);
+  assert.equal(db.effects.some(([effect, path]) => effect === "delete" && !/^(event_social|ad_reports)\//.test(path)), false);
+  assert.equal(event.editionExpired, true);
 });
 
-test('active ads survive legacy archive flags and are indexed at the 15-day cutoff', async () => {
+test('active ads survive legacy archive flags and are indexed at expiry', async () => {
   const db = store(eventRecords({ archiveExpiresAt: iso(now + dayMs), isArchived: true, archivedAt: iso(now - 90 * dayMs) }));
   assert.equal((await run(db)).active, 1);
   assert.equal(db.effects.some(([effect]) => effect === 'delete'), false);
-  assert.equal(db.records.get('events/example').lifecycleDueAt, iso(now + 16 * dayMs));
+  assert.equal(db.records.get('events/example').lifecycleDueAt, iso(now + dayMs));
 });
 
 test('an indexed new direct publication is processed by the due query after discovery has completed', async () => {
@@ -439,11 +440,11 @@ test('approval after the cutoff starts the approved term and preserves event and
   assert.equal((await api.review(id, 'approve', 'owner')).code, 403);
   assert.equal((await api.review(id, 'approve')).code, 200);
   const event = db.records.get('events/example');
-  assert.deepEqual([event.eventRef, event.viewsCount, event.likesCount, event.isPaused, event.renewalRequestId], [1005, 174, 5, true, null]);
+  assert.deepEqual([event.eventRef, event.viewsCount, event.likesCount, event.isPaused, event.renewalRequestId], [1005, 0, 0, true, null]);
   assert.equal(event.eventDate, iso(now + 40 * dayMs));
   assert.equal(event.adExpiresAt, iso(clock + 7 * dayMs));
   assert.equal(event.bookingOccurrenceId, undefined);
-  assert.equal(event.lifecycleDueAt, iso(clock + 22 * dayMs));
+  assert.equal(event.lifecycleDueAt, iso(clock + 7 * dayMs));
   assert.equal(db.records.get('ad_reports/example').views, 174);
   assert.equal(db.records.get('bookings/existing').status, 'approved');
   assert.equal((await api.review(id, 'approve')).code, 409);
@@ -517,7 +518,8 @@ test('an ended event can only renew with a different valid future schedule, and 
   assert.equal(renewed.eventEndTime, '01:00');
   assert.equal(renewed.bookingOccurrenceId, response.result.id);
   assert.equal(renewed.eventRef, 1005);
-  assert.equal(renewed.viewsCount, 51);
+  assert.equal(renewed.viewsCount, 0);
+  assert.ok(renewed.edition);
   assert.equal(db.records.get('bookings/former').bookingOccurrenceId, undefined);
 });
 
@@ -553,7 +555,7 @@ test('unique reference allocation is idempotent, seeds numeric strings, and neve
 test('checkout proposal enforces price and receipt, applies plan, saves only specified languages and guards exclusive ads', async () => {
   const db = store({
     'app_config/pricing': { standard: { basePrice: 500, extraDayPrice: 20, videoSurchargePercentage: 10 } },
-    ...eventRecords({ adExpiresAt: iso(now), adType: 'free' }, { receiptImage: cloud(makeOwnedPublicId('ad-receipt', 'owner', config.ownershipSecret) + '.jpg') }),
+    ...eventRecords({ adExpiresAt: iso(now), adType: 'free', eventDate: '2027-02-02', eventEndDate: '2027-02-02', showBookingButton: true }, { receiptImage: cloud(makeOwnedPublicId('ad-receipt', 'owner', config.ownershipSecret) + '.jpg') }),
     'users/admin': { isAdmin: true },
   });
   const api = renewalApi(db, () => now);

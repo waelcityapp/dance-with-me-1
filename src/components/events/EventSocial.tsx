@@ -13,14 +13,14 @@ const choices = Object.keys(icons) as Reaction[];
 type Summary = Record<Reaction, number> & { reaction: Reaction | null; joined: boolean; interested: number };
 type Person = { name: string; avatar: string };
 type Panel = 'guest' | 'consent' | 'people' | 'counts';
-type Props = { eventId: string; lang: Language };
+type Props = { eventId: string; edition?: string; lang: Language };
 
 export function EventSocial(props: Props) {
   const { user } = useApp();
-  return <Controls key={JSON.stringify([props.eventId, user?.id])} {...props} uid={user?.id} />;
+  return <Controls key={JSON.stringify([props.eventId, props.edition, user?.id])} {...props} uid={user?.id} />;
 }
 
-function Controls({ eventId, lang, uid }: Props & { uid?: string }) {
+function Controls({ eventId, edition, lang, uid }: Props & { uid?: string }) {
   const ar = lang === 'ar';
   const labels = ar ? { like: 'إعجاب', love: 'أحببته', fire: 'حماس' } : { like: 'Like', love: 'Love', fire: 'Fire' };
   const titles = ar
@@ -39,14 +39,14 @@ function Controls({ eventId, lang, uid }: Props & { uid?: string }) {
   const timer = useRef<number | undefined>(undefined);
   const held = useRef(false);
   const revision = useRef(0);
-  const channel = 'cityeve-social:' + JSON.stringify([eventId, uid]);
+  const channel = 'cityeve-social:' + JSON.stringify([eventId, edition, uid]);
   const consentKey = 'cityeve-interest-consent-v1:' + uid;
 
   async function load() {
     const current = ++revision.current;
     setError(false);
     try {
-      const result = await eventSocialRequest(auth, uid, { action: 'summary', eventId }, () => current === revision.current);
+      const result = await eventSocialRequest(auth, uid, { action: 'summary', eventId, edition }, () => current === revision.current);
       if (current === revision.current) setData(result);
     } catch { if (current === revision.current) setError(true); }
   }
@@ -95,7 +95,7 @@ function Controls({ eventId, lang, uid }: Props & { uid?: string }) {
     setBusy(true);
     setError(false);
     try {
-      const detail = await eventSocialRequest(auth, uid, { action, eventId, value });
+      const detail = await eventSocialRequest(auth, uid, { action, eventId, edition, value });
       window.dispatchEvent(new CustomEvent(channel, { detail }));
       if (action === 'interest' && value) {
         try { localStorage.setItem(consentKey, 'yes'); } catch { /* Ask again when storage is disabled. */ }
@@ -122,7 +122,7 @@ function Controls({ eventId, lang, uid }: Props & { uid?: string }) {
     setBusy(true);
     setError(false);
     try {
-      const result = await eventSocialRequest(auth, uid, { action: 'people', eventId, cursor: after });
+      const result = await eventSocialRequest(auth, uid, { action: 'people', eventId, edition, cursor: after });
       setPeople(previous => after ? [...previous, ...result.people] : result.people);
       setCursor(result.cursor);
     } catch { setError(true); }

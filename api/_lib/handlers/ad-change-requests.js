@@ -1,3 +1,4 @@
+import { submissionCopy, editionPatch } from '../../../shared/adEdition.js';
 import { bookingPatch } from '../../../shared/approvalBooking.js';
 import { notifyAdmins } from './admin-alerts.js';
 import { createHash } from 'node:crypto';
@@ -106,7 +107,8 @@ async function reviewRequest(db, requestId, decision, actor, reviewNote, clock) 
           ...[event.mediaUrl, event.thumbnailUrl].filter(Boolean)])];
       }
       if (event && change.eventData) Object.assign(eventChanges, bookingPatch({ ...event, ...eventChanges }));
-      tx.set(submission.ref, { ...change, reviewedAt: review.reviewedAt }, { merge: true });
+      if (published && change.eventData) Object.assign(eventChanges, editionPatch(event, eventChanges, process.env.VERCEL_ENV === 'preview'));
+      tx.set(submission.ref, { ...change, ...(change.eventData ? { eventData: submissionCopy(eventChanges) } : {}), reviewedAt: review.reviewedAt }, { merge: true });
       if (published && Object.keys(eventChanges).length) {
         const scheduleChanged = ['eventDate', 'eventStartTime', 'eventEndDate', 'eventEndTime']
           .some(key => Object.hasOwn(eventChanges, key) && eventChanges[key] !== event[key]);
@@ -114,7 +116,7 @@ async function reviewRequest(db, requestId, decision, actor, reviewNote, clock) 
           if (event.renewalRequestId) throw new Error('AD_RENEWAL_PENDING');
           const expiry = verifiedAdExpiry({ ...event, ...eventChanges });
           if (!Number.isFinite(expiry)) throw new Error('INVALID_AD_EXPIRY');
-          if (event.lifecycleVersion === adLifecycleVersion) eventChanges.lifecycleDueAt = new Date(adRenewalDeadline(expiry)).toISOString();
+          if (event.lifecycleVersion === adLifecycleVersion) eventChanges.lifecycleDueAt = new Date(expiry).toISOString();
         }
         tx.set(published.ref, eventChanges, { merge: true });
       }
@@ -155,7 +157,7 @@ async function reviewRequest(db, requestId, decision, actor, reviewNote, clock) 
         showViewsCountToAdvertiser: event.showViewsCountToAdvertiser === true,
         ...(!newOccurrence ? pickFields(event, ['eventDate', 'eventStartTime', 'eventEndDate', 'eventEndTime', 'endDate']) : {}),
         adExpiresAt: expiresAt, adDurationDays: days, adSubmissionId: submission.id,
-        lifecycleVersion: adLifecycleVersion, lifecycleDueAt: new Date(adRenewalDeadline(nextExpiry)).toISOString(),
+        lifecycleVersion: adLifecycleVersion, lifecycleDueAt: new Date(nextExpiry).toISOString(),
         lifecycleIssue: null, renewalRequestId: null, renewalFormSubmitted: false, status: 'approved',
         ...(newOccurrence ? { bookingOccurrenceId: ref.id, adminBookingPrice: null,
           bookingOriginalPrice: 0, offerDate: '', offerTime: '', offerEndsAt: 0 } : {}),
@@ -167,6 +169,7 @@ async function reviewRequest(db, requestId, decision, actor, reviewNote, clock) 
       const obsolete = ['archiveSubmissionId', 'archiveExpiresAt', 'archivePurgeStarted', 'isArchived', 'archivedAt', 'isExpiredBy15DaysRule'];
       const remove = admin.firestore.FieldValue.delete();
       Object.assign(publishedChanges, bookingPatch({ ...event, ...publishedChanges }));
+      Object.assign(publishedChanges, editionPatch(event, publishedChanges, process.env.VERCEL_ENV === 'preview', true));
       const nextEvent = { ...event, ...publishedChanges, id: published.id };
       for (const key of obsolete) delete nextEvent[key];
       tx.update(published.ref, { ...publishedChanges, ...Object.fromEntries(obsolete.map(key => [key, remove])) });
@@ -174,7 +177,7 @@ async function reviewRequest(db, requestId, decision, actor, reviewNote, clock) 
         ...[ad.receiptImage, ad.receiptUrl].filter(url => url && url !== proposal.receiptImage),
       ])];
       tx.update(submission.ref, {
-        ...proposal, eventData: nextEvent, receiptUrl: '', retiredReceiptUrls,
+        ...proposal, eventData: submissionCopy(nextEvent), receiptUrl: '', retiredReceiptUrls,
         status: 'approved', expiresAt, reviewedAt: review.reviewedAt, userRead: false,
         renewalRequest: remove, archivedAt: remove, removedFromAdvertiserAt: remove, deletionRequestedAt: remove,
         renewalCount: (Number(ad.renewalCount) || 0) + 1,
@@ -240,8 +243,10 @@ async function createRequest(db, targetId, requestType, proposedData, actor, clo
       };
       if (existing && !existing.imported) tx.update(target, reviewData);
       else tx.create(target, reviewData);
+      const expired = process.env.VERCEL_ENV !== 'preview' && !event.editionExpired
+        ? { ...editionPatch(event, {}, false, true), editionExpired: true } : {};
       tx.update(published.ref, {
-        renewalRequestId: target.id, renewalFormSubmitted: true, lifecycleDueAt: null, lifecycleVersion: adLifecycleVersion,
+        ...expired, renewalRequestId: target.id, renewalFormSubmitted: true, lifecycleDueAt: null, lifecycleVersion: adLifecycleVersion,
       });
       return { id: target.id, alreadyPending: false };
     }

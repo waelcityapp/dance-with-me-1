@@ -1,3 +1,5 @@
+import { savedKey, editionWarning } from '../../lib/adEdition';
+import { changesEdition } from '../../../shared/adEdition.js';
 import { AdDeletionDialog, type DeletionState } from './AdDeletionDialog';
 import { deletionError } from '../../lib/adDeletion';
 import { useProfileBadges } from '../../lib/profileBadges';
@@ -542,6 +544,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
         }
       };
 
+      if (stagedEvent && changesEdition(stagedEvent, updated.eventData || {}) && !await triggerConfirm(editionWarning(lang))) return;
       if (rejectedSubmission) {
         await resubmitRejectedAd(sub.id, updated);
         setEditingSubId(null);
@@ -586,7 +589,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
     );
   }
 
-  const likedEvents = events.filter(ev => (user.likedEventIds || []).includes(ev.id) && eventSupportsLanguage(ev, lang));
+  const likedEvents = events.filter(ev => (user.likedEventIds || []).includes(savedKey(ev)) && !(verifiedAdExpiry(ev) <= Date.now()) && eventSupportsLanguage(ev, lang));
   const mySupportMessages = supportMessages.filter(m => user && m.userId === user.id);
 
   return (

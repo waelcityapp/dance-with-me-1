@@ -90,6 +90,14 @@ export interface SecurityStaffSettings {
 }
 
 export interface DanceEvent {
+  edition?: string;
+  editionExpired?: boolean;
+  previewEdition?: string;
+  previewLikesCount?: number;
+  retiredEditions?: string[];
+  previewRetiredEditions?: string[];
+  editionCleanupPending?: boolean;
+  previewCleanupPending?: boolean;
   id: string;
   contentLangMode?: AdContentLanguage;
   titleAr: string;

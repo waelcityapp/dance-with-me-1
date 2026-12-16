@@ -1,7 +1,7 @@
 import type { Auth } from 'firebase/auth';
 
-type Action = 'summary' | 'react' | 'interest' | 'people';
-type Payload = { action: Action; eventId: string; value?: string | boolean | null; cursor?: string };
+type Action = 'summary' | 'react' | 'interest' | 'people' | 'favorite';
+type Payload = { action: Action; eventId: string; edition?: string; value?: string | boolean | null; cursor?: string };
 
 export async function eventSocialRequest(
   auth: Pick<Auth, 'authStateReady' | 'currentUser'>, uid: string | undefined,
