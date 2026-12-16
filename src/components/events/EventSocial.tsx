@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { motion } from 'motion/react';
 import { ChevronDown, Hand, Check, X } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
+import { eventSocialRequest } from '../../lib/eventSocialRequest';
 import { auth } from '../../lib/firebase';
 import { DEFAULT_NEUTRAL_AVATAR } from '../../utils/avatars';
 import type { Language } from '../../types';
@@ -41,24 +42,11 @@ function Controls({ eventId, lang, uid }: Props & { uid?: string }) {
   const channel = 'cityeve-social:' + JSON.stringify([eventId, uid]);
   const consentKey = 'cityeve-interest-consent-v1:' + uid;
 
-  async function request(action: string, value?: Reaction | boolean | null, after?: string) {
-    const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-    if (uid) {
-      const account = auth.currentUser;
-      if (account?.uid !== uid) throw Error('Account changed');
-      headers.Authorization = 'Bearer ' + await account.getIdToken();
-    }
-    const response = await fetch('/api/event-social', { method: 'POST', headers,
-      body: JSON.stringify({ action, eventId, value, cursor: after }) });
-    if (!response.ok) throw Error('Unavailable');
-    return response.json();
-  }
-
   async function load() {
     const current = ++revision.current;
     setError(false);
     try {
-      const result = await request('summary');
+      const result = await eventSocialRequest(auth, uid, { action: 'summary', eventId }, () => current === revision.current);
       if (current === revision.current) setData(result);
     } catch { if (current === revision.current) setError(true); }
   }
@@ -107,7 +95,7 @@ function Controls({ eventId, lang, uid }: Props & { uid?: string }) {
     setBusy(true);
     setError(false);
     try {
-      const detail = await request(action, value);
+      const detail = await eventSocialRequest(auth, uid, { action, eventId, value });
       window.dispatchEvent(new CustomEvent(channel, { detail }));
       if (action === 'interest' && value) {
         try { localStorage.setItem(consentKey, 'yes'); } catch { /* Ask again when storage is disabled. */ }
@@ -134,14 +122,15 @@ function Controls({ eventId, lang, uid }: Props & { uid?: string }) {
     setBusy(true);
     setError(false);
     try {
-      const result = await request('people', undefined, after);
+      const result = await eventSocialRequest(auth, uid, { action: 'people', eventId, cursor: after });
       setPeople(previous => after ? [...previous, ...result.people] : result.people);
       setCursor(result.cursor);
     } catch { setError(true); }
     finally { setBusy(false); }
   }
 
-  const total = data ? data.like + data.love + data.fire : '…';
+  const pending = error ? '—' : <span className="animate-pulse" role="status" aria-label={ar ? 'جارٍ التحميل' : 'Loading'}>…</span>;
+  const total = data ? data.like + data.love + data.fire : pending;
   const selected = data?.reaction;
   const disabled = busy || (!!uid && !data);
   const pill = 'flex items-center rounded-xl border border-neutral-200 bg-neutral-50 text-neutral-800 dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-100';
@@ -196,7 +185,7 @@ function Controls({ eventId, lang, uid }: Props & { uid?: string }) {
         {data?.joined ? <Check size={16} /> : <Hand size={16} />}{ar ? 'مهتم' : 'Interested'}
       </button>
       <button className={button + ' min-w-9 border-s border-neutral-300 dark:border-neutral-700'} title={titles.people}
-        disabled={busy} onClick={() => list()}>{data?.interested ?? '…'}</button>
+        disabled={busy} onClick={() => list()}>{data?.interested ?? pending}</button>
     </div>
     {error && !panel && warning}
     <dialog ref={dialog} aria-label={panel && titles[panel]} onClose={() => { setPanel(undefined); setPeople([]); }}
