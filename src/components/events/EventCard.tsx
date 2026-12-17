@@ -73,6 +73,7 @@ export const EventCard: React.FC<EventCardProps> = ({ event, index, onOpenMap, o
   const viewerKey = getVideoViewerKey(user?.id);
   const contactPhone = event.contact?.phone?.trim();
   const contactWhatsapp = event.contact?.whatsapp?.replace(/\D/g, '');
+  const [shareTarget, setShareTarget] = useState<HTMLSpanElement | null>(null);
   const [isMuted, setIsMuted] = useState(true);
   const [isPlaying, setIsPlaying] = useState(false);
   const [isFullscreenVideoOpen, setIsFullscreenVideoOpen] = useState(false);
@@ -716,9 +717,10 @@ export const EventCard: React.FC<EventCardProps> = ({ event, index, onOpenMap, o
                 whileHover={{ scale: 1.05 }}
                 whileTap={{ scale: 0.95 }}
                 onClick={() => onOpenShare(event)}
-                className="flex h-10 w-10 items-center justify-center rounded-xl bg-neutral-100 dark:bg-neutral-900 text-neutral-600 dark:text-neutral-400 hover:bg-amber-500/20 hover:text-amber-600 dark:hover:text-amber-400 border border-neutral-200 dark:border-neutral-800 transition-all cursor-pointer shrink-0"
+                className="relative flex h-10 w-10 items-center justify-center rounded-xl bg-neutral-100 dark:bg-neutral-900 text-neutral-600 dark:text-neutral-400 hover:bg-amber-500/20 hover:text-amber-600 dark:hover:text-amber-400 border border-neutral-200 dark:border-neutral-800 transition-all cursor-pointer shrink-0"
                 title={lang === 'ar' ? 'مشاركة الإعلان' : 'Share'}
               >
+                <span ref={setShareTarget} />
                 <Share2 className="h-4 w-4" />
               </motion.button>
 
@@ -758,7 +760,7 @@ export const EventCard: React.FC<EventCardProps> = ({ event, index, onOpenMap, o
             </div>
           </div>
 
-          {active && !isAdPreview && <EventSocial edition={event.edition} eventId={event.id} lang={lang} />}
+          {active && !isAdPreview && <EventSocial shareTarget={shareTarget} edition={event.edition} eventId={event.id} lang={lang} />}
 
           {/* Row 2: Book Now & Price/Promo Subtext (Full Width) */}
           {active && event.showBookingButton === true && (() => {

@@ -1,6 +1,8 @@
 import { cairoEventStart } from '../../../shared/eventStartTime.js';
 import { recordedEventDate } from '../../../shared/eventExpiry.js';
 import { adLanguageForDisplay } from '../../../shared/adLanguage.js';
+import { eventSocialRequest } from '../../lib/eventSocialRequest';
+import { auth } from '../../lib/firebase';
 import React, { useState } from 'react';
 import { sharingLink } from '../../../shared/adReporting.js';
 import { DanceEvent } from '../../types';
@@ -14,7 +16,7 @@ interface ShareModalProps {
 }
 
 export const ShareModal: React.FC<ShareModalProps> = ({ event, onClose }) => {
-  const { lang: appLanguage } = useApp();
+  const { lang: appLanguage, user } = useApp();
   const [copied, setCopied] = useState(false);
 
   if (!event) return null;
@@ -56,6 +58,12 @@ export const ShareModal: React.FC<ShareModalProps> = ({ event, onClose }) => {
   const shareText = [shareTitle, ...schedule, shareCallToAction].filter(Boolean).join('\n');
   const whatsappMessage = [shareText, whatsappUrl].join('\n');
 
+  const recordShare = () => {
+    if (!user || auth.currentUser?.uid !== user.id) return;
+    void eventSocialRequest(auth, user.id, { action: 'share', eventId: event.id, edition: event.edition })
+      .catch(() => console.warn('Share count unavailable'));
+  };
+
   const handleCopy = async () => {
     try {
       await navigator.clipboard.writeText(copyUrl);
@@ -72,6 +80,7 @@ export const ShareModal: React.FC<ShareModalProps> = ({ event, onClose }) => {
           text: shareText,
           url: otherShareUrl
         });
+        recordShare();
         onClose();
       } catch (error) {
         if (!(error instanceof DOMException && error.name === 'AbortError')) await handleCopy();
@@ -160,6 +169,7 @@ export const ShareModal: React.FC<ShareModalProps> = ({ event, onClose }) => {
               {/* WhatsApp Button */}
               <a
                 href={`https://wa.me/?text=${encodeURIComponent(whatsappMessage)}`}
+                onClick={recordShare}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="flex items-center justify-center gap-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 py-3 text-xs font-bold text-white shadow-lg shadow-emerald-900/30 transition-all border border-emerald-400/30"
@@ -171,6 +181,7 @@ export const ShareModal: React.FC<ShareModalProps> = ({ event, onClose }) => {
               {/* Twitter Button */}
               <a
                 href={`https://twitter.com/intent/tweet?text=${encodeURIComponent(`${shareTitle}${isArabic ? ' عبر منصة سيتي إيف' : ' via CityEve'}`)}&url=${encodeURIComponent(otherShareUrl)}`}
+                onClick={recordShare}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="flex items-center justify-center gap-2 rounded-xl bg-sky-600/20 hover:bg-sky-600 hover:text-white py-3 text-xs font-bold text-sky-300 border border-sky-500/30 transition-all"

@@ -67,6 +67,7 @@ export const WeeklyPromoBanner: React.FC<WeeklyPromoBannerProps> = ({ promoEvent
   const whatsapp = promoEvent.contact?.whatsapp;
 
   const viewerKey = getVideoViewerKey(user?.id);
+  const [shareTarget, setShareTarget] = useState<HTMLSpanElement | null>(null);
   const [isMuted, setIsMuted] = useState(true);
   const [isPlaying, setIsPlaying] = useState(false);
   const [isFullscreenVideoOpen, setIsFullscreenVideoOpen] = useState(false);
@@ -655,9 +656,10 @@ export const WeeklyPromoBanner: React.FC<WeeklyPromoBannerProps> = ({ promoEvent
                 whileHover={{ scale: 1.05 }}
                 whileTap={{ scale: 0.95 }}
                 onClick={() => onOpenShare(promoEvent)}
-                className="flex h-10 w-10 items-center justify-center rounded-xl bg-neutral-100 dark:bg-neutral-900 text-neutral-600 dark:text-neutral-400 hover:bg-amber-500/20 hover:text-amber-600 dark:hover:text-amber-400 border border-neutral-200 dark:border-neutral-800 transition-all shrink-0 cursor-pointer"
+                className="relative flex h-10 w-10 items-center justify-center rounded-xl bg-neutral-100 dark:bg-neutral-900 text-neutral-600 dark:text-neutral-400 hover:bg-amber-500/20 hover:text-amber-600 dark:hover:text-amber-400 border border-neutral-200 dark:border-neutral-800 transition-all shrink-0 cursor-pointer"
                 title={lang === 'ar' ? 'مشاركة الإعلان' : 'Share Event'}
               >
+                <span ref={setShareTarget} />
                 <Share2 className="h-4 w-4 shrink-0" />
               </motion.button>
 
@@ -680,7 +682,7 @@ export const WeeklyPromoBanner: React.FC<WeeklyPromoBannerProps> = ({ promoEvent
             </div>
           </div>
 
-          {getPublishedAdState(promoEvent) === 'active' && <EventSocial edition={promoEvent.edition} eventId={promoEvent.id} lang={lang} />}
+          {getPublishedAdState(promoEvent) === 'active' && <EventSocial shareTarget={shareTarget} edition={promoEvent.edition} eventId={promoEvent.id} lang={lang} />}
 
           {/* Row 2: Book Now & Price/Promo Subtext (Full Width) */}
           {promoEvent.showBookingButton !== false && (() => {

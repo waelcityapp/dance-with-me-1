@@ -41,6 +41,7 @@ test('event reactions are unique and private, interest is independent and member
   const before = await tree();
   assert.equal((await send(null, 'summary')).fire, 0);
   assert.deepEqual(await tree(), before);
+  await send(null, 'share', undefined, 401);
   await send(null, 'people', undefined, 401);
   await send(null, 'interest', true, 401);
   await send(null, 'react', 'like', 401);
@@ -49,8 +50,10 @@ test('event reactions are unique and private, interest is independent and member
   await send(a, 'react', 'love');
   await send(b, 'interest', true);
   await send(b, 'interest', true);
-  assert.deepEqual(await send(null, 'summary'), { like: 0, love: 1, fire: 1, reaction: null, interested: 1, joined: false });
+  assert.deepEqual(await send(null, 'summary'), { like: 0, love: 1, fire: 1, reaction: null, interested: 1, shares: 0, joined: false });
   assert.equal((await db.listCollections()).some(c => c.id.startsWith('event_social')), false);
+  await Promise.all([send(a, 'share'), send(a, 'share'), send(b, 'share')]);
+  assert.equal((await send(null, 'summary')).shares, 2);
   const social = await realtimeSocial(eventId, undefined, true);
   assert.equal((await social.summary()).interested, 1);
   assert.equal((await send(a, 'summary')).reaction, 'love');

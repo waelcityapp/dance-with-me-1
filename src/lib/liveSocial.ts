@@ -1,7 +1,7 @@
 import type { Auth } from 'firebase/auth';
 import { eventSocialRequest } from './eventSocialRequest';
 
-type Counts = Record<'like' | 'love' | 'fire' | 'interested', number>;
+type Counts = Record<'like' | 'love' | 'fire' | 'interested' | 'shares', number>;
 export type Summary = Counts & { reaction: 'like' | 'love' | 'fire' | null; joined: boolean };
 type Listener = (data?: Summary) => void;
 type Feed = { listeners: Set<Listener>; last?: Summary; stop: () => void };
