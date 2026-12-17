@@ -1,10 +1,11 @@
 import type { Auth } from 'firebase/auth';
 import { eventSocialRequest } from './eventSocialRequest';
 
-type Counts = Record<'like' | 'love' | 'fire' | 'interested' | 'shares', number>;
+import { rememberCounts, type Counts } from './socialCounts';
+
 export type Summary = Counts & { reaction: 'like' | 'love' | 'fire' | null; joined: boolean };
 type Listener = (data?: Summary) => void;
-type Feed = { listeners: Set<Listener>; last?: Summary; stop: () => void };
+type Feed = { eventId: string; edition?: string; listeners: Set<Listener>; last?: Summary; stop: () => void };
 const feeds = new Map<string, Feed>();
 
 // A card and its detail view can display the same edition at the same time.
@@ -20,13 +21,14 @@ function publishSocial(channel: string, data: Summary) {
   const feed = feeds.get(channel);
   if (!feed) return;
   feed.last = data;
+  rememberCounts(feed.eventId, feed.edition, data);
   feed.listeners.forEach(listener => listener(data));
 }
 
 export function subscribeSocial(channel: string, auth: Auth, uid: string | undefined,
   eventId: string, edition: string | undefined, listener: Listener) {
   const existing = feeds.get(channel);
-  const feed: Feed = existing ?? { listeners: new Set(), stop: () => {} };
+  const feed: Feed = existing ?? { eventId, edition, listeners: new Set(), stop: () => {} };
   feed.listeners.add(listener);
   if (feed.last) listener(feed.last);
   if (!existing) {

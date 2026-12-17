@@ -14,7 +14,8 @@ test('stream only exposes counters and initial personal state, unsubscribes on d
     const res = Object.assign(new EventEmitter(), {
       setHeader() {}, write(line) { lines.push(JSON.parse(line)); return true; }, end() {},
     });
-    const done = streamCounts({signal:controller.signal}, res, ref, { joined:true, uid:'private' });
+    const done = streamCounts({signal:controller.signal}, res, ref, async () => ({ joined:true, uid:'private' }));
+    await Promise.resolve();
     ref.emit('value', { val: () => null });
     ref.emit('value', { val: () => ({ like:3, interested:2, shares:4, members:{ private:true } }) });
     assert.deepEqual(lines, [
@@ -52,4 +53,33 @@ test('duplicate cards share one request, split frames preserve personal choices 
   b();
   assert.equal(signal.aborted, true);
   stream.close();
+});
+
+test('one parallel member read gates the latest counters and detaches on failure or close', async () => {
+  for (const mode of ['success','failure','closed']) {
+    const ref = new EventEmitter();
+    const lines = [];
+    const res = Object.assign(new EventEmitter(), {
+      setHeader() {}, write(line) { lines.push(JSON.parse(line)); return true; }, end() {},
+    });
+    const member = Promise.withResolvers();
+    let reads = 0;
+    const done = streamCounts({}, res, ref, () => { reads++; return member.promise; });
+    assert.equal(reads, 1);
+    assert.equal(ref.listenerCount('value'), 1);
+    for (const like of [1, 2]) ref.emit('value', {val: () => ({like})});
+    assert.equal(lines.length, 0);
+    if (mode === 'closed') res.emit('close');
+    if (mode === 'failure') member.reject(Error('offline'));
+    else member.resolve({joined:true});
+    await Promise.resolve();
+    if (mode === 'success') {
+      assert.equal(lines.length, 1);
+      assert.equal(lines[0].like, 2);
+      assert.equal(lines[0].joined, true);
+      res.emit('close');
+    } else assert.equal(lines.length, 0);
+    await done;
+    assert.equal(ref.listenerCount('value'), 0);
+  }
 });
