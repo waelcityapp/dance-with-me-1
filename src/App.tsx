@@ -494,7 +494,9 @@ const AppContent: React.FC = () => {
       />
 
       <AdminLockModal />
-      <BookingModal />
+      <div hidden={isInstallOpen}>
+        <BookingModal onOpenInstallModal={() => setIsInstallOpen(true)} />
+      </div>
       <CustomAlertModal />
       <CustomConfirmModal />
       <PushPermissionPrompt />

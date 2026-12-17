@@ -50,7 +50,21 @@ function receiptPreview(image: HTMLImageElement) {
   return canvas.toDataURL('image/jpeg', 0.7);
 }
 
-export const BookingModal: React.FC = () => {
+function showInstallTip() {
+  if (!/android/i.test(navigator.userAgent) || window.matchMedia('(display-mode: standalone)').matches ||
+      document.referrer.startsWith('android-app://')) return false;
+  try { return localStorage.getItem('dwm_pwa_tracked') !== 'true'; }
+  catch { return true; }
+}
+
+export const BookingModal: React.FC<{ onOpenInstallModal: () => void }> = ({ onOpenInstallModal }) => {
+  const [recommendInstall, setRecommendInstall] = useState(showInstallTip);
+  useEffect(() => {
+    const hide = () => setRecommendInstall(false);
+    window.addEventListener('appinstalled', hide);
+    return () => window.removeEventListener('appinstalled', hide);
+  }, []);
+
   const { 
     selectedBookingEvent, 
     setSelectedBookingEvent, 
@@ -653,6 +667,23 @@ export const BookingModal: React.FC = () => {
                 {isArabic ? 'الدفع بإنستاباي' : 'Pay with InstaPay'}
                 <ExternalLink className="size-4" aria-hidden="true" />
               </a>
+
+              {recommendInstall && !receiptImage && (
+                <p className="-mt-2 text-center text-sm leading-relaxed text-zinc-700 dark:text-zinc-300">
+                  {isArabic
+                    ? 'نوصي بتثبيت CityEve لتسهيل مشاركة إيصال إنستاباي. '
+                    : 'We recommend installing CityEve to make sharing your InstaPay receipt easier. '}
+                  <strong>{isArabic ? 'التثبيت اختياري.' : 'Installation is optional.'}</strong>{' '}
+                  {isArabic ? 'يمكنك إرفاق الإيصال وإتمام الحجز من هنا.' : 'You can attach your receipt and book here.'}
+                  <a
+                    href="/?install=1"
+                    onClick={e => { e.preventDefault(); onOpenInstallModal(); }}
+                    className="block w-fit mx-auto py-2 font-semibold text-blue-700 dark:text-blue-300 underline underline-offset-4"
+                  >
+                    {isArabic ? 'كيف أثبّت التطبيق؟' : 'How do I install the app?'}
+                  </a>
+                </p>
+              )}
 
               {reviewReceipt && receiptImage && (
                 <p id="shared-receipt-note" role="status" className="rounded-xl p-3 text-sm bg-emerald-50 text-emerald-900 dark:bg-emerald-950 dark:text-emerald-100">
