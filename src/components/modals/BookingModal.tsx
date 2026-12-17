@@ -6,7 +6,7 @@ import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { 
   X, User, Phone, Users, CheckCircle, Copy, Check, Upload, 
-  Camera, Ticket, QrCode, AlertTriangle, Info, Calendar, DollarSign, Clock, ExternalLink
+  Camera, Ticket, QrCode, AlertTriangle, Info, Calendar, Clock, ExternalLink
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { fetchMarketingQuote, validateMarketerCode } from '../../lib/marketerCodeApi';
@@ -255,9 +255,7 @@ export const BookingModal: React.FC = () => {
 
     const confirmMessage = nameOnlyBooking
       ? (isArabic ? 'هل تريد إرسال طلب الحجز باسمك ورقم هاتفك وعدد الأفراد؟ لا يوجد سعر أو طلب دفع لهذا الحجز حالياً.' : 'Send your booking request with your name, phone and number of people? No price or payment is requested at this stage.')
-      : isArabic
-      ? `⚠️ تنبيه هام لسياسة الإلغاء والاسترجاع:\n\n1. يحق لك إلغاء الحجز في أي وقت واسترداد المبلغ مع خصم 5% فقط كرسوم إدارية وتحويلية.\n2. لا يحق لك إلغاء الحجز نهائياً إذا كان الوقت المتبقي على بدء الفعالية هو 48 ساعة أو أقل.\n\nهل أنت موافق وتود تأكيد الحجز وإرسال الطلب الآن؟`
-      : `⚠️ Important Cancellation & Refund Policy Alert:\n\n1. You can cancel at any time and get a refund minus a 5% administrative fee.\n2. You are NOT allowed to cancel or request a refund if there are 48 hours or less remaining until the event starts.\n\nDo you agree to these terms and wish to proceed with the booking?`;
+      : [policyTitle, policyText, isArabic ? 'هل توافق على الشروط وتريد إرسال طلب الحجز؟' : 'Do you agree to these terms and want to send your request?'].join('\n\n');
 
     const confirmed = await triggerConfirm(confirmMessage);
     if (!confirmed || lostOffer()) {
@@ -304,34 +302,39 @@ export const BookingModal: React.FC = () => {
   };
 
   const isArabic = lang === 'ar';
+  const policyTitle = isArabic ? 'الإلغاء والاسترداد' : 'Cancellation and refunds';
+  const policyText = isArabic
+    ? 'يمكنك الإلغاء قبل بدء الفعالية بأكثر من 48 ساعة واسترداد المبلغ بعد خصم 5% من إجمالي الحجز كرسوم تحويل وإدارة. إذا تبقّت 48 ساعة أو أقل، لا يمكن الإلغاء أو استرداد المبلغ.'
+    : 'Cancel more than 48 hours before the event for a refund minus a 5% transfer and administration fee on the booking total. With 48 hours or less remaining, cancellations and refunds are unavailable.';
 
   return (
-    <div className="fixed inset-0 z-[100] flex items-center justify-center p-3 sm:p-4 bg-black/70 dark:bg-black/80 backdrop-blur-sm overflow-y-auto">
+    <div className="fixed inset-0 z-[100] flex items-center justify-center p-2 sm:p-5 bg-black/65 backdrop-blur-sm">
       <motion.div 
         initial={{ opacity: 0, scale: 0.95, y: 15 }}
         animate={{ opacity: 1, scale: 1, y: 0 }}
         exit={{ opacity: 0, scale: 0.95, y: 15 }}
-        className="relative w-full max-w-2xl bg-white dark:bg-zinc-950 border border-neutral-200 dark:border-zinc-800 rounded-2xl shadow-2xl overflow-hidden my-4 sm:my-8"
+        className="relative flex flex-col max-h-[calc(100dvh-2.5rem)] max-sm:max-h-[calc(100dvh-1rem)] w-full max-w-2xl bg-white dark:bg-zinc-950 border border-neutral-200 dark:border-zinc-800 rounded-2xl shadow-2xl overflow-hidden"
         dir={isArabic ? 'rtl' : 'ltr'}
       >
         {/* Header */}
-        <div className="flex items-center justify-between p-4 sm:p-5 border-b border-neutral-200 dark:border-zinc-800 bg-white dark:bg-zinc-950">
+        <div className="flex items-center justify-between px-4 sm:px-6 py-2.5 shrink-0 border-b border-neutral-200 dark:border-zinc-800 bg-white dark:bg-zinc-950">
           <div className="flex min-w-0 flex-1 items-center gap-2.5">
             <Ticket className="w-6 h-6 text-amber-500" />
             <h3 className="text-lg font-bold text-neutral-900 dark:text-zinc-100 font-sans">
-              {nameOnlyBooking ? (isArabic ? 'طلب حجز بالاسم' : 'Name-only booking request') : (isArabic ? 'بوابة حجز التذاكر الفورية' : 'Instant Ticket Booking Portal')}
+              {nameOnlyBooking ? (isArabic ? 'طلب حجز بالاسم' : 'Name-only booking request') : (isArabic ? 'حجز التذاكر' : 'Book tickets')}
             </h3>
           </div>
           <button 
             onClick={() => setSelectedBookingEvent(null)}
-            className="p-1.5 rounded-lg text-neutral-500 dark:text-zinc-400 hover:text-neutral-900 dark:hover:text-zinc-100 hover:bg-neutral-200 dark:hover:bg-zinc-800 transition"
+            aria-label={isArabic ? 'إغلاق' : 'Close'}
+            className="p-3 rounded-lg text-neutral-500 dark:text-zinc-400 hover:text-neutral-900 dark:hover:text-zinc-100 hover:bg-neutral-200 dark:hover:bg-zinc-800 transition"
           >
             <X className="w-5 h-5" />
           </button>
         </div>
 
         {/* Modal Content */}
-        <div className="p-4 sm:p-6 max-h-[80vh] overflow-y-auto">
+        <div className="p-3 sm:p-5 min-h-0 overflow-y-auto overscroll-contain">
           {!bookingResult && needsConsent ? (
             <section role="alert" className="space-y-4 text-center text-neutral-900 dark:text-white">
               <h3 className="font-bold">{isArabic ? 'انتهى الخصم أثناء الحجز' : 'The offer expired during booking'}</h3>
@@ -343,47 +346,49 @@ export const BookingModal: React.FC = () => {
               </>}
             </section>
           ) : !bookingResult ? (
-            <div className="space-y-6">
-              {/* Event Info Card */}
-              <div className="flex gap-4 p-4 bg-neutral-50 dark:bg-zinc-950/50 rounded-xl border border-neutral-200 dark:border-zinc-800/80 relative overflow-hidden">
-                <div className="absolute top-0 bottom-0 left-0 w-1 bg-red-600"></div>
-                <div className="w-20 h-20 rounded-lg overflow-hidden shrink-0 border border-neutral-200 dark:border-zinc-800 bg-neutral-100 dark:bg-zinc-900">
-                  {selectedBookingEvent.mediaType === 'video' ? (
-                    <video 
-                      src={selectedBookingEvent.mediaUrl} 
-                      className="w-full h-full object-cover"
-                      muted
-                      playsInline
-                    />
-                  ) : (
-                    <img 
-                      src={selectedBookingEvent.mediaUrl} 
-                      alt={selectedBookingEvent.titleAr} 
-                      referrerPolicy="no-referrer"
-                      className="w-full h-full object-cover"
-                    />
-                  )}
-                </div>
-                <div className="space-y-1 flex-1">
-                  <h4 className="text-base font-bold text-neutral-900 dark:text-zinc-100 line-clamp-1">
-                    {isArabic ? selectedBookingEvent.titleAr : selectedBookingEvent.titleEn}
-                  </h4>
-                  <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-neutral-500 dark:text-zinc-400 font-mono">
-                    <span className="flex items-center gap-1">
-                      <Calendar className="w-3.5 h-3.5 text-neutral-400 dark:text-zinc-500" />
+            <div className="space-y-5">
+              <section className="rounded-2xl bg-gradient-to-br from-zinc-900 to-[#30263b] text-white p-4 [overflow-wrap:anywhere]">
+                <div className="flex gap-3 items-center">
+                  <div className="size-16 sm:size-20 rounded-xl overflow-hidden shrink-0 ring-1 ring-white/20">
+                    {selectedBookingEvent.mediaType === 'video' ? (
+                      <video
+                        src={selectedBookingEvent.mediaUrl}
+                        className="w-full h-full object-cover"
+                        muted
+                        playsInline
+                      />
+                    ) : (
+                      <img
+                        src={selectedBookingEvent.mediaUrl}
+                        alt=""
+                        referrerPolicy="no-referrer"
+                        className="w-full h-full object-cover"
+                      />
+                    )}
+                  </div>
+                  <div className="min-w-0 space-y-1.5">
+                    <h4 className="text-lg font-bold leading-snug">
+                      {isArabic ? selectedBookingEvent.titleAr || selectedBookingEvent.titleEn : selectedBookingEvent.titleEn || selectedBookingEvent.titleAr}
+                    </h4>
+                    <div className="flex items-center gap-2 text-sm text-zinc-200">
+                      <Calendar className="size-4 text-amber-300 shrink-0" />
                       {new Date(selectedBookingEvent.eventDate).toLocaleDateString(isArabic ? 'ar-EG' : 'en-US', {
-                        weekday: 'short',
-                        month: 'short',
-                        day: 'numeric'
+                        weekday: 'long', month: 'long', day: 'numeric'
                       })}
-                    </span>
-                    {!nameOnlyBooking && <span className="flex items-center gap-1">
-                      <DollarSign className="w-3.5 h-3.5 text-neutral-400 dark:text-zinc-500" />
-                      {selectedBookingEvent.adminBookingPrice != null ? <OfferPrice event={serverExpired ? { adminBookingPrice: basePrice } : selectedBookingEvent} lang={lang} note /> : isArabic ? (selectedBookingEvent.priceAr || selectedBookingEvent.priceEn || 'السعر غير محدد') : (selectedBookingEvent.priceEn || selectedBookingEvent.priceAr || 'Price not specified')}
-                    </span>}
+                    </div>
                   </div>
                 </div>
-              </div>
+                {!nameOnlyBooking && (
+                  <div className="mt-3 border-t border-dashed border-white/25 pt-3 flex flex-wrap items-baseline gap-x-3 gap-y-1">
+                    <span className="text-sm text-zinc-200">{isArabic ? 'سعر الفرد' : 'Per person'}</span>
+                    <div className="flex-1 min-w-[9rem] [&>span]:justify-start [&_strong]:text-2xl [&_strong]:text-amber-300 [&_del]:text-zinc-300 [&_span_span]:text-start [&_span_span]:text-sm">
+                      {selectedBookingEvent.adminBookingPrice != null
+                        ? <OfferPrice event={serverExpired ? { adminBookingPrice: basePrice } : selectedBookingEvent} lang={lang} note />
+                        : isArabic ? (selectedBookingEvent.priceAr || selectedBookingEvent.priceEn || 'السعر غير محدد') : (selectedBookingEvent.priceEn || selectedBookingEvent.priceAr || 'Price not specified')}
+                    </div>
+                  </div>
+                )}
+              </section>
 
               {!nameOnlyBooking && basePrice <= 0 && (
                 <p role="alert" className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-3 text-sm text-amber-700 dark:text-amber-300">
@@ -391,47 +396,22 @@ export const BookingModal: React.FC = () => {
                 </p>
               )}
 
-              {!nameOnlyBooking && (
-              /* Cancellation & Refund Policy Alert */
-              <div className="p-4 bg-red-950/20 border border-red-500/30 rounded-xl space-y-2">
-                <div className="flex gap-2.5">
-                  <AlertTriangle className="w-5 h-5 text-red-500 shrink-0 mt-0.5" />
-                  <div>
-                    <h5 className="text-sm font-bold text-red-400">
-                      {isArabic ? '📜 سياسة الإلغاء والاسترجاع الهامة:' : '📜 Important Cancellation & Refund Policy:'}
-                    </h5>
-                    <ul className="text-xs text-neutral-700 dark:text-zinc-300 mt-2 space-y-1.5 list-disc list-inside">
-                      <li>
-                        {isArabic 
-                          ? 'يحق للمستخدم إلغاء الحجز في أي وقت قبل بدء الحدث واسترداد المبلغ، مع خصم 5% فقط من إجمالي قيمة الحجز كرسوم تحويل وإدارية.' 
-                          : 'You can cancel the booking at any time before the event, but a 5% transaction fee will be deducted from the total refund amount.'}
-                      </li>
-                      <li className="font-bold text-red-400/90">
-                        {isArabic 
-                          ? 'لا يحق للمستخدم إلغاء الحجز نهائياً إذا كان الوقت المتبقي على بدء الفعالية هو 48 ساعة أو أقل.' 
-                          : 'You have NO right to cancel the booking if the remaining time until the event is 48 hours or less.'}
-                      </li>
-                    </ul>
-                  </div>
-                </div>
-              </div>
-              )}
-
+              <div className="grid gap-4 sm:grid-cols-2">
               {/* Form Input: Name */}
               <div className="space-y-2">
-                <label className="text-sm font-medium text-neutral-700 dark:text-zinc-300 flex items-center gap-2">
+                <label htmlFor="booking-name" className="text-sm font-medium text-neutral-700 dark:text-zinc-300 flex items-center gap-2">
                   <User className="w-4 h-4 text-amber-500" />
-                  {isArabic ? 'اسمك بالكامل (كما بالبطاقة الشخصية)' : 'Full Name (as on your National ID)'}
+                  {isArabic ? 'الاسم كما في البطاقة' : 'Full name as on ID'}
                   <span className="text-red-500">*</span>
                 </label>
                 <div className="relative">
-                  <input
+                  <input id="booking-name" autoComplete="name"
                     type="text"
                     required
                     value={name}
                     onChange={(e) => setName(e.target.value)}
-                    placeholder={isArabic ? 'يرجى إدخال اسمك كما هو موضح بالبطاقة الشخصية' : 'Enter your name as shown on your ID'}
-                    className="w-full p-3 pl-4 pr-4 bg-white dark:bg-zinc-950 border border-neutral-200 dark:border-zinc-800 rounded-xl text-neutral-900 dark:text-zinc-100 placeholder-neutral-400 dark:placeholder-zinc-500 focus:outline-none focus:border-amber-500 transition font-sans text-sm"
+                    placeholder={isArabic ? 'اكتب اسمك بالكامل' : 'Enter your full name'}
+                    className="w-full p-3 pl-4 pr-4 bg-white dark:bg-zinc-950 border border-neutral-200 dark:border-zinc-800 rounded-xl text-neutral-900 dark:text-zinc-100 placeholder-neutral-500 dark:placeholder-zinc-400 focus:outline-none focus:ring-2 focus:ring-amber-500 transition text-base"
                   />
                 </div>
                 {name && !isNameValid && (
@@ -444,18 +424,18 @@ export const BookingModal: React.FC = () => {
 
               {/* Form Input: Phone */}
               <div className="space-y-2">
-                <label className="text-sm font-medium text-neutral-700 dark:text-zinc-300 flex items-center gap-2">
+                <label htmlFor="booking-tel" className="text-sm font-medium text-neutral-700 dark:text-zinc-300 flex items-center gap-2">
                   <Phone className="w-4 h-4 text-amber-500" />
                   {isArabic ? 'رقم الموبايل للتواصل' : 'Mobile Number for Contact'}
                   <span className="text-red-500">*</span>
                 </label>
-                <input
+                <input id="booking-tel" autoComplete="tel"
                   type="tel"
                   required
                   value={phone}
                   onChange={(e) => setPhone(e.target.value)}
-                  placeholder={isArabic ? 'رقم موبايل صحيح في حالة الاتصال بك للتأكيد' : 'Valid mobile number in case we need to call you'}
-                  className="w-full p-3 pl-4 pr-4 bg-white dark:bg-zinc-950 border border-neutral-200 dark:border-zinc-800 rounded-xl text-neutral-900 dark:text-zinc-100 placeholder-neutral-400 dark:placeholder-zinc-500 focus:outline-none focus:border-amber-500 transition font-mono text-sm text-left"
+                  placeholder={'01XXXXXXXXX'}
+                  className="w-full p-3 pl-4 pr-4 bg-white dark:bg-zinc-950 border border-neutral-200 dark:border-zinc-800 rounded-xl text-neutral-900 dark:text-zinc-100 placeholder-neutral-500 dark:placeholder-zinc-400 focus:outline-none focus:ring-2 focus:ring-amber-500 transition text-base text-left"
                   dir="ltr"
                 />
                 {phone && !isPhoneValid && (
@@ -466,15 +446,17 @@ export const BookingModal: React.FC = () => {
                 )}
               </div>
 
+              </div>
+
               {!nameOnlyBooking && (<>
               {/* Marketer Code: Manual validation only */}
-              <div className="space-y-2 rounded-xl border border-amber-500/25 bg-amber-500/5 p-3">
-                <label className="text-sm font-medium text-neutral-700 dark:text-zinc-300 flex items-center gap-2">
+              <div className="space-y-2">
+                <label htmlFor="booking-code" className="text-sm font-medium text-neutral-700 dark:text-zinc-300 flex items-center gap-2">
                   <Ticket className="w-4 h-4 text-amber-500" />
                   {isArabic ? 'كود المسوق (اختياري)' : 'Marketer Code (Optional)'}
                 </label>
-                <div className="flex flex-col sm:flex-row gap-2">
-                  <input
+                <div className="flex gap-2">
+                  <input id="booking-code" autoComplete="off"
                     type="text"
                     value={marketerCodeInput}
                     onChange={(e) => {
@@ -483,15 +465,15 @@ export const BookingModal: React.FC = () => {
                       setQuoteWarning(false);
                       setMarketerCodeStatus('idle');
                     }}
-                    placeholder={isArabic ? 'اكتب الكود يدويًا' : 'Enter code manually'}
-                    className="min-w-0 flex-1 p-3 bg-white dark:bg-zinc-950 border border-neutral-200 dark:border-zinc-800 rounded-xl text-neutral-900 dark:text-zinc-100 placeholder-neutral-400 dark:placeholder-zinc-500 focus:outline-none focus:border-amber-500 transition font-mono text-sm"
+                    placeholder={isArabic ? 'أدخل الكود' : 'Enter code'}
+                    className="min-w-0 flex-1 p-3 bg-white dark:bg-zinc-950 border border-neutral-200 dark:border-zinc-800 rounded-xl text-neutral-900 dark:text-zinc-100 placeholder-neutral-500 dark:placeholder-zinc-400 focus:outline-none focus:ring-2 focus:ring-amber-500 transition text-base"
                     dir="ltr"
                   />
                   <button
                     type="button"
                     onClick={handleVerifyMarketerCode}
                     disabled={!marketerCodeInput.trim() || marketerCodeStatus === 'checking'}
-                    className="rounded-xl border border-amber-500/50 bg-amber-500/10 px-4 py-3 text-sm font-bold text-amber-300 transition hover:bg-amber-500/20 disabled:cursor-not-allowed disabled:opacity-50"
+                    className="rounded-xl border border-amber-500/50 bg-amber-500/10 px-4 py-3 text-sm font-bold text-amber-900 dark:text-amber-300 transition hover:bg-amber-500/20 disabled:cursor-not-allowed disabled:text-zinc-600 dark:disabled:text-zinc-300"
                   >
                     {marketerCodeStatus === 'checking'
                       ? (isArabic ? 'جارٍ التحقق...' : 'Checking...')
@@ -520,18 +502,19 @@ export const BookingModal: React.FC = () => {
               </>)}
 
               {/* Individuals Selector & Pricing */}
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div className="grid grid-cols-1 sm:grid-cols-[auto_1fr] items-end gap-4">
                 <div className="space-y-2">
                   <label className="text-sm font-medium text-neutral-700 dark:text-zinc-300 flex items-center gap-2">
                     <Users className="w-4 h-4 text-amber-500" />
                     {isArabic ? 'عدد الأفراد' : 'Number of Individuals'}
                   </label>
-                  <div className="flex items-center gap-3 bg-white dark:bg-zinc-950 border border-neutral-200 dark:border-zinc-800 rounded-xl p-1.5 max-w-[200px]">
+                  <div className="flex items-center gap-3 bg-white dark:bg-zinc-950 border border-neutral-200 dark:border-zinc-800 rounded-xl p-1.5 w-full sm:w-44">
                     <button
                       type="button"
                       disabled={individuals <= 1}
                       onClick={() => setIndividuals(prev => Math.max(1, prev - 1))}
-                      className="w-8 h-8 flex items-center justify-center bg-neutral-100 dark:bg-zinc-900 text-neutral-700 dark:text-zinc-300 hover:bg-neutral-200 dark:hover:bg-zinc-800 disabled:opacity-40 disabled:hover:bg-neutral-100 dark:bg-zinc-900 rounded-lg font-bold text-lg transition"
+                      aria-label={isArabic ? 'إزالة فرد' : 'Remove one person'}
+                      className="size-11 flex items-center justify-center bg-neutral-100 dark:bg-zinc-900 text-neutral-700 dark:text-zinc-300 hover:bg-neutral-200 dark:hover:bg-zinc-800 disabled:opacity-40 disabled:hover:bg-neutral-100 dark:bg-zinc-900 rounded-lg font-bold text-lg transition"
                     >
                       -
                     </button>
@@ -542,7 +525,8 @@ export const BookingModal: React.FC = () => {
                       type="button"
                       disabled={individuals >= maxBookingQuantity}
                       onClick={() => setIndividuals(prev => bookingQuantity(prev + 1))}
-                      className="w-8 h-8 flex items-center justify-center bg-neutral-100 dark:bg-zinc-900 text-neutral-700 dark:text-zinc-300 hover:bg-neutral-200 dark:hover:bg-zinc-800 rounded-lg font-bold text-lg transition"
+                      aria-label={isArabic ? 'إضافة فرد' : 'Add one person'}
+                      className="size-11 flex items-center justify-center bg-neutral-100 dark:bg-zinc-900 text-neutral-700 dark:text-zinc-300 hover:bg-neutral-200 dark:hover:bg-zinc-800 rounded-lg font-bold text-lg transition"
                     >
                       +
                     </button>
@@ -572,7 +556,7 @@ export const BookingModal: React.FC = () => {
                     <span className="text-sm text-neutral-900 dark:text-zinc-100 font-medium">
                       {isArabic ? 'إجمالي المبلغ المستحق:' : 'Total Amount Due:'}
                     </span>
-                    <span className="text-xl font-bold text-amber-500 font-mono">
+                    <span className="text-xl font-bold text-amber-800 dark:text-amber-300">
                       {customerTotal} {isArabic ? 'ج.م' : 'EGP'}
                     </span>
                   </div>
@@ -580,6 +564,13 @@ export const BookingModal: React.FC = () => {
               </div>
 
               {!nameOnlyBooking && (<>
+              <aside className="flex gap-2.5 rounded-xl bg-zinc-100 dark:bg-zinc-900 p-3 text-sm leading-relaxed text-zinc-700 dark:text-zinc-200">
+                <Info className="size-5 shrink-0 mt-0.5" />
+                <div>
+                  <h5 className="font-bold mb-1">{policyTitle}</h5>
+                  <p>{policyText}</p>
+                </div>
+              </aside>
               {/* Payment Details */}
               <div className="p-4 bg-amber-50/70 dark:bg-amber-950/20 border border-amber-200 dark:border-amber-900/40 rounded-2xl space-y-3.5">
                 <div className="flex gap-2.5">
@@ -588,9 +579,9 @@ export const BookingModal: React.FC = () => {
                     <h5 className="text-sm font-bold text-neutral-800 dark:text-zinc-200">
                       {isArabic ? 'تعليمات الدفع والتحويل' : 'Payment & Transfer Instructions'}
                     </h5>
-                    <p className="text-xs text-neutral-500 dark:text-zinc-400 mt-1 leading-relaxed">
+                    <p className="text-sm text-neutral-700 dark:text-zinc-300 mt-1 leading-relaxed">
                       {isArabic 
-                        ? 'وسيلة الدفع المتاحة حالياً هي انستاباي (InstaPay). يمكنك الضغط على الزر أدناه للتحويل المباشر إلى تطبيق أو موقع انستاباي، أو نسخ رابط الدفع، ثم أرفق لقطة شاشة لإيصال التحويل بالأسفل لتفعيل الحجز فوراً:' 
+                        ? 'حوّل إجمالي الحجز عبر إنستاباي باستخدام الرابط أدناه أو انسخه، ثم أرفق صورة الإيصال وأرسل طلب الحجز.'
                         : 'The payment method currently available is InstaPay. Click the button below to pay directly on InstaPay or copy the payment link, then attach the receipt screenshot below:'}
                     </p>
                     <div className="mt-2.5 p-2.5 bg-amber-100/70 dark:bg-amber-500/10 border border-amber-200 dark:border-amber-500/20 rounded-xl text-[11px] text-amber-800 dark:text-amber-300 leading-relaxed flex gap-2 items-start">
@@ -611,7 +602,7 @@ export const BookingModal: React.FC = () => {
                     href={INSTAPAY_LINK}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="group relative flex items-center justify-between p-3 rounded-xl bg-gradient-to-r from-amber-500/15 via-amber-500/10 to-transparent border border-amber-500/40 hover:border-amber-400 transition-all hover:bg-amber-500/20 text-right"
+                    className="group relative flex flex-wrap gap-2 items-center justify-between p-3 rounded-xl bg-gradient-to-r from-amber-500/15 via-amber-500/10 to-transparent border border-amber-500/40 hover:border-amber-400 transition-all hover:bg-amber-500/20 text-right"
                   >
                     <div className="flex items-center gap-2.5">
                       <div className="w-8 h-8 rounded-lg bg-amber-500 text-neutral-950 flex items-center justify-center font-black text-xs shrink-0 shadow-sm group-hover:scale-105 transition-transform">
@@ -619,14 +610,14 @@ export const BookingModal: React.FC = () => {
                       </div>
                       <div>
                         <span className="block break-words text-xs sm:text-sm font-bold text-neutral-900 dark:text-white group-hover:text-amber-700 dark:group-hover:text-amber-300 transition-colors">
-                          {isArabic ? 'اضغط الرابط لإرسال نقود إلى' : 'Click link to send money to'} <span className="font-mono text-amber-400">{INSTAPAY_HANDLE}</span>
+                          {isArabic ? 'التحويل إلى' : 'Pay'} <span className="text-amber-900 dark:text-amber-300 [overflow-wrap:anywhere]" dir="ltr">{INSTAPAY_HANDLE}</span>
                         </span>
                         <span className="block text-[10px] text-neutral-500 dark:text-zinc-400 font-medium tracking-wide">
                           Powered by InstaPay
                         </span>
                       </div>
                     </div>
-                    <div className="flex items-center gap-1 text-xs text-amber-400 bg-amber-500/10 px-2 py-1 rounded-lg border border-amber-500/20 group-hover:bg-amber-500 group-hover:text-neutral-950 transition-all shrink-0">
+                    <div className="flex items-center gap-1 text-xs text-amber-900 dark:text-amber-300 bg-amber-500/10 px-2 py-1 rounded-lg border border-amber-500/20 group-hover:bg-amber-500 group-hover:text-neutral-950 transition-all shrink-0">
                       <span className="text-[11px] font-bold">{isArabic ? 'فتح الرابط' : 'Open'}</span>
                       <ExternalLink className="w-3.5 h-3.5" />
                     </div>
@@ -729,7 +720,7 @@ export const BookingModal: React.FC = () => {
                 type="button"
                 disabled={!isFormValid || isSubmitting}
                 onClick={handleSubmit}
-                className="w-full py-3.5 bg-amber-500 hover:bg-amber-600 disabled:bg-neutral-200 dark:disabled:bg-zinc-800 disabled:opacity-50 disabled:text-neutral-400 dark:disabled:text-zinc-500 text-black font-bold rounded-xl transition flex items-center justify-center gap-2"
+                className="w-full py-3.5 bg-amber-500 hover:bg-amber-600 disabled:bg-neutral-200 dark:disabled:bg-zinc-800 disabled:text-neutral-600 dark:disabled:text-zinc-300 text-black font-bold rounded-xl transition flex items-center justify-center gap-2"
               >
                 {isSubmitting ? (
                   <>
