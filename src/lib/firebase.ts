@@ -453,6 +453,9 @@ export async function saveUserToFirestore(user: UserProfile): Promise<boolean> {
     const userId = String(user.id).trim();
     const docRef = doc(db, COLLECTIONS.USERS, userId);
     const { password: _discardedPassword, likedEventIds: _serverFavorites, ...userWithoutPassword } = user;
+    // Profile edits must not replay stale privileges after a role change.
+    Reflect.deleteProperty(userWithoutPassword, 'isAdmin');
+    Reflect.deleteProperty(userWithoutPassword, 'isSuspended');
     // Profile edits must never overwrite server-assigned references.
     for (const field of ['accountReference', 'accountReferenceCreatedAt', 'accountReferenceUpdatedAt']) {
       Reflect.deleteProperty(userWithoutPassword, field);
@@ -700,12 +703,12 @@ export async function deleteAdSubmissionFromFirestore(submissionId: string): Pro
  * Subscribe to Support Messages for Admin Panel & Profile
  */
 export function subscribeToSupportMessages(
-  onUpdate: (messages: SupportMessage[]) => void
+  onUpdate: (messages: SupportMessage[]) => void, userId: string, admin: boolean
 ): () => void {
   try {
     const subRef = collection(db, COLLECTIONS.SUPPORT_MESSAGES);
     return onSnapshot(
-      subRef,
+      admin ? subRef : query(subRef, where('userId', '==', userId)),
       (snapshot) => {
         const list: SupportMessage[] = [];
         snapshot.forEach((docSnap) => {

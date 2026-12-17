@@ -1,7 +1,7 @@
 import { watchInstallation } from '../lib/installation';
 import { savedKey } from '../lib/adEdition';
 import { isHeaderBroadcast, isLiveBroadcast } from '../../shared/publicNotifications.js';
-import { serializeProfile } from '../../shared/signupGuard';
+import { useAdminSession } from './useAdminSession';
 import { showInterest } from '../lib/pushPrompt';
 import { recordEventView } from '../lib/useViewCount';
 import { watchAdminInbox } from '../lib/adminInboxRefresh';
@@ -15,7 +15,6 @@ import { reserveAdReference } from '../lib/adChangeRequests';
 import { adLifecycleVersion, getPublishedAdState, verifiedAdExpiry } from '../../shared/eventExpiry.js';
 import { recordAdReportAction } from '../lib/adReporting';
 import React, { createContext, useContext, useState, useEffect, useMemo, useCallback, useRef } from 'react';
-import { onAuthStateChanged } from 'firebase/auth';
 import { DanceCategory, DanceEvent, Language, NotificationItem, TabType, ThemeMode, UserProfile, SupportMessage, DanceStyle, EventBooking, AdSubmission, AccountTier } from '../types';
 import { DEFAULT_NEUTRAL_AVATAR } from '../utils/avatars';
 import confetti from 'canvas-confetti';
@@ -50,7 +49,7 @@ import { MODERN_FEATURED_EVENTS } from '../data/defaultEvents';
 import { isNotificationForUser } from '../lib/liveNotifications';
 
 const ACTIVE_TAB_STORAGE_KEY = 'cityeve:last-active-tab';
-const RESTORABLE_TABS: TabType[] = ['explore', 'parties', 'courses', 'trips', 'profile', 'create_ad', 'admin', 'edit_ad_admin', 'verification'];
+const RESTORABLE_TABS: TabType[] = ['explore', 'parties', 'courses', 'trips', 'profile', 'create_ad', 'verification'];
 import { 
   subscribeUserToPush, 
   unsubscribeUserFromPush, 
@@ -191,6 +190,11 @@ const STORAGE_KEYS = {
 };
 
 export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+  const session = useAdminSession();
+  return <SessionProvider key={session.epoch} session={session}>{children}</SessionProvider>;
+};
+
+const SessionProvider: React.FC<{ children: React.ReactNode; session: ReturnType<typeof useAdminSession> }> = ({ children, session }) => {
   const [preferredLang, setLangState] = useState<Language>(() => {
     const saved = localStorage.getItem(STORAGE_KEYS.LANG);
     return (saved === 'en' || saved === 'ar') ? saved : 'ar';
@@ -229,24 +233,36 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   });
   const [adminSelectedUserId, setAdminSelectedUserId] = useState<string | null>(null);
 
+  const pendingAdminTab = useRef<TabType>('admin');
   const handleSetActiveTab = useCallback((tab: TabType) => {
+    if (tab === 'admin' || tab === 'edit_ad_admin' || tab === 'ad_reports') {
+      if (!session.admin || auth.currentUser?.uid !== session.uid) return;
+      if (!isAdminUnlocked && tab !== 'ad_reports') {
+        pendingAdminTab.current = tab;
+        setIsAdminLockModalOpen(true);
+        return;
+      }
+    }
     setActiveTab(tab);
     logAnalyticsEvent(`tab_${tab}`);
-  }, []);
+  }, [session.admin, session.uid, isAdminUnlocked]);
 
   useEffect(() => {
     try {
-      localStorage.setItem(ACTIVE_TAB_STORAGE_KEY, activeTab);
+      localStorage.setItem(ACTIVE_TAB_STORAGE_KEY, RESTORABLE_TABS.includes(activeTab) ? activeTab : 'explore');
     } catch (e) {}
   }, [activeTab]);
 
   // Automatically switch tab and close modal once unlocked to prevent race conditions
   useEffect(() => {
-    if (isAdminUnlocked) {
-      setActiveTab('admin');
+    if (isAdminUnlocked && session.admin) {
+      setActiveTab(pendingAdminTab.current);
       setIsAdminLockModalOpen(false);
     }
-  }, [isAdminUnlocked]);
+  }, [isAdminUnlocked, session.admin]);
+  useEffect(() => {
+    if (!isAdminLockModalOpen) pendingAdminTab.current = 'admin';
+  }, [isAdminLockModalOpen]);
 
   const [selectedCategory, setSelectedCategory] = useState<DanceCategory>('all');
   const [pushEnabled, setPushEnabled] = useState<boolean>(() => {
@@ -387,25 +403,15 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [editingEvent, setEditingEvent] = useState<DanceEvent | null>(null);
 
   // User state
-  const [user, setUser] = useState<UserProfile | null>(() => {
-    try {
-      const saved = localStorage.getItem(STORAGE_KEYS.USER);
-      if (saved !== null) {
-        const parsed = JSON.parse(saved);
-        if (parsed) delete parsed.password;
-        if (parsed && parsed.avatar && parsed.avatar.includes('unsplash.com/photo-')) {
-          parsed.avatar = DEFAULT_NEUTRAL_AVATAR;
-        }
-        return parsed;
-      }
-    } catch (e) {}
-    return null;
-  });
+  const [profile, setUser] = useState<UserProfile | null>(null);
+  const user = useMemo(() => profile && profile.id === session.uid && auth.currentUser?.uid === session.uid
+    ? { ...profile, isAdmin: session.admin && !profile.isSuspended } : null,
+    [profile, session.uid, session.admin]);
 
   // Notifications
   const [standardNotifications, setNotifications] = useState<NotificationItem[]>([]);
-  const [notificationAuthUid, setNotificationAuthUid] = useState(auth.currentUser?.uid);
-  useEffect(() => watchInstallation(auth, notificationAuthUid === user?.id ? user?.id : undefined), [notificationAuthUid, user?.id]);
+  useEffect(() => watchInstallation(auth, user?.id), [user?.id]);
+  const notificationAuthUid = session.uid || undefined;
   const [adminItems, setAdminItems] = useState<NotificationItem[]>([]);
   const adminUid = user?.isAdmin && notificationAuthUid === user.id ? notificationAuthUid : undefined;
   const readOwner = user ? (notificationAuthUid === user.id ? user.id : undefined) : (notificationAuthUid ? undefined : null);
@@ -481,13 +487,12 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   // Support Messages & Modal
-  const [supportMessages, setSupportMessages] = useState<SupportMessage[]>(() => {
-    try {
-      const saved = localStorage.getItem(STORAGE_KEYS.SUPPORT_MESSAGES);
-      if (saved) return JSON.parse(saved);
-    } catch (e) {}
-    return [];
-  });
+  const [supportMessages, setSupportMessages] = useState<SupportMessage[]>([]);
+  useEffect(() => {
+    setSupportMessages([]);
+    if (!user) return;
+    return subscribeToSupportMessages(setSupportMessages, user.id, user.isAdmin === true);
+  }, [user?.id, user?.isAdmin]);
 
   const [isSupportModalOpen, setIsSupportModalOpen] = useState(false);
   const openSupportModal = () => setIsSupportModalOpen(true);
@@ -613,21 +618,11 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
 
   useEffect(() => {
     try {
-      localStorage.setItem(STORAGE_KEYS.USER, serializeProfile(user));
-    } catch (e) {}
-  }, [user]);
-
-  useEffect(() => {
-    try {
+      localStorage.removeItem(STORAGE_KEYS.USER);
       localStorage.removeItem(STORAGE_KEYS.NOTIFICATIONS);
-    } catch (e) {}
+      localStorage.removeItem(STORAGE_KEYS.SUPPORT_MESSAGES);
+    } catch {}
   }, []);
-
-  useEffect(() => {
-    try {
-      localStorage.setItem(STORAGE_KEYS.SUPPORT_MESSAGES, JSON.stringify(supportMessages));
-    } catch (e) {}
-  }, [supportMessages]);
 
   useEffect(() => {
     const refresh = () => setPushEnabled(localStorage.getItem(pushPreferenceKey) === 'true');
@@ -719,52 +714,30 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       }
     });
 
-    
-
-    // 4. Subscribe to live support messages collection
-    const unsubSupport = subscribeToSupportMessages((liveMsgs) => {
-      setSupportMessages(liveMsgs || []);
-    });
-
-    // 5. Listen to Firebase Auth state changes for session persistence across reloads
-    const unsubAuth = onAuthStateChanged(auth, async (firebaseUser) => {
-      if (!firebaseUser) setIsAdminUnlocked(false);
-      setNotificationAuthUid(firebaseUser?.uid);
-      void detachAdminDevice(firebaseUser?.uid).catch(() => {});
-      if (firebaseUser && firebaseUser.email) {
-        const adminEmail = ((import.meta as any).env.VITE_ADMIN_EMAIL?.trim().toLowerCase()) || 'waelvts@gmail.com';
-        const isUserAdmin = firebaseUser.emailVerified && firebaseUser.email.trim().toLowerCase() === adminEmail;
-        const existing = await getUserByEmailFromFirestore(firebaseUser.email);
-        if (auth.currentUser?.uid !== firebaseUser.uid) return;
-        if (existing) {
-          if (existing.isSuspended) {
-            console.warn('Authenticated user is suspended. Signing out.');
-            await logoutWithFirebase();
-            setUser(null);
-            try {
-              localStorage.removeItem(STORAGE_KEYS.USER);
-            } catch (e) {}
-            alert(lang === 'ar' ? '⚠️ هذا الحساب معطل مؤقتاً من قبل الإدارة.' : '⚠️ This account is temporarily suspended by the administration.');
-            return;
-          }
-          const updatedUser = { ...existing, isAdmin: isUserAdmin || existing.isAdmin };
-          setUser(updatedUser);
-        } else if (auth.currentUser?.uid === firebaseUser.uid) {
-          setUser(previous => previous?.id === firebaseUser.uid && firebaseUser.emailVerified ? previous : null);
-        }
-      } else {
-        setUser(null);
-      }
-    });
-
     return () => {
+      window.removeEventListener('appinstalled', handleAppInstalled);
       clearTimeout(loadingTimeout);
       unsubEvents();
       unsubAssets();
-      unsubSupport();
-      unsubAuth();
     };
   }, []);
+
+  useEffect(() => {
+    const actor = auth.currentUser;
+    if (!actor?.email || session.uid !== actor.uid) return;
+    let active = true;
+    void getUserByEmailFromFirestore(actor.email).then(existing => {
+      if (!active || auth.currentUser?.uid !== actor.uid || existing?.id !== actor.uid) return;
+      if (existing.isSuspended) {
+        void logoutWithFirebase();
+        setUser(null);
+        alert(lang === 'ar' ? 'هذا الحساب معطل مؤقتاً من قبل الإدارة.' : 'This account is temporarily suspended.');
+        return;
+      }
+      setUser(previous => previous?.id === actor.uid ? previous : existing);
+    });
+    return () => { active = false; };
+  }, [session.uid]);
 
   useEffect(() => {
     const viewerId = notificationAuthUid === user?.id ? user?.id : undefined;
@@ -933,6 +906,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     const adminEmail = ((import.meta as any).env.VITE_ADMIN_EMAIL?.trim().toLowerCase()) || 'waelvts@gmail.com';
     const isUserAdmin = auth.currentUser?.emailVerified === true && cleanEmail === adminEmail;
     const existing = await getUserByEmailFromFirestore(cleanEmail);
+    if (!auth.currentUser || auth.currentUser.uid !== customId || (existing && existing.id !== customId)) throw new Error('Session changed');
     const chosenRequestedTier = accountTier && accountTier !== 'free' ? accountTier : undefined;
 
     if (existing) {
@@ -973,6 +947,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       createdAt: new Date().toISOString()
     };
     if (!await saveUserToFirestore(newUser)) throw new Error("Profile save failed");
+    if (auth.currentUser?.uid !== customId) throw new Error('Session changed');
     setUser(newUser);
   };
 
@@ -984,6 +959,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   };
 
   const logoutUser = () => {
+    session.invalidate();
     setIsAdminUnlocked(false);
     setUser(null);
     logoutWithFirebase().catch(e => console.error('Error during logout:', e));

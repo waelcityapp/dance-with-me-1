@@ -1,3 +1,4 @@
+import { useRememberPanel } from '../../lib/panelReload';
 import { InstallReport } from './InstallReport';
 import { isStaffAlert } from '../../../shared/publicNotifications.js';
 import { GoogleAnalyticsReport } from './GoogleAnalyticsReport';
@@ -117,7 +118,7 @@ function adLanguageLabel(resolution: AdLanguageResolution, language: 'ar' | 'en'
 }
 
 
-export const AdminPanel: React.FC = () => {
+export const AdminPanel: React.FC<{initialAnalytics?:boolean}> = ({initialAnalytics}) => {
   const { 
     lang, 
     setActiveTab, 
@@ -163,7 +164,8 @@ export const AdminPanel: React.FC = () => {
   const [bookingsSearch, setBookingsSearch] = useState('');
   const [rejectionReasonMap, setRejectionReasonMap] = useState<Record<string, string>>({});
   const [selectedBookingReceipt, setSelectedBookingReceipt] = useState<string | null>(null);
-  const [adminSection, setAdminSection] = useState<'submissions' | 'database' | 'support' | 'users' | 'security' | 'branding' | 'pricing' | 'analytics' | 'create_ad_admin' | 'bookings' | 'send_notifications' | null>(null);
+  const [adminSection, setAdminSection] = useState<'submissions' | 'database' | 'support' | 'users' | 'security' | 'branding' | 'pricing' | 'analytics' | 'create_ad_admin' | 'bookings' | 'send_notifications' | null>(initialAnalytics ? 'analytics' : null);
+  useRememberPanel(user?.isAdmin && isAdminUnlocked ? user.id : undefined, adminSection === 'analytics');
   const [dbSubTab, setDbSubTab] = useState<'events' | 'submissions' | 'notifications' | 'schema'>('events');
   const [auditReference, setAuditReference] = useState('');
   const [mediaAuditBusy, setMediaAuditBusy] = useState(false);
