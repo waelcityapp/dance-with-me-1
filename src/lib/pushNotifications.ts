@@ -322,19 +322,3 @@ export async function sendBroadcastPushNotification(payload: {
     return { success: false, error: err.message || 'Failed to dispatch push notification' };
   }
 }
-
-/**
- * Fetch total push subscribers count for Admin Dashboard
- */
-export async function getPushSubscribersCount(): Promise<number> {
-  if (isLocalQa) return 0;
-  try {
-    const token = await auth.currentUser?.getIdToken();
-    if (!token) return 0;
-    const res = await fetch('/api/push-stats', { headers: { Authorization: `Bearer ${token}` } });
-    if (res.ok) return Number((await res.json()).count) || 0;
-  } catch (error) {
-    console.warn('Push subscribers count failed:', error);
-  }
-  return 0;
-}
