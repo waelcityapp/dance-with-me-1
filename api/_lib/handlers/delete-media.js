@@ -100,8 +100,8 @@ async function canSignAdUpload(db, adId, claims) {
   if ((!submission.exists || (submission.get('advertiserId') === claims.sub
       && (submission.get('status') !== 'rejected' || canResubmitRejectedAd(submission.data()))))
     && (!event.exists || event.get('creatorId') === claims.sub)) return true;
-  if (claims.email === adminEmail && claims.email_verified === true) return true;
-  return (await db.collection('users').doc(claims.sub).get()).get('isAdmin') === true;
+  const profile = await db.collection('users').doc(claims.sub).get();
+  return !profile.get('isSuspended') && ((claims.email === adminEmail && claims.email_verified === true) || profile.get('isAdmin') === true);
 }
 
 async function verifyOwnerSubmission(req, submissionId, url, claims) {
@@ -207,7 +207,8 @@ export default async function handler(req, res) {
       return res.status(400).json({ success: false, error: 'رابط الوسيط مطلوب' });
     }
 
-    const isAdmin = claims.email === adminEmail && claims.email_verified === true;
+    const isAdmin = claims.email === adminEmail && claims.email_verified === true
+      && !(await getAdminDb().collection('users').doc(claims.sub).get()).get('isSuspended');
 
     if (!isAdmin) {
       if (!submissionId || typeof submissionId !== 'string') {

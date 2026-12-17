@@ -16,7 +16,7 @@ function ruleValue(input, field) {
 async function requireAdmin(req) {
   const decoded = await verifyRequestUser(req);
   const profile = await getAdminDb().collection('users').doc(decoded.uid).get();
-  if (!profile.exists || profile.data()?.isAdmin !== true) throw new Error('ADMIN_REQUIRED');
+  if (!profile.exists || profile.data()?.isSuspended || profile.data()?.isAdmin !== true) throw new Error('ADMIN_REQUIRED');
   return decoded.uid;
 }
 

@@ -988,13 +988,13 @@ export function createAdCleanupHandler({
       }
       const actorProfile = await db.collection('users').doc(actor.uid).get();
       const owner = String(process.env.ADMIN_EMAIL || 'waelvts@gmail.com').toLowerCase();
-      if (!(actor.email_verified === true && String(actor.email).toLowerCase() === owner) && actorProfile.get('isAdmin') !== true) {
+      if (actorProfile.get('isSuspended') === true ||
+          (!(actor.email_verified === true && String(actor.email).toLowerCase() === owner) && actorProfile.get('isAdmin') !== true)) {
         return res.status(403).json({ success: false, error: 'ADMIN_REQUIRED' });
       }
       const { action, cursor, reference } = req.body || {};
       if (action === 'admin-delete-request') {
         const { submissionId } = req.body;
-        if (actorProfile.get('isSuspended') === true) return res.status(403).json({ error: 'ADMIN_REQUIRED' });
         if (!validEventId(submissionId)) return res.status(400).json({ error: 'INVALID_SUBMISSION_ID' });
         const ref = db.collection('ad_submissions').doc(submissionId);
         const ad = (await ref.get()).data();

@@ -1,7 +1,13 @@
+import { useApp } from '../../context/AppContext';
 import React, { useState } from 'react';
 import { campaignTime, requestCampaign, type Campaign } from '../../lib/broadcasts';
 
 export function BroadcastHistory({ ar }: { ar: boolean }) {
+  const { user } = useApp();
+  return user?.isAdmin === true ? <History key={user.id} ar={ar} /> : null;
+}
+
+function History({ ar }: { ar: boolean }) {
   const [items, setItems] = useState<Campaign[]>();
   const [busy, setBusy] = useState(false);
   const [more, setMore] = useState(false);

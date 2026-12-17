@@ -22,6 +22,7 @@ export default async function handler(req, res) {
     const db = getAdminDb();
     const forAdReports = req.body?.purpose === 'ad_reports';
     const profile = await db.collection('users').doc(actor.uid).get();
+    if (profile.data()?.isSuspended) return reply(res, 403, { error: 'ADMIN_ACCOUNT_REQUIRED' });
     const isOwner = String(actor.email || '').trim().toLowerCase() === ownerEmail && actor.email_verified === true;
     const isReportOwner = forAdReports && actor.email_verified === true && matchesConfiguredAdReportOwner(actor);
     if (!isOwner && !isReportOwner && profile.data()?.isAdmin !== true) return reply(res, 403, { error: 'ADMIN_ACCOUNT_REQUIRED' });

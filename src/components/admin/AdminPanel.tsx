@@ -418,7 +418,7 @@ export const AdminPanel: React.FC = () => {
   const [adminEventsFilter, setAdminEventsFilter] = useState<'all' | 'paused' | 'active' | 'available'>('all');
 
   // Auto-save draft functionality
-  const DRAFT_KEY = 'dwm_admin_ad_draft';
+  const DRAFT_KEY = 'dwm_admin_ad_draft:' + user?.id;
   const [draftRestored, setDraftRestored] = useState(false);
 
   const [pendingAdminDraft, setPendingAdminDraft] = useState<Record<string, any> | null>(null);

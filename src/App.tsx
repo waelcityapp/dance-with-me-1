@@ -46,7 +46,7 @@ import { AdminEditEventPage } from './components/admin/AdminEditEventPage';
 import { VerificationView } from './components/verification/VerificationView';
 import { AttendeeCheckinHandler } from './components/verification/AttendeeCheckinHandler';
 
-const isRestorableTab = (tab: unknown): tab is TabType => ['explore', 'parties', 'courses', 'trips', 'profile', 'create_ad', 'admin', 'edit_ad_admin', 'verification'].includes(String(tab));
+const isRestorableTab = (tab: unknown): tab is TabType => ['explore', 'parties', 'courses', 'trips', 'profile', 'create_ad', 'verification'].includes(String(tab));
 
 const AppContent: React.FC = () => {
   const { 
@@ -111,7 +111,7 @@ const AppContent: React.FC = () => {
     ) {
       setIsInstallOpen(true);
     }
-  }, [setActiveTab, setSelectedCategory]);
+  }, []); // Apply entry links once per session, never again on PIN unlock.
 
   useEffect(() => {
     const openWallet = () => {
@@ -171,8 +171,9 @@ const AppContent: React.FC = () => {
 
   useEffect(() => {
     const state = window.history.state as { cityeveTab?: TabType } | null;
-    if (state?.cityeveTab === activeTab) return;
-    const nextState = { ...(state || {}), cityeveTab: activeTab };
+    const historyTab = activeTab === 'admin' || activeTab === 'edit_ad_admin' ? 'explore' : activeTab;
+    if (state?.cityeveTab === historyTab) return;
+    const nextState = { ...(state || {}), cityeveTab: historyTab };
     if (state?.cityeveTab) {
       window.history.pushState(nextState, '', window.location.href);
     } else {
@@ -406,14 +407,14 @@ const AppContent: React.FC = () => {
             )}
             {activeTab === 'create_ad' && (
               <CreateEventPage
-                key={adRenewalDraft?.submission.id || createAdInitialType || 'create_ad'}
+                key={JSON.stringify([user?.id, user?.isAdmin, adRenewalDraft?.submission.id, createAdInitialType])}
                 initialAdType={createAdInitialType}
                 renewal={adRenewalDraft}
                 onComplete={closeAdForm}
                 onCancel={closeAdForm}
               />
             )}
-            {activeTab === 'admin' && (
+            {user?.isAdmin && isAdminUnlocked && activeTab === 'admin' && (
               adminWorkspace === 'marketers' ? (
                 <MarketerAdminWorkspace onBack={() => setAdminWorkspace('main')} />
               ) : (
@@ -423,7 +424,7 @@ const AppContent: React.FC = () => {
                 </>
               )
             )}
-            {activeTab === 'edit_ad_admin' && (
+            {user?.isAdmin && isAdminUnlocked && activeTab === 'edit_ad_admin' && (
               <AdminEditEventPage
                 key={editingEvent?.id || 'edit_ad'}
                 onComplete={() => {
@@ -494,7 +495,7 @@ const AppContent: React.FC = () => {
         onClose={() => setIsWhyBookOpen(false)}
       />
 
-      <AdminLockModal />
+      {user?.isAdmin && <AdminLockModal />}
       <div hidden={isInstallOpen}>
         <BookingModal onOpenInstallModal={() => setIsInstallOpen(true)} />
       </div>

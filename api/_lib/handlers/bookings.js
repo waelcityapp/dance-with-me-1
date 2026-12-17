@@ -73,6 +73,7 @@ export default async function handler(req, res) {
     const firestore = getAdminDb();
     const actorEmail = String(actor.email || '').trim().toLowerCase();
     const actorProfile = await firestore.collection('users').doc(actor.uid).get();
+    if (actorProfile.data()?.isSuspended) return reply(res, 403, { error: 'FORBIDDEN' });
     const isAdmin = (actorEmail === OWNER_EMAIL && actor.email_verified === true)
       || actorProfile.data()?.isAdmin === true;
     const action = String(req.body?.action || 'save');
