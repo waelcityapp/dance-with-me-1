@@ -1,4 +1,4 @@
-const CACHE_VERSION = 'v=20260917-auth-pages';
+const CACHE_VERSION = 'v=20261217-receipts';
 const CACHE_NAME = `dwm-luxury-cache-${CACHE_VERSION}`;
 
 const isTrackedAdLink = (requestUrl) => {
@@ -56,9 +56,40 @@ self.addEventListener('activate', (event) => {
   );
 });
 
+// Keep shared files in memory only. A new app window claims its file once.
+const receipts = new Map();
+async function receiveReceipt(request) {
+  const go = key => Response.redirect(new URL('/#receipt=' + key, self.location.origin), 303);
+  try {
+    const data = await request.formData();
+    const files = data.getAll('receipt');
+    const file = files[0];
+    if (files.length !== 1 || !(file instanceof File) || !file.size || file.size > 10 * 1024 * 1024 ||
+        !['image/png', 'image/jpeg', 'image/webp'].includes(file.type)) return go('invalid');
+    const key = crypto.randomUUID();
+    receipts.clear();
+    receipts.set(key, { file, created: Date.now() });
+    setTimeout(() => receipts.delete(key), 90000);
+    return go(key);
+  } catch {
+    return go('invalid');
+  }
+}
+
+self.addEventListener('message', event => {
+  if (event.data?.type !== 'claim-receipt' || event.origin !== self.location.origin || !event.ports[0]) return;
+  const entry = receipts.get(event.data.key);
+  receipts.delete(event.data.key);
+  event.ports[0].postMessage(entry && Date.now() - entry.created < 90000 ? entry : null);
+});
+
 // Fetch strategy: Network First for fast loading and offline resilience
 // This ensures that updates are always delivered immediately.
 self.addEventListener('fetch', (event) => {
+  if (event.request.method === 'POST' && event.request.url === self.location.origin + '/share-receipt') {
+    event.respondWith(receiveReceipt(event.request));
+    return;
+  }
   if (event.request.method !== 'GET') return;
   
   // Skip cross-origin or extension requests

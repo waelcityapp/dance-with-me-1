@@ -50,6 +50,10 @@ export async function brandingManifest(req, res) {
     name: 'CityEve | سيتي إيف', short_name: 'CityEve',
     description: 'أهم تطبيق لجميع أنواع الحفلات في مصر، دليلك لحفلات لاتيني وكورسات الرقص',
     start_url: '/', scope: '/', display: 'standalone',
+    share_target: {
+      action: '/share-receipt', method: 'POST', enctype: 'multipart/form-data',
+      params: { files: [{ name: 'receipt', accept: ['image/jpeg', 'image/png', 'image/webp'] }] }
+    },
     background_color: '#0a0a0a', theme_color: '#f59e0b', orientation: 'portrait-primary',
     icons: [192,512].map(size => ({src: sizedIcon(icon,size), sizes: size+'x'+size, type:'image/png', purpose:'any'})),
     categories: ['entertainment','lifestyle','music','events']

@@ -1,3 +1,6 @@
+import { auth } from '../../lib/firebase';
+import type { DanceEvent } from '../../types';
+import { getPublishedAdState } from '../../../shared/eventExpiry.js';
 import { maxBookingQuantity, bookingQuantity } from '../../../shared/bookingQuantity.js';
 import { offerExpired } from '../../../shared/offerExpiry.js';
 import { OfferPrice, useOfferExpired } from '../BookingOffer';
@@ -5,20 +8,69 @@ import { byName } from '../../../shared/approvalBooking.js';
 import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { 
-  X, User, Phone, Users, CheckCircle, Copy, Check, Upload, 
-  Camera, Ticket, QrCode, AlertTriangle, Info, Calendar, DollarSign, Clock, ExternalLink
+  X, User, Phone, Users, CheckCircle, Upload,
+  Camera, Ticket, QrCode, AlertTriangle, Info, Calendar, Clock, ExternalLink
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 import { fetchMarketingQuote, validateMarketerCode } from '../../lib/marketerCodeApi';
 import { uploadLifecycleMedia } from '../../utils/cloudinary';
 
-export const BookingModal: React.FC = () => {
+const draftKey = 'cityeve.pendingPayment.v1';
+type Draft = {
+  id: string; owner: string; event: string; identity: string; started: number; until: number;
+  name: string; phone: string; individuals: number; code: string;
+};
+
+function paymentIdentity(event: DanceEvent) {
+  return JSON.stringify([event.id, event.bookingOccurrenceId, event.eventDate, event.eventStartTime,
+    event.adminBookingPrice, event.bookingOriginalPrice, event.priceAr, event.priceEn, offerExpired(event)]);
+}
+
+function paymentDraft(): Draft | null {
+  try {
+    const draft = JSON.parse(localStorage.getItem(draftKey) || 'null');
+    if (draft?.until > Date.now()) return draft;
+    if (draft) localStorage.removeItem(draftKey);
+  } catch { /* Manual upload still works when browser storage is blocked. */ }
+  return null;
+}
+
+function forgetPayment(id: string) {
+  if (id && paymentDraft()?.id === id) localStorage.removeItem(draftKey);
+}
+
+function receiptPreview(image: HTMLImageElement) {
+  const ratio = Math.min(1, 1200 / Math.max(image.width, image.height));
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.max(1, Math.floor(image.width * ratio));
+  canvas.height = Math.max(1, Math.floor(image.height * ratio));
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return null;
+  ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
+  return canvas.toDataURL('image/jpeg', 0.7);
+}
+
+function showInstallTip() {
+  if (!/android/i.test(navigator.userAgent) || window.matchMedia('(display-mode: standalone)').matches ||
+      document.referrer.startsWith('android-app://')) return false;
+  try { return localStorage.getItem('dwm_pwa_tracked') !== 'true'; }
+  catch { return true; }
+}
+
+export const BookingModal: React.FC<{ onOpenInstallModal: () => void }> = ({ onOpenInstallModal }) => {
+  const [recommendInstall, setRecommendInstall] = useState(showInstallTip);
+  useEffect(() => {
+    const hide = () => setRecommendInstall(false);
+    window.addEventListener('appinstalled', hide);
+    return () => window.removeEventListener('appinstalled', hide);
+  }, []);
+
   const { 
     selectedBookingEvent, 
     setSelectedBookingEvent, 
     lang, 
     submitBooking,
-    triggerConfirm
+    user, events, isLoadingEvents, triggerConfirm
   } = useApp();
 
   const [name, setName] = useState('');
@@ -27,9 +79,7 @@ export const BookingModal: React.FC = () => {
   const [receiptImage, setReceiptImage] = useState<string | null>(null);
   const [isDragging, setIsDragging] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const [copied, setCopied] = useState(false);
   const [bookingResult, setBookingResult] = useState<any | null>(null);
-  const [copiedLink, setCopiedLink] = useState(false);
   const [marketerCodeInput, setMarketerCodeInput] = useState('');
   const [marketerCodeStatus, setMarketerCodeStatus] = useState<'idle' | 'checking' | 'valid' | 'invalid'>('idle');
   const [customerDiscount, setCustomerDiscount] = useState(0);
@@ -48,51 +98,103 @@ export const BookingModal: React.FC = () => {
     setQuoteWarning(false);
   }, [needsConsent]);
 
+  const pending = React.useRef<(Draft & {image: string}) | null>(null);
+  const draftId = React.useRef('');
+  const [incoming] = useState(() => location.hash.match(/^#receipt=([a-z0-9-]+)$/)?.[1]);
+  const claimed = React.useRef(false);
+  const [shared, setShared] = useState<{file: File; created: number} | null>(null);
+  const [shareError, setShareError] = useState(false);
+  const [reviewReceipt, setReviewReceipt] = useState(false);
+
+  useEffect(() => {
+    const draft = paymentDraft();
+    if (draft) {
+      const timer = window.setTimeout(() => forgetPayment(draft.id), Math.max(0, draft.until - Date.now()));
+      return () => clearTimeout(timer);
+    }
+  }, [user?.id]);
+
+  useEffect(() => {
+    if (!incoming || claimed.current) return;
+    claimed.current = true;
+    history.replaceState(history.state, '', location.pathname + location.search);
+    const worker = navigator.serviceWorker?.controller;
+    if (!worker || incoming === 'invalid') return setShareError(true);
+    const channel = new MessageChannel();
+    const timer = window.setTimeout(() => {
+      channel.port1.close();
+      setShareError(true);
+    }, 8000);
+    channel.port1.onmessage = async ({data}) => {
+      clearTimeout(timer);
+      channel.port1.close();
+      try { await auth.authStateReady(); } catch { return setShareError(true); }
+      const draft = paymentDraft();
+      if (data?.file instanceof File && draft && auth.currentUser?.uid === draft.owner) setShared(data);
+      else setShareError(true);
+    };
+    worker.postMessage({ type: 'claim-receipt', key: incoming }, [channel.port2]);
+  }, [incoming]);
+
+  useEffect(() => {
+    if (!shared) return;
+    const fail = () => { setShared(null); setShareError(true); };
+    const draft = paymentDraft();
+    if (!draft || draft.started > shared.created || selectedBookingEvent || (user && user.id !== draft.owner)) return fail();
+    const event = events.find(item => item.id === draft.event);
+    if (!user || !event || isLoadingEvents) {
+      const timer = window.setTimeout(fail, Math.max(0, shared.created + 30000 - Date.now()));
+      return () => clearTimeout(timer);
+    }
+    if (!event.showBookingButton || byName(event) || getPublishedAdState(event) !== 'active' ||
+        paymentIdentity(event) !== draft.identity) return fail();
+    let cancelled = false;
+    const image = new Image();
+    const url = URL.createObjectURL(shared.file);
+    image.onerror = () => { if (!cancelled) fail(); };
+    image.onload = () => {
+      if (cancelled) return;
+      if (auth.currentUser?.uid !== draft.owner || paymentDraft()?.id !== draft.id || paymentIdentity(event) !== draft.identity) return fail();
+      try {
+        const preview = receiptPreview(image);
+        if (!preview) return fail();
+        pending.current = {...draft, image: preview};
+        forgetPayment(draft.id);
+        setShared(null);
+        setSelectedBookingEvent(event);
+      } catch { fail(); }
+    };
+    image.src = url;
+    return () => { cancelled = true; URL.revokeObjectURL(url); };
+  }, [shared, user, events, isLoadingEvents, selectedBookingEvent, setSelectedBookingEvent]);
+
+  useEffect(() => {
+    if (reviewReceipt && receiptImage) document.getElementById('shared-receipt-note')?.scrollIntoView({block: 'center'});
+  }, [reviewReceipt, receiptImage]);
+
   // Reset local state when modal opens/closes
   useEffect(() => {
     if (selectedBookingEvent) {
       setServerExpired(false);
       setAccepted(offerExpired(selectedBookingEvent));
-      setName('');
-      setPhone('');
-      setIndividuals(1);
-      setReceiptImage(null);
+      const saved = pending.current;
+      pending.current = null;
+      setReviewReceipt(!!saved);
+      setName(saved?.name ?? '');
+      setPhone(saved?.phone ?? '');
+      setIndividuals(saved?.individuals ?? 1);
+      setReceiptImage(saved?.image ?? null);
       setBookingResult(null);
       setIsSubmitting(false);
-      setCopiedLink(false);
-      setMarketerCodeInput('');
+      setMarketerCodeInput(saved?.code ?? '');
       setMarketerCodeStatus('idle');
       setCustomerDiscount(0);
       setQuoteWarning(false);
     }
   }, [selectedBookingEvent]);
 
-  // Support receiving shared image via Web Share Target (Service Worker Cache / IndexedDB) or Global Paste
   useEffect(() => {
     if (!selectedBookingEvent) return;
-
-    const checkSharedImage = async () => {
-      if ('caches' in window) {
-        try {
-          const cache = await caches.open('cityeve-share-target');
-          const response = await cache.match('/shared-receipt-image');
-          if (response) {
-            const blob = await response.blob();
-            const reader = new FileReader();
-            reader.onloadend = () => {
-              setReceiptImage(reader.result as string);
-            };
-            reader.readAsDataURL(blob);
-            await cache.delete('/shared-receipt-image');
-          }
-        } catch (e) {
-          // Cache check failed or not supported
-        }
-      }
-    };
-
-    checkSharedImage();
-
     // Clipboard Paste Listener (Ctrl+V / Long Press Paste anywhere in modal)
     const handlePaste = (e: ClipboardEvent) => {
       if (e.clipboardData && e.clipboardData.files.length > 0) {
@@ -115,7 +217,13 @@ export const BookingModal: React.FC = () => {
     return () => { cancelled = true; };
   }, [needsConsent, individuals, marketerCodeStatus, marketerCodeInput, selectedBookingEvent?.id]);
 
-  if (!selectedBookingEvent || selectedBookingEvent.showBookingButton !== true) return null;
+  if (!selectedBookingEvent || selectedBookingEvent.showBookingButton !== true) {
+    return shareError ? (
+      <button role="alert" className="fixed bottom-20 inset-x-4 mx-auto max-w-md z-[120] rounded-xl p-4 bg-zinc-900 text-white shadow-xl" onClick={() => setShareError(false)}>
+        {lang === 'ar' ? 'تعذّر ربط الإيصال بالحجز. ارجع إلى الحجز وأرفق الصورة يدويًا دون تكرار الدفع. ×' : 'Could not match the receipt. Return to your booking and attach it manually. Do not pay again. ×'}
+      </button>
+    ) : null;
+  }
 
   // Extract event price and parse it to numerical value
   const parsePrice = (priceStrAr: string, priceStrEn: string): number => {
@@ -136,7 +244,26 @@ export const BookingModal: React.FC = () => {
   const isFormValid = !needsConsent && (nameOnlyBooking || (basePrice > 0 && receiptImage !== null && isMarketerCodeValid)) && isNameValid && isPhoneValid && !isSubmitting;
 
   const INSTAPAY_LINK = 'https://ipn.eg/S/wael1011/instapay/2dvaYQ';
-  const INSTAPAY_HANDLE = 'wael1011@instapay';
+
+  const rememberPayment = () => {
+    if (!user || user.id !== auth.currentUser?.uid || nameOnlyBooking || !navigator.serviceWorker?.controller) return;
+    try {
+      const started = Date.now();
+      const draft: Draft = {
+        id: crypto.randomUUID(), owner: user.id, event: selectedBookingEvent.id,
+        identity: paymentIdentity(selectedBookingEvent), started, until: started + 20 * 60000,
+        name, phone, individuals, code: marketerCodeInput
+      };
+      localStorage.setItem(draftKey, JSON.stringify(draft));
+      draftId.current = draft.id;
+      const id = draft.id;
+      window.setTimeout(() => forgetPayment(id), 20 * 60000);
+    } catch { /* Keep the payment link and manual upload usable. */ }
+  };
+  const closeBooking = () => {
+    forgetPayment(draftId.current);
+    setSelectedBookingEvent(null);
+  };
 
   const handleVerifyMarketerCode = async () => {
     const code = marketerCodeInput.trim().toUpperCase();
@@ -159,12 +286,6 @@ export const BookingModal: React.FC = () => {
     }
   };
 
-  const handleCopyLink = () => {
-    navigator.clipboard.writeText(INSTAPAY_LINK);
-    setCopiedLink(true);
-    setTimeout(() => setCopiedLink(false), 2000);
-  };
-
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     if (e.target.files && e.target.files[0]) {
       const file = e.target.files[0];
@@ -178,35 +299,7 @@ export const BookingModal: React.FC = () => {
       if (e.target?.result) {
         const img = new Image();
         img.onload = () => {
-          const canvas = document.createElement('canvas');
-          const MAX_WIDTH = 1200;
-          const MAX_HEIGHT = 1200;
-          let width = img.width;
-          let height = img.height;
-
-          if (width > height) {
-            if (width > MAX_WIDTH) {
-              height *= MAX_WIDTH / width;
-              width = MAX_WIDTH;
-            }
-          } else {
-            if (height > MAX_HEIGHT) {
-              width *= MAX_HEIGHT / height;
-              height = MAX_HEIGHT;
-            }
-          }
-
-          canvas.width = width;
-          canvas.height = height;
-          const ctx = canvas.getContext('2d');
-          if (ctx) {
-            ctx.drawImage(img, 0, 0, width, height);
-            // Compress with JPEG at 70% quality
-            const compressedDataUrl = canvas.toDataURL('image/jpeg', 0.7);
-            setReceiptImage(compressedDataUrl);
-          } else {
-            setReceiptImage(e.target!.result as string);
-          }
+          setReceiptImage(receiptPreview(img) ?? (e.target!.result as string));
         };
         img.src = e.target.result as string;
       }
@@ -255,9 +348,7 @@ export const BookingModal: React.FC = () => {
 
     const confirmMessage = nameOnlyBooking
       ? (isArabic ? 'هل تريد إرسال طلب الحجز باسمك ورقم هاتفك وعدد الأفراد؟ لا يوجد سعر أو طلب دفع لهذا الحجز حالياً.' : 'Send your booking request with your name, phone and number of people? No price or payment is requested at this stage.')
-      : isArabic
-      ? `⚠️ تنبيه هام لسياسة الإلغاء والاسترجاع:\n\n1. يحق لك إلغاء الحجز في أي وقت واسترداد المبلغ مع خصم 5% فقط كرسوم إدارية وتحويلية.\n2. لا يحق لك إلغاء الحجز نهائياً إذا كان الوقت المتبقي على بدء الفعالية هو 48 ساعة أو أقل.\n\nهل أنت موافق وتود تأكيد الحجز وإرسال الطلب الآن؟`
-      : `⚠️ Important Cancellation & Refund Policy Alert:\n\n1. You can cancel at any time and get a refund minus a 5% administrative fee.\n2. You are NOT allowed to cancel or request a refund if there are 48 hours or less remaining until the event starts.\n\nDo you agree to these terms and wish to proceed with the booking?`;
+      : (isArabic ? 'هل توافق على سياسات الدفع والاسترداد وتريد إرسال طلب الحجز؟' : 'Do you agree to the payment and refund policies and want to send your booking request?');
 
     const confirmed = await triggerConfirm(confirmMessage);
     if (!confirmed || lostOffer()) {
@@ -286,6 +377,7 @@ export const BookingModal: React.FC = () => {
       });
 
       if (result) {
+        forgetPayment(draftId.current);
         setBookingResult(result);
       } else {
         alert(lang === 'ar' ? 'حدث خطأ أثناء إرسال الحجز، يرجى المحاولة لاحقاً.' : 'An error occurred while sending booking, please try again.');
@@ -304,34 +396,38 @@ export const BookingModal: React.FC = () => {
   };
 
   const isArabic = lang === 'ar';
+  const policyText = isArabic
+    ? 'يمكنك الإلغاء قبل بدء الفعالية بأكثر من 48 ساعة واسترداد المبلغ بعد خصم 5% من إجمالي الحجز كرسوم تحويل وإدارة. إذا تبقّت 48 ساعة أو أقل، لا يمكن الإلغاء أو استرداد المبلغ.'
+    : 'Cancel more than 48 hours before the event for a refund minus a 5% transfer and administration fee on the booking total. With 48 hours or less remaining, cancellations and refunds are unavailable.';
 
   return (
-    <div className="fixed inset-0 z-[100] flex items-center justify-center p-3 sm:p-4 bg-black/70 dark:bg-black/80 backdrop-blur-sm overflow-y-auto">
+    <div className="fixed inset-0 z-[100] flex items-center justify-center p-2 sm:p-5 bg-black/65 backdrop-blur-sm">
       <motion.div 
         initial={{ opacity: 0, scale: 0.95, y: 15 }}
         animate={{ opacity: 1, scale: 1, y: 0 }}
         exit={{ opacity: 0, scale: 0.95, y: 15 }}
-        className="relative w-full max-w-2xl bg-white dark:bg-zinc-950 border border-neutral-200 dark:border-zinc-800 rounded-2xl shadow-2xl overflow-hidden my-4 sm:my-8"
+        className="relative flex flex-col max-h-[calc(100dvh-2.5rem)] max-sm:max-h-[calc(100dvh-1rem)] w-full max-w-2xl bg-white dark:bg-zinc-950 border border-neutral-200 dark:border-zinc-800 rounded-2xl shadow-2xl overflow-hidden"
         dir={isArabic ? 'rtl' : 'ltr'}
       >
         {/* Header */}
-        <div className="flex items-center justify-between p-4 sm:p-5 border-b border-neutral-200 dark:border-zinc-800 bg-white dark:bg-zinc-950">
+        <div className="flex items-center justify-between px-4 sm:px-6 py-2.5 shrink-0 border-b border-neutral-200 dark:border-zinc-800 bg-white dark:bg-zinc-950">
           <div className="flex min-w-0 flex-1 items-center gap-2.5">
             <Ticket className="w-6 h-6 text-amber-500" />
             <h3 className="text-lg font-bold text-neutral-900 dark:text-zinc-100 font-sans">
-              {nameOnlyBooking ? (isArabic ? 'طلب حجز بالاسم' : 'Name-only booking request') : (isArabic ? 'بوابة حجز التذاكر الفورية' : 'Instant Ticket Booking Portal')}
+              {nameOnlyBooking ? (isArabic ? 'طلب حجز بالاسم' : 'Name-only booking request') : (isArabic ? 'حجز التذاكر' : 'Book tickets')}
             </h3>
           </div>
           <button 
-            onClick={() => setSelectedBookingEvent(null)}
-            className="p-1.5 rounded-lg text-neutral-500 dark:text-zinc-400 hover:text-neutral-900 dark:hover:text-zinc-100 hover:bg-neutral-200 dark:hover:bg-zinc-800 transition"
+            onClick={closeBooking}
+            aria-label={isArabic ? 'إغلاق' : 'Close'}
+            className="p-3 rounded-lg text-neutral-500 dark:text-zinc-400 hover:text-neutral-900 dark:hover:text-zinc-100 hover:bg-neutral-200 dark:hover:bg-zinc-800 transition"
           >
             <X className="w-5 h-5" />
           </button>
         </div>
 
         {/* Modal Content */}
-        <div className="p-4 sm:p-6 max-h-[80vh] overflow-y-auto">
+        <div className="p-3 sm:p-5 min-h-0 overflow-y-auto overscroll-contain">
           {!bookingResult && needsConsent ? (
             <section role="alert" className="space-y-4 text-center text-neutral-900 dark:text-white">
               <h3 className="font-bold">{isArabic ? 'انتهى الخصم أثناء الحجز' : 'The offer expired during booking'}</h3>
@@ -339,51 +435,53 @@ export const BookingModal: React.FC = () => {
               <p>{isArabic ? 'راجع المبلغ قبل المتابعة. لو حوّلت بالفعل، تواصل مع الإدارة قبل أي تحويل إضافي.' : 'Check the amount. If you already paid, contact support before sending more money.'}</p>
               {isSubmitting ? <p>{isArabic ? 'جارٍ التحقق من الطلب…' : 'Checking request…'}</p> : <>
                 <button type="button" className="block w-full rounded-xl bg-amber-400 p-3 font-bold text-black" onClick={() => setAccepted(true)}>{isArabic ? 'أوافق على السعر الجديد وأتابع' : 'Accept new price and continue'}</button>
-                <button type="button" onClick={() => setSelectedBookingEvent(null)}>{isArabic ? 'إلغاء الحجز' : 'Cancel booking'}</button>
+                <button type="button" onClick={closeBooking}>{isArabic ? 'إلغاء الحجز' : 'Cancel booking'}</button>
               </>}
             </section>
           ) : !bookingResult ? (
-            <div className="space-y-6">
-              {/* Event Info Card */}
-              <div className="flex gap-4 p-4 bg-neutral-50 dark:bg-zinc-950/50 rounded-xl border border-neutral-200 dark:border-zinc-800/80 relative overflow-hidden">
-                <div className="absolute top-0 bottom-0 left-0 w-1 bg-red-600"></div>
-                <div className="w-20 h-20 rounded-lg overflow-hidden shrink-0 border border-neutral-200 dark:border-zinc-800 bg-neutral-100 dark:bg-zinc-900">
-                  {selectedBookingEvent.mediaType === 'video' ? (
-                    <video 
-                      src={selectedBookingEvent.mediaUrl} 
-                      className="w-full h-full object-cover"
-                      muted
-                      playsInline
-                    />
-                  ) : (
-                    <img 
-                      src={selectedBookingEvent.mediaUrl} 
-                      alt={selectedBookingEvent.titleAr} 
-                      referrerPolicy="no-referrer"
-                      className="w-full h-full object-cover"
-                    />
-                  )}
-                </div>
-                <div className="space-y-1 flex-1">
-                  <h4 className="text-base font-bold text-neutral-900 dark:text-zinc-100 line-clamp-1">
-                    {isArabic ? selectedBookingEvent.titleAr : selectedBookingEvent.titleEn}
-                  </h4>
-                  <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-neutral-500 dark:text-zinc-400 font-mono">
-                    <span className="flex items-center gap-1">
-                      <Calendar className="w-3.5 h-3.5 text-neutral-400 dark:text-zinc-500" />
+            <div className="space-y-5">
+              <section className="rounded-2xl bg-gradient-to-br from-zinc-900 to-[#30263b] text-white p-4 [overflow-wrap:anywhere]">
+                <div className="flex gap-3 items-center">
+                  <div className="size-16 sm:size-20 rounded-xl overflow-hidden shrink-0 ring-1 ring-white/20">
+                    {selectedBookingEvent.mediaType === 'video' ? (
+                      <video
+                        src={selectedBookingEvent.mediaUrl}
+                        className="w-full h-full object-cover"
+                        muted
+                        playsInline
+                      />
+                    ) : (
+                      <img
+                        src={selectedBookingEvent.mediaUrl}
+                        alt=""
+                        referrerPolicy="no-referrer"
+                        className="w-full h-full object-cover"
+                      />
+                    )}
+                  </div>
+                  <div className="min-w-0 space-y-1.5">
+                    <h4 className="text-lg font-bold leading-snug">
+                      {isArabic ? selectedBookingEvent.titleAr || selectedBookingEvent.titleEn : selectedBookingEvent.titleEn || selectedBookingEvent.titleAr}
+                    </h4>
+                    <div className="flex items-center gap-2 text-sm text-zinc-200">
+                      <Calendar className="size-4 text-amber-300 shrink-0" />
                       {new Date(selectedBookingEvent.eventDate).toLocaleDateString(isArabic ? 'ar-EG' : 'en-US', {
-                        weekday: 'short',
-                        month: 'short',
-                        day: 'numeric'
+                        weekday: 'long', month: 'long', day: 'numeric'
                       })}
-                    </span>
-                    {!nameOnlyBooking && <span className="flex items-center gap-1">
-                      <DollarSign className="w-3.5 h-3.5 text-neutral-400 dark:text-zinc-500" />
-                      {selectedBookingEvent.adminBookingPrice != null ? <OfferPrice event={serverExpired ? { adminBookingPrice: basePrice } : selectedBookingEvent} lang={lang} note /> : isArabic ? (selectedBookingEvent.priceAr || selectedBookingEvent.priceEn || 'السعر غير محدد') : (selectedBookingEvent.priceEn || selectedBookingEvent.priceAr || 'Price not specified')}
-                    </span>}
+                    </div>
                   </div>
                 </div>
-              </div>
+                {!nameOnlyBooking && (
+                  <div className="mt-3 border-t border-dashed border-white/25 pt-3 flex flex-wrap items-baseline gap-x-3 gap-y-1">
+                    <span className="text-sm text-zinc-200">{isArabic ? 'سعر الفرد' : 'Per person'}</span>
+                    <div className="flex-1 min-w-[9rem] [&>span]:justify-start [&_strong]:text-2xl [&_strong]:text-amber-300 [&_del]:text-zinc-300 [&_span_span]:text-start [&_span_span]:text-sm">
+                      {selectedBookingEvent.adminBookingPrice != null
+                        ? <OfferPrice event={serverExpired ? { adminBookingPrice: basePrice } : selectedBookingEvent} lang={lang} note />
+                        : isArabic ? (selectedBookingEvent.priceAr || selectedBookingEvent.priceEn || 'السعر غير محدد') : (selectedBookingEvent.priceEn || selectedBookingEvent.priceAr || 'Price not specified')}
+                    </div>
+                  </div>
+                )}
+              </section>
 
               {!nameOnlyBooking && basePrice <= 0 && (
                 <p role="alert" className="rounded-xl border border-amber-500/40 bg-amber-500/10 p-3 text-sm text-amber-700 dark:text-amber-300">
@@ -391,47 +489,22 @@ export const BookingModal: React.FC = () => {
                 </p>
               )}
 
-              {!nameOnlyBooking && (
-              /* Cancellation & Refund Policy Alert */
-              <div className="p-4 bg-red-950/20 border border-red-500/30 rounded-xl space-y-2">
-                <div className="flex gap-2.5">
-                  <AlertTriangle className="w-5 h-5 text-red-500 shrink-0 mt-0.5" />
-                  <div>
-                    <h5 className="text-sm font-bold text-red-400">
-                      {isArabic ? '📜 سياسة الإلغاء والاسترجاع الهامة:' : '📜 Important Cancellation & Refund Policy:'}
-                    </h5>
-                    <ul className="text-xs text-neutral-700 dark:text-zinc-300 mt-2 space-y-1.5 list-disc list-inside">
-                      <li>
-                        {isArabic 
-                          ? 'يحق للمستخدم إلغاء الحجز في أي وقت قبل بدء الحدث واسترداد المبلغ، مع خصم 5% فقط من إجمالي قيمة الحجز كرسوم تحويل وإدارية.' 
-                          : 'You can cancel the booking at any time before the event, but a 5% transaction fee will be deducted from the total refund amount.'}
-                      </li>
-                      <li className="font-bold text-red-400/90">
-                        {isArabic 
-                          ? 'لا يحق للمستخدم إلغاء الحجز نهائياً إذا كان الوقت المتبقي على بدء الفعالية هو 48 ساعة أو أقل.' 
-                          : 'You have NO right to cancel the booking if the remaining time until the event is 48 hours or less.'}
-                      </li>
-                    </ul>
-                  </div>
-                </div>
-              </div>
-              )}
-
+              <div className="grid gap-4 sm:grid-cols-2">
               {/* Form Input: Name */}
               <div className="space-y-2">
-                <label className="text-sm font-medium text-neutral-700 dark:text-zinc-300 flex items-center gap-2">
+                <label htmlFor="booking-name" className="text-sm font-medium text-neutral-700 dark:text-zinc-300 flex items-center gap-2">
                   <User className="w-4 h-4 text-amber-500" />
-                  {isArabic ? 'اسمك بالكامل (كما بالبطاقة الشخصية)' : 'Full Name (as on your National ID)'}
+                  {isArabic ? 'الاسم ثنائي' : 'First and last name'}
                   <span className="text-red-500">*</span>
                 </label>
                 <div className="relative">
-                  <input
+                  <input id="booking-name" autoComplete="name"
                     type="text"
                     required
                     value={name}
                     onChange={(e) => setName(e.target.value)}
-                    placeholder={isArabic ? 'يرجى إدخال اسمك كما هو موضح بالبطاقة الشخصية' : 'Enter your name as shown on your ID'}
-                    className="w-full p-3 pl-4 pr-4 bg-white dark:bg-zinc-950 border border-neutral-200 dark:border-zinc-800 rounded-xl text-neutral-900 dark:text-zinc-100 placeholder-neutral-400 dark:placeholder-zinc-500 focus:outline-none focus:border-amber-500 transition font-sans text-sm"
+                    placeholder={isArabic ? 'اكتب اسمك الثنائي' : 'Enter your first and last name'}
+                    className="w-full p-3 pl-4 pr-4 bg-white dark:bg-zinc-950 border border-neutral-200 dark:border-zinc-800 rounded-xl text-neutral-900 dark:text-zinc-100 placeholder-neutral-500 dark:placeholder-zinc-400 focus:outline-none focus:ring-2 focus:ring-amber-500 transition text-base"
                   />
                 </div>
                 {name && !isNameValid && (
@@ -444,18 +517,18 @@ export const BookingModal: React.FC = () => {
 
               {/* Form Input: Phone */}
               <div className="space-y-2">
-                <label className="text-sm font-medium text-neutral-700 dark:text-zinc-300 flex items-center gap-2">
+                <label htmlFor="booking-tel" className="text-sm font-medium text-neutral-700 dark:text-zinc-300 flex items-center gap-2">
                   <Phone className="w-4 h-4 text-amber-500" />
                   {isArabic ? 'رقم الموبايل للتواصل' : 'Mobile Number for Contact'}
                   <span className="text-red-500">*</span>
                 </label>
-                <input
+                <input id="booking-tel" autoComplete="tel"
                   type="tel"
                   required
                   value={phone}
                   onChange={(e) => setPhone(e.target.value)}
-                  placeholder={isArabic ? 'رقم موبايل صحيح في حالة الاتصال بك للتأكيد' : 'Valid mobile number in case we need to call you'}
-                  className="w-full p-3 pl-4 pr-4 bg-white dark:bg-zinc-950 border border-neutral-200 dark:border-zinc-800 rounded-xl text-neutral-900 dark:text-zinc-100 placeholder-neutral-400 dark:placeholder-zinc-500 focus:outline-none focus:border-amber-500 transition font-mono text-sm text-left"
+                  placeholder={'01XXXXXXXXX'}
+                  className="w-full p-3 pl-4 pr-4 bg-white dark:bg-zinc-950 border border-neutral-200 dark:border-zinc-800 rounded-xl text-neutral-900 dark:text-zinc-100 placeholder-neutral-500 dark:placeholder-zinc-400 focus:outline-none focus:ring-2 focus:ring-amber-500 transition text-base text-left"
                   dir="ltr"
                 />
                 {phone && !isPhoneValid && (
@@ -466,15 +539,17 @@ export const BookingModal: React.FC = () => {
                 )}
               </div>
 
+              </div>
+
               {!nameOnlyBooking && (<>
               {/* Marketer Code: Manual validation only */}
-              <div className="space-y-2 rounded-xl border border-amber-500/25 bg-amber-500/5 p-3">
-                <label className="text-sm font-medium text-neutral-700 dark:text-zinc-300 flex items-center gap-2">
+              <div className="space-y-2">
+                <label htmlFor="booking-code" className="text-sm font-medium text-neutral-700 dark:text-zinc-300 flex items-center gap-2">
                   <Ticket className="w-4 h-4 text-amber-500" />
                   {isArabic ? 'كود المسوق (اختياري)' : 'Marketer Code (Optional)'}
                 </label>
-                <div className="flex flex-col sm:flex-row gap-2">
-                  <input
+                <div className="flex gap-2">
+                  <input id="booking-code" autoComplete="off"
                     type="text"
                     value={marketerCodeInput}
                     onChange={(e) => {
@@ -483,15 +558,15 @@ export const BookingModal: React.FC = () => {
                       setQuoteWarning(false);
                       setMarketerCodeStatus('idle');
                     }}
-                    placeholder={isArabic ? 'اكتب الكود يدويًا' : 'Enter code manually'}
-                    className="min-w-0 flex-1 p-3 bg-white dark:bg-zinc-950 border border-neutral-200 dark:border-zinc-800 rounded-xl text-neutral-900 dark:text-zinc-100 placeholder-neutral-400 dark:placeholder-zinc-500 focus:outline-none focus:border-amber-500 transition font-mono text-sm"
+                    placeholder={isArabic ? 'أدخل الكود' : 'Enter code'}
+                    className="min-w-0 flex-1 p-3 bg-white dark:bg-zinc-950 border border-neutral-200 dark:border-zinc-800 rounded-xl text-neutral-900 dark:text-zinc-100 placeholder-neutral-500 dark:placeholder-zinc-400 focus:outline-none focus:ring-2 focus:ring-amber-500 transition text-base"
                     dir="ltr"
                   />
                   <button
                     type="button"
                     onClick={handleVerifyMarketerCode}
                     disabled={!marketerCodeInput.trim() || marketerCodeStatus === 'checking'}
-                    className="rounded-xl border border-amber-500/50 bg-amber-500/10 px-4 py-3 text-sm font-bold text-amber-300 transition hover:bg-amber-500/20 disabled:cursor-not-allowed disabled:opacity-50"
+                    className="rounded-xl border border-amber-500/50 bg-amber-500/10 px-4 py-3 text-sm font-bold text-amber-900 dark:text-amber-300 transition hover:bg-amber-500/20 disabled:cursor-not-allowed disabled:text-zinc-600 dark:disabled:text-zinc-300"
                   >
                     {marketerCodeStatus === 'checking'
                       ? (isArabic ? 'جارٍ التحقق...' : 'Checking...')
@@ -520,18 +595,19 @@ export const BookingModal: React.FC = () => {
               </>)}
 
               {/* Individuals Selector & Pricing */}
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+              <div className="grid grid-cols-1 sm:grid-cols-[auto_1fr] items-end gap-4">
                 <div className="space-y-2">
                   <label className="text-sm font-medium text-neutral-700 dark:text-zinc-300 flex items-center gap-2">
                     <Users className="w-4 h-4 text-amber-500" />
                     {isArabic ? 'عدد الأفراد' : 'Number of Individuals'}
                   </label>
-                  <div className="flex items-center gap-3 bg-white dark:bg-zinc-950 border border-neutral-200 dark:border-zinc-800 rounded-xl p-1.5 max-w-[200px]">
+                  <div className="flex items-center gap-3 bg-white dark:bg-zinc-950 border border-neutral-200 dark:border-zinc-800 rounded-xl p-1.5 w-full sm:w-44">
                     <button
                       type="button"
                       disabled={individuals <= 1}
                       onClick={() => setIndividuals(prev => Math.max(1, prev - 1))}
-                      className="w-8 h-8 flex items-center justify-center bg-neutral-100 dark:bg-zinc-900 text-neutral-700 dark:text-zinc-300 hover:bg-neutral-200 dark:hover:bg-zinc-800 disabled:opacity-40 disabled:hover:bg-neutral-100 dark:bg-zinc-900 rounded-lg font-bold text-lg transition"
+                      aria-label={isArabic ? 'إزالة فرد' : 'Remove one person'}
+                      className="size-11 flex items-center justify-center bg-neutral-100 dark:bg-zinc-900 text-neutral-700 dark:text-zinc-300 hover:bg-neutral-200 dark:hover:bg-zinc-800 disabled:opacity-40 disabled:hover:bg-neutral-100 dark:bg-zinc-900 rounded-lg font-bold text-lg transition"
                     >
                       -
                     </button>
@@ -542,7 +618,8 @@ export const BookingModal: React.FC = () => {
                       type="button"
                       disabled={individuals >= maxBookingQuantity}
                       onClick={() => setIndividuals(prev => bookingQuantity(prev + 1))}
-                      className="w-8 h-8 flex items-center justify-center bg-neutral-100 dark:bg-zinc-900 text-neutral-700 dark:text-zinc-300 hover:bg-neutral-200 dark:hover:bg-zinc-800 rounded-lg font-bold text-lg transition"
+                      aria-label={isArabic ? 'إضافة فرد' : 'Add one person'}
+                      className="size-11 flex items-center justify-center bg-neutral-100 dark:bg-zinc-900 text-neutral-700 dark:text-zinc-300 hover:bg-neutral-200 dark:hover:bg-zinc-800 rounded-lg font-bold text-lg transition"
                     >
                       +
                     </button>
@@ -572,7 +649,7 @@ export const BookingModal: React.FC = () => {
                     <span className="text-sm text-neutral-900 dark:text-zinc-100 font-medium">
                       {isArabic ? 'إجمالي المبلغ المستحق:' : 'Total Amount Due:'}
                     </span>
-                    <span className="text-xl font-bold text-amber-500 font-mono">
+                    <span className="text-xl font-bold text-amber-800 dark:text-amber-300">
                       {customerTotal} {isArabic ? 'ج.م' : 'EGP'}
                     </span>
                   </div>
@@ -580,81 +657,40 @@ export const BookingModal: React.FC = () => {
               </div>
 
               {!nameOnlyBooking && (<>
-              {/* Payment Details */}
-              <div className="p-4 bg-amber-50/70 dark:bg-amber-950/20 border border-amber-200 dark:border-amber-900/40 rounded-2xl space-y-3.5">
-                <div className="flex gap-2.5">
-                  <Info className="w-5 h-5 text-amber-500 shrink-0 mt-0.5" />
-                  <div>
-                    <h5 className="text-sm font-bold text-neutral-800 dark:text-zinc-200">
-                      {isArabic ? 'تعليمات الدفع والتحويل' : 'Payment & Transfer Instructions'}
-                    </h5>
-                    <p className="text-xs text-neutral-500 dark:text-zinc-400 mt-1 leading-relaxed">
-                      {isArabic 
-                        ? 'وسيلة الدفع المتاحة حالياً هي انستاباي (InstaPay). يمكنك الضغط على الزر أدناه للتحويل المباشر إلى تطبيق أو موقع انستاباي، أو نسخ رابط الدفع، ثم أرفق لقطة شاشة لإيصال التحويل بالأسفل لتفعيل الحجز فوراً:' 
-                        : 'The payment method currently available is InstaPay. Click the button below to pay directly on InstaPay or copy the payment link, then attach the receipt screenshot below:'}
-                    </p>
-                    <div className="mt-2.5 p-2.5 bg-amber-100/70 dark:bg-amber-500/10 border border-amber-200 dark:border-amber-500/20 rounded-xl text-[11px] text-amber-800 dark:text-amber-300 leading-relaxed flex gap-2 items-start">
-                      <span className="text-sm">⚠️</span>
-                      <span>
-                        {isArabic
-                          ? 'تنبيه هام: لخصوصيتك وتوفير مساحة على قاعدة البيانات، سيتم حذف صورة إيصال التحويل نهائياً بعد 24 ساعة من تاريخ الحفلة. يرجى حفظ لقطة شاشة (Screenshot) للتذكرة وكود الدخول الخاص بك.'
-                          : 'Important: To ensure privacy and save space, the transfer receipt will be permanently deleted 24 hours after the event. Please keep a screenshot of your digital ticket and entry code.'}
-                      </span>
-                    </div>
-                  </div>
-                </div>
+              <a
+                onClick={rememberPayment}
+                href={INSTAPAY_LINK}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="flex items-center justify-center gap-2 rounded-xl bg-violet-800 hover:bg-violet-900 text-white py-3.5 font-bold transition"
+              >
+                {isArabic ? 'الدفع بإنستاباي' : 'Pay with InstaPay'}
+                <ExternalLink className="size-4" aria-hidden="true" />
+              </a>
 
-                {/* InstaPay Direct Pay & Copy Box */}
-                <div className="p-3.5 bg-white dark:bg-zinc-950/90 border border-amber-500/30 rounded-2xl space-y-3 shadow-inner">
-                  {/* Direct Link Button */}
+              {recommendInstall && !receiptImage && (
+                <p className="-mt-2 text-center text-sm leading-relaxed text-zinc-700 dark:text-zinc-300">
+                  {isArabic
+                    ? 'نوصي بتثبيت CityEve لتسهيل مشاركة إيصال إنستاباي. '
+                    : 'We recommend installing CityEve to make sharing your InstaPay receipt easier. '}
+                  <strong>{isArabic ? 'التثبيت اختياري.' : 'Installation is optional.'}</strong>{' '}
+                  {isArabic ? 'يمكنك إرفاق الإيصال وإتمام الحجز من هنا.' : 'You can attach your receipt and book here.'}
                   <a
-                    href={INSTAPAY_LINK}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="group relative flex items-center justify-between p-3 rounded-xl bg-gradient-to-r from-amber-500/15 via-amber-500/10 to-transparent border border-amber-500/40 hover:border-amber-400 transition-all hover:bg-amber-500/20 text-right"
+                    href="/?install=1"
+                    onClick={e => { e.preventDefault(); onOpenInstallModal(); }}
+                    className="block w-fit mx-auto py-2 font-semibold text-blue-700 dark:text-blue-300 underline underline-offset-4"
                   >
-                    <div className="flex items-center gap-2.5">
-                      <div className="w-8 h-8 rounded-lg bg-amber-500 text-neutral-950 flex items-center justify-center font-black text-xs shrink-0 shadow-sm group-hover:scale-105 transition-transform">
-                        ⚡
-                      </div>
-                      <div>
-                        <span className="block break-words text-xs sm:text-sm font-bold text-neutral-900 dark:text-white group-hover:text-amber-700 dark:group-hover:text-amber-300 transition-colors">
-                          {isArabic ? 'اضغط الرابط لإرسال نقود إلى' : 'Click link to send money to'} <span className="font-mono text-amber-400">{INSTAPAY_HANDLE}</span>
-                        </span>
-                        <span className="block text-[10px] text-neutral-500 dark:text-zinc-400 font-medium tracking-wide">
-                          Powered by InstaPay
-                        </span>
-                      </div>
-                    </div>
-                    <div className="flex items-center gap-1 text-xs text-amber-400 bg-amber-500/10 px-2 py-1 rounded-lg border border-amber-500/20 group-hover:bg-amber-500 group-hover:text-neutral-950 transition-all shrink-0">
-                      <span className="text-[11px] font-bold">{isArabic ? 'فتح الرابط' : 'Open'}</span>
-                      <ExternalLink className="w-3.5 h-3.5" />
-                    </div>
+                    {isArabic ? 'كيف أثبّت التطبيق؟' : 'How do I install the app?'}
                   </a>
+                </p>
+              )}
 
-                  {/* Copy Link Button */}
-                  <div className="pt-1">
-                    <button
-                      type="button"
-                      onClick={handleCopyLink}
-                      className="w-full flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-xl bg-neutral-100 dark:bg-zinc-900 border border-neutral-200 dark:border-zinc-800 hover:border-amber-500/40 text-neutral-700 dark:text-zinc-300 hover:text-white transition text-xs font-semibold cursor-pointer"
-                    >
-                      {copiedLink ? (
-                        <>
-                          <Check className="w-3.5 h-3.5 text-emerald-400" />
-                          <span className="text-emerald-400">{isArabic ? 'تم نسخ الرابط!' : 'Link Copied!'}</span>
-                        </>
-                      ) : (
-                        <>
-                          <Copy className="w-3.5 h-3.5 text-amber-400" />
-                          <span>{isArabic ? 'نسخ رابط الدفع' : 'Copy Payment Link'}</span>
-                        </>
-                      )}
-                    </button>
-                  </div>
-                </div>
-              </div>
-
+              {reviewReceipt && receiptImage && (
+                <p id="shared-receipt-note" role="status" className="rounded-xl p-3 text-sm bg-emerald-50 text-emerald-900 dark:bg-emerald-950 dark:text-emerald-100">
+                  {isArabic ? 'تم إرفاق الإيصال. راجع الحفلة والمبلغ قبل إرسال الطلب. لا تدفع مرة أخرى.' : 'Receipt attached. Check the event and amount before submitting. Do not pay again.'}
+                  {marketerCodeInput && marketerCodeStatus !== 'valid' && (isArabic ? ' أعد التحقق من كود المسوق.' : ' Verify your marketer code again.')}
+                </p>
+              )}
               {/* Receipt File Upload */}
               <div className="space-y-2">
                 <label className="text-sm font-medium text-neutral-700 dark:text-zinc-300 flex items-center gap-2">
@@ -689,7 +725,7 @@ export const BookingModal: React.FC = () => {
                         />
                         <button
                           type="button"
-                          onClick={() => setReceiptImage(null)}
+                          onClick={() => { setReviewReceipt(false); setReceiptImage(null); }}
                           className="absolute top-1 right-1 p-1 bg-black/70 hover:bg-black rounded-full text-neutral-700 dark:text-zinc-300 hover:text-white transition"
                         >
                           <X className="w-4 h-4" />
@@ -712,7 +748,7 @@ export const BookingModal: React.FC = () => {
                         <Camera className="w-6 h-6" />
                       </div>
                       <p className="text-sm font-sans text-neutral-700 dark:text-zinc-300">
-                        {isArabic ? 'اسحب صورتك هنا أو تصفح من الموبايل أو الكاميرا' : 'Drag screenshot here or browse from mobile / camera'}
+                        {isArabic ? 'اختر صورة إيصال الدفع أو صوّره بالكاميرا' : 'Choose a payment receipt image or take a photo of the receipt'}
                       </p>
                       <p className="text-xs text-neutral-400 dark:text-zinc-500 font-sans">
                         {isArabic ? 'يدعم الصور فقط (JPG, PNG, WEBP)' : 'Supports image formats only (JPG, PNG, WEBP)'}
@@ -729,7 +765,7 @@ export const BookingModal: React.FC = () => {
                 type="button"
                 disabled={!isFormValid || isSubmitting}
                 onClick={handleSubmit}
-                className="w-full py-3.5 bg-amber-500 hover:bg-amber-600 disabled:bg-neutral-200 dark:disabled:bg-zinc-800 disabled:opacity-50 disabled:text-neutral-400 dark:disabled:text-zinc-500 text-black font-bold rounded-xl transition flex items-center justify-center gap-2"
+                className="w-full py-3.5 bg-amber-500 hover:bg-amber-600 disabled:bg-neutral-200 dark:disabled:bg-zinc-800 disabled:text-neutral-600 dark:disabled:text-zinc-300 text-black font-bold rounded-xl transition flex items-center justify-center gap-2"
               >
                 {isSubmitting ? (
                   <>
@@ -746,6 +782,27 @@ export const BookingModal: React.FC = () => {
                   </>
                 )}
               </button>
+              {!nameOnlyBooking && (
+                <details
+                  className="text-sm text-zinc-700 dark:text-zinc-200"
+                  onToggle={e => {
+                    if (e.currentTarget.open) e.currentTarget.scrollIntoView({ block: 'nearest' });
+                  }}
+                >
+                  <summary className="list-none cursor-pointer text-center py-2 font-medium underline underline-offset-4 text-blue-700 dark:text-blue-300 marker:hidden [&::-webkit-details-marker]:hidden">
+                    {isArabic ? 'الاطلاع على سياسات الدفع والاسترداد' : 'View payment and refund policies'}
+                  </summary>
+                  <div className="rounded-xl bg-zinc-100 dark:bg-zinc-900 p-4 space-y-3 leading-relaxed">
+                    <p>{isArabic
+                      ? 'حوّل إجمالي الحجز عبر إنستاباي، ثم أرفق صورة إيصال التحويل وأرسل طلب الحجز.'
+                      : 'Pay the booking total via InstaPay, attach a screenshot of the receipt, then send your booking request.'}</p>
+                    <p>{policyText}</p>
+                    <p>{isArabic
+                      ? 'تُحذف صورة الإيصال نهائيًا بعد 24 ساعة من موعد الفعالية. احتفظ بلقطة شاشة للتذكرة وكود الدخول.'
+                      : 'The receipt image is permanently deleted 24 hours after the event. Keep a screenshot of your ticket and entry code.'}</p>
+                  </div>
+                </details>
+              )}
             </div>
           ) : (
             /* Success View: Ticket Graphics */
@@ -872,7 +929,7 @@ export const BookingModal: React.FC = () => {
               {/* Back to Home button */}
               <button
                 type="button"
-                onClick={() => setSelectedBookingEvent(null)}
+                onClick={closeBooking}
                 className="py-2.5 px-6 bg-neutral-200 dark:bg-zinc-800 hover:bg-zinc-700 dark:hover:bg-zinc-700 text-neutral-800 dark:text-zinc-200 hover:text-white rounded-xl text-sm transition font-sans font-medium"
               >
                 {isArabic ? 'العودة للصفحة الرئيسية' : 'Return to Home Page'}
