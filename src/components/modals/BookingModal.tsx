@@ -620,7 +620,7 @@ export const BookingModal: React.FC = () => {
                         <Camera className="w-6 h-6" />
                       </div>
                       <p className="text-sm font-sans text-neutral-700 dark:text-zinc-300">
-                        {isArabic ? 'اسحب صورتك هنا أو تصفح من الموبايل أو الكاميرا' : 'Drag screenshot here or browse from mobile / camera'}
+                        {isArabic ? 'اختر صورة إيصال الدفع أو صوّره بالكاميرا' : 'Choose a payment receipt image or take a photo of the receipt'}
                       </p>
                       <p className="text-xs text-neutral-400 dark:text-zinc-500 font-sans">
                         {isArabic ? 'يدعم الصور فقط (JPG, PNG, WEBP)' : 'Supports image formats only (JPG, PNG, WEBP)'}
