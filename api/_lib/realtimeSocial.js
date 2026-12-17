@@ -1,3 +1,5 @@
+import { getDatabaseWithUrl } from 'firebase-admin/database';
+import { streamCounts } from './socialStream.js';
 import JSON5 from 'json5';
 import { createHash } from 'node:crypto';
 import { getAdminApp } from './firebaseAdmin.js';
@@ -74,7 +76,8 @@ async function connect(preview) {
     }) };
   }
   await check.promise.catch(error => { checkUntil = 0; throw error; });
-  return { request, area };
+  return { request, area, databaseUrl: config.query
+    ? 'https://demo-cityeve-ad-reports-default-rtdb.firebaseio.com' : config.url };
 }
 
 function empty() {
@@ -102,10 +105,11 @@ function apply(state, key, uid, action, value) {
 }
 
 export async function realtimeSocial(eventId, edition, preview, uid) {
-  const { request, area } = await connect(preview);
+  const { request, area, databaseUrl } = await connect(preview);
   const base = 'cityeve/' + area + '/' + hash(eventId);
   const path = base + '/' + (edition || 'original');
   const key = uid && hash(JSON.stringify([eventId, edition || '', uid]));
+  const counters = () => getDatabaseWithUrl(databaseUrl, getAdminApp()).ref(path + '/counts');
   const read = async child => (await request(path + '/' + child)).json();
   const result = (counts, member) => ({ ...counts, reaction: member?.reaction || null, joined: !!member?.joined });
 
@@ -131,7 +135,23 @@ export async function realtimeSocial(eventId, edition, preview, uid) {
 
   return {
     commit,
-    async probe() { await read('counts'); },
+    async probe() {
+      const ref = counters();
+      await new Promise((resolve, reject) => {
+        const timer = setTimeout(() => finish(Error('RTDB_TIMEOUT')), 10000);
+        function finish(error) {
+          clearTimeout(timer);
+          ref.off('value', ready);
+          if (error) reject(error); else resolve();
+        }
+        function ready() { finish(); }
+        ref.on('value', ready, finish);
+      });
+    },
+    async live(req, res) {
+      const member = key && await read('members/' + key);
+      return streamCounts(req, res, counters(), member);
+    },
     async summary() {
       const [counts, member] = await Promise.all([read('counts'), key && read('members/' + key)]);
       return result(counts || empty().counts, member);

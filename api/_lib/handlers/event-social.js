@@ -31,9 +31,9 @@ export default async function eventSocial(req, res) {
   if (req.method === 'GET' && process.env.VERCEL_ENV === 'preview' && req.query?.status === 'totals') {
     try {
       await (await realtimeSocial('healthcheck', undefined, true)).probe();
-      return res.json({ totals: 'realtime', private: true });
+      return res.json({ totals: 'realtime', private: true, listener: true });
     } catch (error) {
-      const reason = /^RTDB_(RULES|UNAVAILABLE|[0-9]{3})$/.test(error.message)
+      const reason = /^RTDB_(RULES|UNAVAILABLE|TIMEOUT|[0-9]{3})$/.test(error.message)
         ? error.message : error instanceof SyntaxError ? 'RULE_FORMAT' : error.name;
       return res.status(503).json({ totals: 'unavailable', reason });
     }
@@ -63,6 +63,7 @@ export default async function eventSocial(req, res) {
       if (!matches(ad)) return action === 'summary' ? res.json(inactive) : fail(409);
       try {
         const social = await realtimeSocial(eventId, edition, preview, uid);
+        if (action === 'summary' && req.body.live === true) return await social.live(req, res);
         if (action === 'summary') return res.json(await social.summary());
         if (action === 'people') return res.json(await people(db, await social.people(cursor)));
         return res.json(await social.commit(action, value, async () => {
