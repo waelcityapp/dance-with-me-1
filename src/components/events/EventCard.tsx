@@ -15,7 +15,7 @@ import { formatDate, getDaysRemainingBeforeExpiry } from '../../utils/dateUtils'
 import { isGoogleDriveUrl, getGoogleDrivePreviewUrl, getSafePlayableVideoUrl } from '../../lib/mediaUtils';
 import { FullscreenVideoModal } from './FullscreenVideoModal';
 import { EventImageLightboxModal } from './EventImageLightboxModal';
-import { BroadcastPushModal } from '../modals/BroadcastPushModal';
+import { useBroadcast } from '../modals/BroadcastPushModal';
 import { recordAdReportAction, useAdReportVisit } from '../../lib/adReporting';
 import { logAnalyticsEvent } from '../../lib/firebase';
 import { getVideoLimitMessage, getVideoViewerKey, reserveVideoPlay } from '../../lib/videoPlaybackLimit';
@@ -80,7 +80,7 @@ export const EventCard: React.FC<EventCardProps> = ({ event, index, onOpenMap, o
   const [imageAspectRatioClass, setImageAspectRatioClass] = useState('aspect-[16/10]');
   const [showAdminTools, setShowAdminTools] = useState(false);
   const [isDescExpanded, setIsDescExpanded] = useState(false);
-  const [isBroadcastModalOpen, setIsBroadcastModalOpen] = useState(false);
+  const openBroadcast = useBroadcast();
   const [isLightboxOpen, setIsLightboxOpen] = useState(false);
 
   useEffect(() => {
@@ -325,7 +325,7 @@ export const EventCard: React.FC<EventCardProps> = ({ event, index, onOpenMap, o
               onClick={(e) => {
                 e.stopPropagation();
                 e.preventDefault();
-                setIsBroadcastModalOpen(true);
+                openBroadcast(event);
               }}
               className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-tr from-amber-600 to-amber-500 hover:from-amber-500 hover:to-amber-400 text-neutral-950 shadow-md transition-all border border-amber-400/50 hover:scale-105 active:scale-95 cursor-pointer"
               title={lang === 'ar' ? 'بث إشعار فوري لشاشات الموبايل (مثل الواتساب 📱)' : 'Broadcast Push Notification to Mobile Screens'}
@@ -592,7 +592,7 @@ export const EventCard: React.FC<EventCardProps> = ({ event, index, onOpenMap, o
               onClick={(e) => {
                 e.stopPropagation();
                 e.preventDefault();
-                setIsBroadcastModalOpen(true);
+                openBroadcast(event);
               }}
               className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-400 text-neutral-950 font-black text-xs shadow-md transition-all hover:scale-105 active:scale-95 cursor-pointer shrink-0"
               title={lang === 'ar' ? 'إرسال إشعار فوري لجميع المستخدمين على شاشات الموبايل' : 'Broadcast to all user mobile screens'}
@@ -799,12 +799,6 @@ export const EventCard: React.FC<EventCardProps> = ({ event, index, onOpenMap, o
         videoId={event.id}
         viewerKey={isAdPreview ? undefined : viewerKey}
         initialPlaybackCounted={playbackCountedRef.current}
-      />
-      {/* Broadcast Push Modal for Admins */}
-      <BroadcastPushModal
-        isOpen={isBroadcastModalOpen}
-        onClose={() => setIsBroadcastModalOpen(false)}
-        event={event}
       />
       {/* Event Image Fullscreen Lightbox Modal */}
       <EventImageLightboxModal

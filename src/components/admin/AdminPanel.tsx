@@ -1,12 +1,12 @@
-import { generalAlertId, isStaffAlert } from '../../../shared/publicNotifications.js';
+import { isStaffAlert } from '../../../shared/publicNotifications.js';
 import { GoogleAnalyticsReport } from './GoogleAnalyticsReport';
 import { OfferFields, OfferPrice, offerWarning, type OfferInput } from '../BookingOffer';
 import { ticketOffer, offerIssue } from '../../../shared/approvalBooking.js';
 import { PublicNotifications } from './PublicNotifications';
 import { adminApi } from '../../lib/adminAlerts';
 import { AdminDevice } from './AdminDevice';
-import { broadcastReport } from '../../../shared/broadcastReport.js';
-import { BroadcastReport } from '../BroadcastReport';
+import { BroadcastHistory } from './BroadcastHistory';
+import { useBroadcast } from '../modals/BroadcastPushModal';
 import { useAdTranslation } from '../events/useAdTranslation';
 import { AdLanguageSelect } from '../events/AdLanguageSelect';
 import type { AdContentLanguage } from '../../types';
@@ -99,7 +99,6 @@ import {
 } from '../../lib/firebase';
 
 import { compressImage, uploadToCloudinary, deleteFromCloudinary } from '../../utils/cloudinary';
-import { sendBroadcastPushNotification, getPushSubscribersCount, playNotificationChime } from '../../lib/pushNotifications';
 import { loadAdChangeRequests, reviewAdChangeRequest, loadAdLifecycleInventory, reserveAdReference, auditAdReference, scanAdLifecyclePage, auditMediaOwnership } from '../../lib/adChangeRequests';
 import { type BookingChoice, getAdSubmissionReviewKind, reviewAdSubmission } from '../../lib/reviewAdSubmission';
 
@@ -180,8 +179,7 @@ export const AdminPanel: React.FC = () => {
   const [userSearchQuery, setUserSearchQuery] = useState<string>('');
   const [usersError, setUsersError] = useState<string | null>(null);
 
-  // Send Notifications States
-  const [notifTitleAr, setNotifTitleAr] = useState('');
+  const openBroadcast = useBroadcast();
   useEffect(() => {
     const key = new URLSearchParams(location.search).get('adminAlert');
     if (!user?.isAdmin || !isAdminUnlocked || !key) return;
@@ -223,19 +221,6 @@ export const AdminPanel: React.FC = () => {
     });
     return () => { cancelled = true; clearInterval(timer); };
   }, [user?.isAdmin, isAdminUnlocked]);
-
-  const [notifTitleEn, setNotifTitleEn] = useState('');
-  const [notifMessageAr, setNotifMessageAr] = useState('');
-  const [notifMessageEn, setNotifMessageEn] = useState('');
-  const [notifType, setNotifType] = useState<'system' | 'new_party' | 'course_alert' | 'trip' | 'expiry_warning'>('system');
-  const [report, setReport] = useState<ReturnType<typeof broadcastReport> | null>(null);
-  const [notifSending, setNotifSending] = useState(false);
-  const [sendMobilePush, setSendMobilePush] = useState(true);
-  const [pushSubscribersCount, setPushSubscribersCount] = useState<number>(0);
-
-  useEffect(() => {
-    getPushSubscribersCount().then(count => setPushSubscribersCount(count));
-  }, []);
 
   useEffect(() => {
     if (!changesRequested || !user?.isAdmin) return;
@@ -1624,49 +1609,6 @@ export const AdminPanel: React.FC = () => {
     a.click();
     document.body.removeChild(a);
     URL.revokeObjectURL(url);
-  };
-
-  const handleSendNotification = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!notifTitleAr || !notifTitleEn || !notifMessageAr || !notifMessageEn) {
-      alert(lang === 'ar' ? 'يرجى ملء جميع الحقول المطلوبة' : 'Please fill all required fields');
-      return;
-    }
-    setReport(null);
-    setNotifSending(true);
-    try {
-      const notificationId = generalAlertId();
-      const saved = await saveNotificationToFirestore({
-        id: notificationId,
-        publicAnnouncement: true,
-        titleAr: notifTitleAr,
-        titleEn: notifTitleEn,
-        messageAr: notifMessageAr,
-        messageEn: notifMessageEn,
-        type: notifType,
-        date: new Date().toISOString(),
-        read: false
-      });
-
-      const push = sendMobilePush ? await sendBroadcastPushNotification({
-        titleAr: notifTitleAr, titleEn: notifTitleEn,
-        bodyAr: notifMessageAr, bodyEn: notifMessageEn, tag: notificationId,
-        url: '/'
-      }) : null;
-      const outcome = broadcastReport(saved, push, lang);
-      setReport(outcome);
-      if (outcome.status !== 'success') return;
-      playNotificationChime();
-      setNotifTitleAr('');
-      setNotifTitleEn('');
-      setNotifMessageAr('');
-      setNotifMessageEn('');
-    } catch (err) {
-      console.error('Error sending notification:', err);
-      alert(lang === 'ar' ? 'حدث خطأ أثناء إرسال الإشعار' : 'Error sending notification');
-    } finally {
-      setNotifSending(false);
-    }
   };
 
   return (
@@ -7310,129 +7252,18 @@ export const AdminPanel: React.FC = () => {
                 {lang === 'ar' ? '🔔 إرسال تنبيهات لجميع الأعضاء' : '🔔 Send Alerts to All Members'}
               </h3>
               <p className="text-sm text-neutral-400">
-                {lang === 'ar' ? 'الإشعار سيظهر فوراً في جرس التنبيهات أعلى الموقع لجميع المستخدمين.' : 'Notification will appear immediately in the top bell icon for all users.'}
+                {lang === 'ar' ? 'راجع التنبيه قبل نشره في الجرس، واختر إرسال نسخة للأجهزة.' : 'Review the bell alert and optionally send it to devices.'}
               </p>
             </div>
           </div>
 
           <PublicNotifications items={notifications} lang={lang} confirm={triggerConfirm} />
 
-          <form onSubmit={handleSendNotification} className="bg-neutral-900 border border-white/5 p-6 rounded-3xl shadow-xl space-y-6 relative overflow-hidden">
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-              <div className="space-y-2">
-                <label className="text-sm font-bold text-neutral-300">{lang === 'ar' ? 'عنوان الإشعار (عربي) *' : 'Title (Arabic) *'}</label>
-                <input
-                  type="text"
-                  required
-                  value={notifTitleAr}
-                  onChange={(e) => setNotifTitleAr(e.target.value)}
-                  className="w-full bg-neutral-950 border border-neutral-800 rounded-xl px-4 py-3 text-white focus:outline-none focus:border-amber-500 transition-colors"
-                  placeholder={lang === 'ar' ? 'مثال: خصم جديد على الحفلات' : 'Example: New discount on events'}
-                />
-              </div>
-              <div className="space-y-2">
-                <label className="text-sm font-bold text-neutral-300">{lang === 'ar' ? 'عنوان الإشعار (إنجليزي) *' : 'Title (English) *'}</label>
-                <input
-                  type="text"
-                  required
-                  value={notifTitleEn}
-                  onChange={(e) => setNotifTitleEn(e.target.value)}
-                  className="w-full bg-neutral-950 border border-neutral-800 rounded-xl px-4 py-3 text-white focus:outline-none focus:border-amber-500 transition-colors"
-                  placeholder={lang === 'ar' ? 'مثال: New Party Discount' : 'Example: New Party Discount'}
-                  dir="ltr"
-                />
-              </div>
-              <div className="space-y-2">
-                <label className="text-sm font-bold text-neutral-300">{lang === 'ar' ? 'محتوى الإشعار (عربي) *' : 'Message (Arabic) *'}</label>
-                <textarea
-                  required
-                  rows={3}
-                  value={notifMessageAr}
-                  onChange={(e) => setNotifMessageAr(e.target.value)}
-                  className="w-full bg-neutral-950 border border-neutral-800 rounded-xl px-4 py-3 text-white focus:outline-none focus:border-amber-500 transition-colors resize-none"
-                  placeholder={lang === 'ar' ? 'اكتب تفاصيل الإشعار هنا...' : 'Type notification details here...'}
-                />
-              </div>
-              <div className="space-y-2">
-                <label className="text-sm font-bold text-neutral-300">{lang === 'ar' ? 'محتوى الإشعار (إنجليزي) *' : 'Message (English) *'}</label>
-                <textarea
-                  required
-                  rows={3}
-                  value={notifMessageEn}
-                  onChange={(e) => setNotifMessageEn(e.target.value)}
-                  className="w-full bg-neutral-950 border border-neutral-800 rounded-xl px-4 py-3 text-white focus:outline-none focus:border-amber-500 transition-colors resize-none"
-                  placeholder={lang === 'ar' ? 'Type notification details here...' : 'Type notification details here...'}
-                  dir="ltr"
-                />
-              </div>
-              
-              <div className="space-y-2 md:col-span-2">
-                <label className="text-sm font-bold text-neutral-300">{lang === 'ar' ? 'نوع الإشعار (يحدد الأيقونة واللون)' : 'Notification Type (determines icon & color)'}</label>
-                <select
-                  value={notifType}
-                  onChange={(e) => setNotifType(e.target.value as any)}
-                  className="w-full bg-neutral-950 border border-neutral-800 rounded-xl px-4 py-3 text-white focus:outline-none focus:border-amber-500 transition-colors"
-                >
-                  <option value="system">{lang === 'ar' ? 'تنبيه نظام عام (رمادي)' : 'General System (Gray)'}</option>
-                  <option value="new_party">{lang === 'ar' ? 'حفلة جديدة (بنفسجي)' : 'New Party (Purple)'}</option>
-                  <option value="course_alert">{lang === 'ar' ? 'تنبيه كورس (أزرق)' : 'Course Alert (Blue)'}</option>
-                  <option value="trip">{lang === 'ar' ? 'رحلة / مهرجان (أخضر)' : 'Trip / Festival (Green)'}</option>
-                  <option value="expiry_warning">{lang === 'ar' ? 'تنبيه هام / انتهاء (أصفر)' : 'Warning / Expiry (Yellow)'}</option>
-                </select>
-              </div>
-
-              {/* Mobile Push Notification Broadcast Switch */}
-              <div className="md:col-span-2 bg-neutral-950/60 border border-amber-500/20 rounded-2xl p-4 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
-                <div className="flex items-center gap-3">
-                  <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-amber-500/10 border border-amber-500/20 text-amber-400 shrink-0">
-                    <Smartphone className="h-5 w-5" />
-                  </div>
-                  <div>
-                    <div className="flex items-center gap-2">
-                      <span className="font-bold text-white text-sm">
-                        {lang === 'ar' ? 'إرسال إشعار فوري لشاشات الهواتف (Web Push)' : 'Broadcast Live Phone Push Notification'}
-                      </span>
-                      <span className="text-[10px] bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 font-bold px-2 py-0.5 rounded-full">
-                        {lang === 'ar' ? `${pushSubscribersCount} مشترك مسجل` : `${pushSubscribersCount} subscribers`}
-                      </span>
-                    </div>
-                    <p className="text-xs text-neutral-400">
-                      {lang === 'ar' ? 'يصل مباشرة على شاشة قفل الموبايل مع رنة مميزة واهتزاز حتى لو التطبيق مغلق' : 'Reaches user lock screens with custom chime & vibration even if app is closed'}
-                    </p>
-                  </div>
-                </div>
-
-                <label className="relative inline-flex items-center cursor-pointer shrink-0">
-                  <input
-                    type="checkbox"
-                    checked={sendMobilePush}
-                    onChange={(e) => setSendMobilePush(e.target.checked)}
-                    className="sr-only peer"
-                  />
-                  <div className="w-11 h-6 bg-neutral-800 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-amber-500"></div>
-                </label>
-              </div>
-            </div>
-            
-            {report && <BroadcastReport report={report} />}
-            <button
-              type="submit"
-              disabled={notifSending}
-              className="w-full py-4 rounded-xl font-black text-lg bg-amber-500 text-neutral-950 hover:bg-amber-400 active:scale-95 transition-all disabled:opacity-50 flex items-center justify-center gap-2 shadow-lg shadow-amber-500/20 mt-4"
-            >
-              {notifSending ? (
-                <>
-                  <RefreshCw className="h-5 w-5 animate-spin" />
-                  <span>{lang === 'ar' ? 'جاري الإرسال...' : 'Sending...'}</span>
-                </>
-              ) : (
-                <>
-                  <Bell className="h-5 w-5" />
-                  <span>{lang === 'ar' ? 'إرسال الإشعار لجميع الأعضاء الآن' : 'Broadcast to All Members Now'}</span>
-                </>
-              )}
-            </button>
-          </form>
+          <button type="button" onClick={() => openBroadcast(null)}
+            className="w-full py-4 rounded-xl font-bold bg-amber-400 text-zinc-950 hover:bg-amber-300 flex items-center justify-center gap-2">
+            <Bell size={20}/>{lang === 'ar' ? 'إنشاء تنبيه عام' : 'Create general alert'}
+          </button>
+          <BroadcastHistory ar={lang === 'ar'} />
         </div>
       )}
 

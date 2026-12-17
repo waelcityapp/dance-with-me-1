@@ -779,6 +779,8 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       triggerPushToast(incoming[0]);
       if (deviceAlertsEnabled()) {
         for (const item of incoming) {
+          // Managed broadcasts use Web Push only, including the sender's device.
+          if (item.managedPush) continue;
           void showNotificationItem(item, viewer.lang);
         }
       }

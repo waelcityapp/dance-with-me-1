@@ -210,6 +210,7 @@ export interface UserProfile {
 }
 
 export interface NotificationItem {
+  managedPush?: boolean;
   adminTarget?: { kind: 'change' | 'booking' | 'support' | 'ad'; key: string };
   id: string;
   publicAnnouncement?: boolean;

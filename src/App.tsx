@@ -27,6 +27,7 @@ import { BookingModal } from './components/modals/BookingModal';
 import { CustomAlertModal } from './components/modals/CustomAlertModal';
 import { CustomConfirmModal } from './components/modals/CustomConfirmModal';
 import { PushPermissionPrompt } from './components/pwa/PushPermissionPrompt';
+import { BroadcastProvider } from './components/modals/BroadcastPushModal';
 import { FloatingNotificationBanner } from './components/pwa/FloatingNotificationBanner';
 import { AdViewsDetailsModal } from './components/modals/AdViewsDetailsModal';
 import { AdReportPage } from './components/admin/AdReportPage';
@@ -526,7 +527,7 @@ const AppContent: React.FC = () => {
 export default function App() {
   return (
     <AppProvider>
-      <AppContent />
+      <BroadcastProvider><AppContent /></BroadcastProvider>
     </AppProvider>
   );
 }

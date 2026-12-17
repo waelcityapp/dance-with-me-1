@@ -1,3 +1,4 @@
+import { campaign } from '../broadcastCampaign.js';
 import { deliverPush } from '../pushRetry.js';
 import { createHash } from 'node:crypto';
 import webPush from 'web-push';
@@ -95,7 +96,7 @@ export function createPushHandlers({ getDb = getAdminDb, verifyUser = verifyRequ
   async function broadcast(req, res, db) {
     const { enabled, broadcast: allowed, publicKey, privateKey } = getConfig();
     if (!enabled || !allowed || !publicKey || !privateKey) return res.status(503).json({ error: 'PUSH_DISABLED' });
-    const { title, body, titleEn, bodyEn, titleAr, bodyAr, url, image, eventId, tag } = req.body || {};
+    const { eventId, tag } = req.body || {};
     if (eventId !== undefined && (typeof eventId !== 'string' || !eventId || eventId.length > 150 || /[\/\\]/.test(eventId))) {
       return res.status(400).json({ error: 'INVALID_EVENT_ID' });
     }
@@ -104,6 +105,11 @@ export function createPushHandlers({ getDb = getAdminDb, verifyUser = verifyRequ
     if (eventId && tag === `notif-new-${eventId}` && event.adType !== 'vip') {
       return res.status(400).json({ error: 'VIP_REQUIRED' });
     }
+    return res.status(200).json(await deliver(db, req.body, event, { subject: 'mailto:support@cityeve.online', publicKey, privateKey }));
+  }
+
+  async function deliver(db, payloadData, event, vapid) {
+    const { title, body, titleEn, bodyEn, titleAr, bodyAr, url, image, eventId, tag } = payloadData;
     const subscribers = new Map();
     const snapshot = await db.collection(subscribersCollection).get();
     for (const doc of snapshot.docs) {
@@ -116,7 +122,6 @@ export function createPushHandlers({ getDb = getAdminDb, verifyUser = verifyRequ
       }
     }
     const boundedText = (value, fallback) => typeof value === 'string' && value.trim() ? value.trim().slice(0, 240) : fallback;
-    const vapid = { subject: 'mailto:support@cityeve.online', publicKey, privateKey };
     const queue = [...subscribers.values()].filter(item => item.active && (
       !event || (item.language ? eventSupportsLanguage(event, item.language)
         : eventSupportsLanguage(event, 'ar') && eventSupportsLanguage(event, 'en'))
@@ -142,12 +147,12 @@ export function createPushHandlers({ getDb = getAdminDb, verifyUser = verifyRequ
         } catch (error) {
           failCount++;
           if (error.statusCode === 404 || error.statusCode === 410) {
-            await item.ref.set({ active: false }, { merge: true });
+            await item.ref.set({ active: false }, { merge: true }).catch(() => console.warn('Push endpoint cleanup failed'));
           }
         }
       }));
     }
-    return res.status(200).json({ success: sentCount > 0 && failCount === 0, sentCount, failCount, totalSubscribers: queue.length });
+    return { success: sentCount > 0 && failCount === 0, sentCount, failCount, totalSubscribers: queue.length };
   }
 
   return {
@@ -159,10 +164,17 @@ export function createPushHandlers({ getDb = getAdminDb, verifyUser = verifyRequ
     },
     '/push-subscribe': (req, res) => changeSubscription(req, res, true),
     '/push-unsubscribe': (req, res) => changeSubscription(req, res, false),
-    '/push-stats': (req, res) => req.method !== 'GET' ? res.status(405).end()
+    '/push-campaigns': (req, res) => req.method !== 'POST' ? res.status(405).end()
       : adminOnly(req, res, async db => {
-        const count = await db.collection(subscribersCollection).where('active', '==', true).count().get();
-        return res.status(200).json({ success: true, count: count.data().count });
+        res.setHeader('Cache-Control', 'private, no-store');
+        const { enabled, broadcast: allowed, publicKey, privateKey } = getConfig();
+        const preview = subscribersCollection === 'push_subscribers_preview';
+        const outcome = await campaign(db, req.body || {}, {
+          preview, enabled: !!(enabled && allowed && publicKey && privateKey),
+          count: async () => (await db.collection(subscribersCollection).where('active', '==', true).count().get()).data().count,
+          deliver: (data, event) => deliver(db, data, event, { subject: 'mailto:support@cityeve.online', publicKey, privateKey }),
+        });
+        return res.status(outcome.error ? 409 : 200).json(outcome);
       }),
     '/send-push': (req, res) => req.method !== 'POST' ? res.status(405).end()
       : adminOnly(req, res, db => broadcast(req, res, db)),
