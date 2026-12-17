@@ -5,7 +5,7 @@ import { byName } from '../../../shared/approvalBooking.js';
 import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'motion/react';
 import { 
-  X, User, Phone, Users, CheckCircle, Copy, Check, Upload, 
+  X, User, Phone, Users, CheckCircle, Upload,
   Camera, Ticket, QrCode, AlertTriangle, Info, Calendar, Clock, ExternalLink
 } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
@@ -27,9 +27,7 @@ export const BookingModal: React.FC = () => {
   const [receiptImage, setReceiptImage] = useState<string | null>(null);
   const [isDragging, setIsDragging] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const [copied, setCopied] = useState(false);
   const [bookingResult, setBookingResult] = useState<any | null>(null);
-  const [copiedLink, setCopiedLink] = useState(false);
   const [marketerCodeInput, setMarketerCodeInput] = useState('');
   const [marketerCodeStatus, setMarketerCodeStatus] = useState<'idle' | 'checking' | 'valid' | 'invalid'>('idle');
   const [customerDiscount, setCustomerDiscount] = useState(0);
@@ -59,7 +57,6 @@ export const BookingModal: React.FC = () => {
       setReceiptImage(null);
       setBookingResult(null);
       setIsSubmitting(false);
-      setCopiedLink(false);
       setMarketerCodeInput('');
       setMarketerCodeStatus('idle');
       setCustomerDiscount(0);
@@ -136,7 +133,6 @@ export const BookingModal: React.FC = () => {
   const isFormValid = !needsConsent && (nameOnlyBooking || (basePrice > 0 && receiptImage !== null && isMarketerCodeValid)) && isNameValid && isPhoneValid && !isSubmitting;
 
   const INSTAPAY_LINK = 'https://ipn.eg/S/wael1011/instapay/2dvaYQ';
-  const INSTAPAY_HANDLE = 'wael1011@instapay';
 
   const handleVerifyMarketerCode = async () => {
     const code = marketerCodeInput.trim().toUpperCase();
@@ -157,12 +153,6 @@ export const BookingModal: React.FC = () => {
       setQuoteWarning(true);
       setMarketerCodeStatus('invalid');
     }
-  };
-
-  const handleCopyLink = () => {
-    navigator.clipboard.writeText(INSTAPAY_LINK);
-    setCopiedLink(true);
-    setTimeout(() => setCopiedLink(false), 2000);
   };
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -255,7 +245,7 @@ export const BookingModal: React.FC = () => {
 
     const confirmMessage = nameOnlyBooking
       ? (isArabic ? 'هل تريد إرسال طلب الحجز باسمك ورقم هاتفك وعدد الأفراد؟ لا يوجد سعر أو طلب دفع لهذا الحجز حالياً.' : 'Send your booking request with your name, phone and number of people? No price or payment is requested at this stage.')
-      : [policyTitle, policyText, isArabic ? 'هل توافق على الشروط وتريد إرسال طلب الحجز؟' : 'Do you agree to these terms and want to send your request?'].join('\n\n');
+      : (isArabic ? 'هل توافق على سياسات الدفع والاسترداد وتريد إرسال طلب الحجز؟' : 'Do you agree to the payment and refund policies and want to send your booking request?');
 
     const confirmed = await triggerConfirm(confirmMessage);
     if (!confirmed || lostOffer()) {
@@ -302,7 +292,6 @@ export const BookingModal: React.FC = () => {
   };
 
   const isArabic = lang === 'ar';
-  const policyTitle = isArabic ? 'الإلغاء والاسترداد' : 'Cancellation and refunds';
   const policyText = isArabic
     ? 'يمكنك الإلغاء قبل بدء الفعالية بأكثر من 48 ساعة واسترداد المبلغ بعد خصم 5% من إجمالي الحجز كرسوم تحويل وإدارة. إذا تبقّت 48 ساعة أو أقل، لا يمكن الإلغاء أو استرداد المبلغ.'
     : 'Cancel more than 48 hours before the event for a refund minus a 5% transfer and administration fee on the booking total. With 48 hours or less remaining, cancellations and refunds are unavailable.';
@@ -401,7 +390,7 @@ export const BookingModal: React.FC = () => {
               <div className="space-y-2">
                 <label htmlFor="booking-name" className="text-sm font-medium text-neutral-700 dark:text-zinc-300 flex items-center gap-2">
                   <User className="w-4 h-4 text-amber-500" />
-                  {isArabic ? 'الاسم كما في البطاقة' : 'Full name as on ID'}
+                  {isArabic ? 'الاسم ثنائي' : 'First and last name'}
                   <span className="text-red-500">*</span>
                 </label>
                 <div className="relative">
@@ -410,7 +399,7 @@ export const BookingModal: React.FC = () => {
                     required
                     value={name}
                     onChange={(e) => setName(e.target.value)}
-                    placeholder={isArabic ? 'اكتب اسمك بالكامل' : 'Enter your full name'}
+                    placeholder={isArabic ? 'اكتب اسمك الثنائي' : 'Enter your first and last name'}
                     className="w-full p-3 pl-4 pr-4 bg-white dark:bg-zinc-950 border border-neutral-200 dark:border-zinc-800 rounded-xl text-neutral-900 dark:text-zinc-100 placeholder-neutral-500 dark:placeholder-zinc-400 focus:outline-none focus:ring-2 focus:ring-amber-500 transition text-base"
                   />
                 </div>
@@ -564,87 +553,15 @@ export const BookingModal: React.FC = () => {
               </div>
 
               {!nameOnlyBooking && (<>
-              <aside className="flex gap-2.5 rounded-xl bg-zinc-100 dark:bg-zinc-900 p-3 text-sm leading-relaxed text-zinc-700 dark:text-zinc-200">
-                <Info className="size-5 shrink-0 mt-0.5" />
-                <div>
-                  <h5 className="font-bold mb-1">{policyTitle}</h5>
-                  <p>{policyText}</p>
-                </div>
-              </aside>
-              {/* Payment Details */}
-              <div className="p-4 bg-amber-50/70 dark:bg-amber-950/20 border border-amber-200 dark:border-amber-900/40 rounded-2xl space-y-3.5">
-                <div className="flex gap-2.5">
-                  <Info className="w-5 h-5 text-amber-500 shrink-0 mt-0.5" />
-                  <div>
-                    <h5 className="text-sm font-bold text-neutral-800 dark:text-zinc-200">
-                      {isArabic ? 'تعليمات الدفع والتحويل' : 'Payment & Transfer Instructions'}
-                    </h5>
-                    <p className="text-sm text-neutral-700 dark:text-zinc-300 mt-1 leading-relaxed">
-                      {isArabic 
-                        ? 'حوّل إجمالي الحجز عبر إنستاباي باستخدام الرابط أدناه أو انسخه، ثم أرفق صورة الإيصال وأرسل طلب الحجز.'
-                        : 'The payment method currently available is InstaPay. Click the button below to pay directly on InstaPay or copy the payment link, then attach the receipt screenshot below:'}
-                    </p>
-                    <div className="mt-2.5 p-2.5 bg-amber-100/70 dark:bg-amber-500/10 border border-amber-200 dark:border-amber-500/20 rounded-xl text-[11px] text-amber-800 dark:text-amber-300 leading-relaxed flex gap-2 items-start">
-                      <span className="text-sm">⚠️</span>
-                      <span>
-                        {isArabic
-                          ? 'تنبيه هام: لخصوصيتك وتوفير مساحة على قاعدة البيانات، سيتم حذف صورة إيصال التحويل نهائياً بعد 24 ساعة من تاريخ الحفلة. يرجى حفظ لقطة شاشة (Screenshot) للتذكرة وكود الدخول الخاص بك.'
-                          : 'Important: To ensure privacy and save space, the transfer receipt will be permanently deleted 24 hours after the event. Please keep a screenshot of your digital ticket and entry code.'}
-                      </span>
-                    </div>
-                  </div>
-                </div>
-
-                {/* InstaPay Direct Pay & Copy Box */}
-                <div className="p-3.5 bg-white dark:bg-zinc-950/90 border border-amber-500/30 rounded-2xl space-y-3 shadow-inner">
-                  {/* Direct Link Button */}
-                  <a
-                    href={INSTAPAY_LINK}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="group relative flex flex-wrap gap-2 items-center justify-between p-3 rounded-xl bg-gradient-to-r from-amber-500/15 via-amber-500/10 to-transparent border border-amber-500/40 hover:border-amber-400 transition-all hover:bg-amber-500/20 text-right"
-                  >
-                    <div className="flex items-center gap-2.5">
-                      <div className="w-8 h-8 rounded-lg bg-amber-500 text-neutral-950 flex items-center justify-center font-black text-xs shrink-0 shadow-sm group-hover:scale-105 transition-transform">
-                        ⚡
-                      </div>
-                      <div>
-                        <span className="block break-words text-xs sm:text-sm font-bold text-neutral-900 dark:text-white group-hover:text-amber-700 dark:group-hover:text-amber-300 transition-colors">
-                          {isArabic ? 'التحويل إلى' : 'Pay'} <span className="text-amber-900 dark:text-amber-300 [overflow-wrap:anywhere]" dir="ltr">{INSTAPAY_HANDLE}</span>
-                        </span>
-                        <span className="block text-[10px] text-neutral-500 dark:text-zinc-400 font-medium tracking-wide">
-                          Powered by InstaPay
-                        </span>
-                      </div>
-                    </div>
-                    <div className="flex items-center gap-1 text-xs text-amber-900 dark:text-amber-300 bg-amber-500/10 px-2 py-1 rounded-lg border border-amber-500/20 group-hover:bg-amber-500 group-hover:text-neutral-950 transition-all shrink-0">
-                      <span className="text-[11px] font-bold">{isArabic ? 'فتح الرابط' : 'Open'}</span>
-                      <ExternalLink className="w-3.5 h-3.5" />
-                    </div>
-                  </a>
-
-                  {/* Copy Link Button */}
-                  <div className="pt-1">
-                    <button
-                      type="button"
-                      onClick={handleCopyLink}
-                      className="w-full flex items-center justify-center gap-1.5 py-2.5 px-3 rounded-xl bg-neutral-100 dark:bg-zinc-900 border border-neutral-200 dark:border-zinc-800 hover:border-amber-500/40 text-neutral-700 dark:text-zinc-300 hover:text-white transition text-xs font-semibold cursor-pointer"
-                    >
-                      {copiedLink ? (
-                        <>
-                          <Check className="w-3.5 h-3.5 text-emerald-400" />
-                          <span className="text-emerald-400">{isArabic ? 'تم نسخ الرابط!' : 'Link Copied!'}</span>
-                        </>
-                      ) : (
-                        <>
-                          <Copy className="w-3.5 h-3.5 text-amber-400" />
-                          <span>{isArabic ? 'نسخ رابط الدفع' : 'Copy Payment Link'}</span>
-                        </>
-                      )}
-                    </button>
-                  </div>
-                </div>
-              </div>
+              <a
+                href={INSTAPAY_LINK}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="flex items-center justify-center gap-2 rounded-xl bg-violet-800 hover:bg-violet-900 text-white py-3.5 font-bold transition"
+              >
+                {isArabic ? 'الدفع بإنستاباي' : 'Pay with InstaPay'}
+                <ExternalLink className="size-4" aria-hidden="true" />
+              </a>
 
               {/* Receipt File Upload */}
               <div className="space-y-2">
@@ -737,6 +654,27 @@ export const BookingModal: React.FC = () => {
                   </>
                 )}
               </button>
+              {!nameOnlyBooking && (
+                <details
+                  className="text-sm text-zinc-700 dark:text-zinc-200"
+                  onToggle={e => {
+                    if (e.currentTarget.open) e.currentTarget.scrollIntoView({ block: 'nearest' });
+                  }}
+                >
+                  <summary className="list-none cursor-pointer text-center py-2 font-medium underline underline-offset-4 text-blue-700 dark:text-blue-300 marker:hidden [&::-webkit-details-marker]:hidden">
+                    {isArabic ? 'الاطلاع على سياسات الدفع والاسترداد' : 'View payment and refund policies'}
+                  </summary>
+                  <div className="rounded-xl bg-zinc-100 dark:bg-zinc-900 p-4 space-y-3 leading-relaxed">
+                    <p>{isArabic
+                      ? 'حوّل إجمالي الحجز عبر إنستاباي، ثم أرفق صورة إيصال التحويل وأرسل طلب الحجز.'
+                      : 'Pay the booking total via InstaPay, attach a screenshot of the receipt, then send your booking request.'}</p>
+                    <p>{policyText}</p>
+                    <p>{isArabic
+                      ? 'تُحذف صورة الإيصال نهائيًا بعد 24 ساعة من موعد الفعالية. احتفظ بلقطة شاشة للتذكرة وكود الدخول.'
+                      : 'The receipt image is permanently deleted 24 hours after the event. Keep a screenshot of your ticket and entry code.'}</p>
+                  </div>
+                </details>
+              )}
             </div>
           ) : (
             /* Success View: Ticket Graphics */
