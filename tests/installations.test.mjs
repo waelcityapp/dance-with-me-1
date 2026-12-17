@@ -16,6 +16,10 @@ function fixture() {
         records.set(id,data);
       }}),
       count:()=>({get:async()=>({data:()=>({count:records.size})})}),
+      where(field,op,min){
+        assert.deepEqual([field,op,min],['installedAt','>',0]);
+        return {count:()=>({get:async()=>({data:()=>({count:[...records.values()].filter(r=>r.installedAt>0).length})})})};
+      },
       orderBy(){return this;},
       startAfter(id){this.after=id; return this;},
       limit(n){return {get:async()=>({docs:[...records.keys()].sort().filter(id=>!this.after||id>this.after)
@@ -44,16 +48,18 @@ test('only administrators can read, users can only register their own account',a
   assert.equal(live.size,0);
   const [code,page]=await send('owner');
   assert.equal(code,200);
-  assert.deepEqual(page,{preview:true,total:2,items:[{id:'a',installedAt:at},{id:'b',installedAt:null}],next:null});
+  assert.deepEqual(page,{preview:true,total:2,installs:1,items:[{id:'a',installedAt:at},{id:'b',installedAt:null}],next:null});
   assert.equal((await send('owner',null,{},'production'))[1].total,0);
 });
 
 test('manual account list is paginated without repeating the last name',async()=>{
   const {send,preview}=fixture();
   for(let i=0;i<55;i++)preview.set('account'+i,{installedAt:null});
+  preview.set('account9',{installedAt:Date.now()});
   const first=(await send('owner'))[1];
   const second=(await send('owner',null,{after:first.next}))[1];
   assert.equal(first.total,55);
+  assert.equal(first.installs,1);
   assert.equal(first.items.length,50);
   assert.equal(second.next,null);
   assert.equal(new Set([...first.items,...second.items].map(r=>r.id)).size,55);

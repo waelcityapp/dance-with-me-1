@@ -43,11 +43,21 @@ export function installationHandler({
       if (after !== undefined && !validUid(after)) return fail(400);
       let query = records.orderBy(admin.firestore.FieldPath.documentId());
       if (after) query = query.startAfter(after);
-      const [page, total] = await Promise.all([
-        query.limit(pageSize + 1).get(), after ? null : records.count().get(),
-      ]);
+      const page = await query.limit(pageSize + 1).get();
       const items = page.docs.slice(0, pageSize).map(row => ({id:row.id, installedAt:row.get('installedAt') ?? null}));
-      return res.json({preview, total:total?.data().count, items, next:page.docs.length > pageSize ? items.at(-1).id : null});
+      const next = page.docs.length > pageSize ? items.at(-1).id : null;
+      if (after) return res.json({preview, items, next});
+      // A standalone launch identifies an account but does not prove a new install.
+      let total = items.length;
+      let installs = items.filter(row => row.installedAt > 0).length;
+      if (next) {
+        const [all, dated] = await Promise.all([
+          records.count().get(), records.where('installedAt', '>', 0).count().get(),
+        ]);
+        total = all.data().count;
+        installs = dated.data().count;
+      }
+      return res.json({preview, total, installs, items, next});
     } catch { return fail(503); }
   };
 }
