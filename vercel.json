@@ -11,6 +11,7 @@
   ],
   "functions": {
     "api/index.js": {
+      "supportsCancellation": true,
       "includeFiles": "dist/index.html"
     }
   },

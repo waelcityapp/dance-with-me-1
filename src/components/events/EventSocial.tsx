@@ -1,3 +1,4 @@
+import { publishSelection, subscribeSocial, whileVisible, type Summary } from '../../lib/liveSocial';
 import { useEffect, useRef, useState } from 'react';
 import { motion, useReducedMotion } from 'motion/react';
 import { ThumbsUp, Heart, Flame, Hand, Check, X } from 'lucide-react';
@@ -15,7 +16,7 @@ const colors = {
 };
 type Reaction = keyof typeof icons;
 const choices = Object.keys(icons) as Reaction[];
-type Summary = Record<Reaction, number> & { reaction: Reaction | null; joined: boolean; interested: number };
+
 type Person = { name: string; avatar: string };
 type Panel = 'guest' | 'consent' | 'people' | 'counts';
 type Props = { eventId: string; edition?: string; lang: Language };
@@ -40,39 +41,17 @@ function Controls({ eventId, edition, lang, uid }: Props & { uid?: string }) {
   const [cursor, setCursor] = useState<string | null>(null);
   const dialog = useRef<HTMLDialogElement>(null);
   const row = useRef<HTMLDivElement>(null);
-  const revision = useRef(0);
+  const [loadError, setLoadError] = useState(false);
+  const [retry, setRetry] = useState(0);
   const channel = 'cityeve-social:' + JSON.stringify([eventId, edition, uid]);
   const consentKey = 'cityeve-interest-consent-v1:' + uid;
 
-  async function load() {
-    const current = ++revision.current;
-    setError(false);
-    try {
-      const result = await eventSocialRequest(auth, uid, { action: 'summary', eventId, edition }, () => current === revision.current);
-      if (current === revision.current) setData(result);
-    } catch { if (current === revision.current) setError(true); }
-  }
-
-  useEffect(() => {
-    const observer = new IntersectionObserver(entries => {
-      if (entries.some(entry => entry.isIntersecting)) {
-        observer.disconnect();
-        void load();
-      }
-    }, { rootMargin: '150px' });
-    observer.observe(row.current!);
-    function receive(event: Event) {
-      revision.current++;
-      setData((event as CustomEvent<Summary>).detail);
-      setError(false);
-    }
-    window.addEventListener(channel, receive);
-    return () => {
-      revision.current++;
-      observer.disconnect();
-      window.removeEventListener(channel, receive);
-    };
-  }, [channel]);
+  useEffect(() => whileVisible(row.current!, () =>
+    subscribeSocial(channel, auth, uid, eventId, edition, summary => {
+      setLoadError(!summary);
+      if (summary) setData(summary);
+    })
+  ), [channel, eventId, edition, uid, retry]);
 
   function open(next: Panel) {
     setPanel(next);
@@ -86,7 +65,9 @@ function Controls({ eventId, edition, lang, uid }: Props & { uid?: string }) {
     setError(false);
     try {
       const detail = await eventSocialRequest(auth, uid, { action, eventId, edition, value });
-      window.dispatchEvent(new CustomEvent(channel, { detail }));
+      // Keep newer live totals if the write response arrives out of order.
+      const latest = publishSelection(channel, data, detail);
+      setData(latest);
       if (action === 'interest' && value) {
         try { localStorage.setItem(consentKey, 'yes'); } catch { /* Ask again when storage is disabled. */ }
       }
@@ -119,7 +100,7 @@ function Controls({ eventId, edition, lang, uid }: Props & { uid?: string }) {
     finally { setBusy(false); }
   }
 
-  const pending = error ? '—' : <span className="animate-pulse" role="status" aria-label={ar ? 'جارٍ التحميل' : 'Loading'}>…</span>;
+  const pending = error || loadError ? '—' : <span className="animate-pulse" role="status" aria-label={ar ? 'جارٍ التحميل' : 'Loading'}>…</span>;
   const total = data ? data.like + data.love + data.fire : pending;
   const selected = data?.reaction;
   const disabled = busy || (!!uid && !data);
@@ -129,7 +110,12 @@ function Controls({ eventId, edition, lang, uid }: Props & { uid?: string }) {
   const primary = 'block w-full rounded-xl bg-amber-400 px-4 py-3 text-center font-bold text-neutral-950 cursor-pointer';
   const warning = <p role="alert" className="text-xs text-red-600 dark:text-red-400">
     {ar ? 'تعذر إتمام الطلب.' : 'Request failed.'}{' '}
-    <button className="underline" onClick={() => panel === 'people' ? list(cursor ?? undefined) : load()}>{ar ? 'إعادة التحميل' : 'Reload'}</button>
+    <button className="underline" onClick={() => {
+      if (panel === 'people') return list(cursor ?? undefined);
+      setError(false);
+      setLoadError(false);
+      setRetry(n => n + 1);
+    }}>{ar ? 'إعادة التحميل' : 'Reload'}</button>
   </p>;
 
   return <div ref={row} dir={ar ? 'rtl' : 'ltr'} onClick={e => e.stopPropagation()}
@@ -160,7 +146,7 @@ function Controls({ eventId, edition, lang, uid }: Props & { uid?: string }) {
       <button type="button" className={countButton} title={titles.people} aria-haspopup="dialog"
         disabled={busy} onClick={() => list()}><span className="sr-only">{titles.people} </span>{data?.interested ?? pending}</button>
     </div>
-    {error && !panel && warning}
+    {(error || loadError) && !panel && warning}
     <dialog ref={dialog} aria-label={panel && titles[panel]} onClose={() => { setPanel(undefined); setPeople([]); }}
       className="m-auto max-h-[80dvh] w-80 max-w-[92vw] space-y-4 overflow-auto rounded-2xl bg-white p-5 text-sm text-neutral-900 shadow-xl backdrop:bg-black/60 dark:bg-neutral-900 dark:text-white">
       <div className="flex items-center justify-between gap-2">

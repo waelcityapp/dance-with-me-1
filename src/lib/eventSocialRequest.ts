@@ -5,7 +5,7 @@ type Payload = { action: Action; eventId: string; edition?: string; value?: stri
 
 export async function eventSocialRequest(
   auth: Pick<Auth, 'authStateReady' | 'currentUser'>, uid: string | undefined,
-  payload: Payload, current = () => true,
+  payload: Payload, current = () => true, liveSignal?: AbortSignal,
 ) {
   // A cached profile can render before Firebase has restored its session.
   if (uid) await auth.authStateReady();
@@ -17,15 +17,17 @@ export async function eventSocialRequest(
     const account = auth.currentUser;
     if (uid && account?.uid !== uid) throw Error('Account changed');
     const controller = new AbortController();
-    const timeout = reading ? setTimeout(() => controller.abort(), 12000) : undefined;
+    const timeout = reading && !liveSignal ? setTimeout(() => controller.abort(), 12000) : undefined;
     try {
       if (uid && account) {
         headers.Authorization = 'Bearer ' + await account.getIdToken();
         if (auth.currentUser !== account || !current()) throw Error('Account changed');
       }
       const response = await fetch('/api/event-social', {
-        method: 'POST', headers, body: JSON.stringify(payload), signal: controller.signal,
+        method: 'POST', headers, body: JSON.stringify(liveSignal ? { ...payload, live: true } : payload),
+        signal: liveSignal ?? controller.signal,
       });
+      if (liveSignal) return response;
       if (response.ok) return await response.json();
       if (!reading || attempt >= delays.length || ![408, 502, 503, 504, 500].includes(response.status)) {
         throw Error('Event request failed: ' + response.status);
@@ -33,7 +35,7 @@ export async function eventSocialRequest(
     } catch (error) {
       const transient = error instanceof TypeError || controller.signal.aborted ||
         (error as { code?: string })?.code === 'auth/network-request-failed';
-      if (!reading || !transient || attempt >= delays.length) throw error;
+      if (liveSignal || !reading || !transient || attempt >= delays.length) throw error;
     } finally {
       clearTimeout(timeout);
     }
