@@ -153,8 +153,7 @@ export async function realtimeSocial(eventId, edition, preview, uid) {
       });
     },
     async live(req, res) {
-      const member = key && await read('members/' + key);
-      return streamCounts(req, res, counters(), member);
+      return streamCounts(req, res, counters(), key ? () => read('members/' + key) : undefined);
     },
     async summary() {
       const [counts, member] = await Promise.all([read('counts'), key && read('members/' + key)]);

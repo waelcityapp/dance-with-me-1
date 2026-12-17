@@ -1,11 +1,13 @@
 // One authenticated response per visible edition. Only the first frame includes
 // the caller's own selection. Never forward a database snapshot verbatim.
-export function streamCounts(req, res, ref, member) {
+export function streamCounts(req, res, ref, loadMember) {
   if (res.destroyed || req.signal?.aborted) return;
   res.setHeader('Content-Type', 'application/x-ndjson; charset=utf-8');
   res.setHeader('Cache-Control', 'private, no-store, no-transform');
   return new Promise(resolve => {
     let closed = false, first = true;
+    let member, pending;
+    let ready = !loadMember;
     const deadline = setTimeout(finish, 240000);
     const startup = setTimeout(finish, 10000);
     const heartbeat = setInterval(() => send('\n'), 20000);
@@ -30,6 +32,7 @@ export function streamCounts(req, res, ref, member) {
     }
     function update(snapshot) {
       if (closed) return;
+      if (!ready) { pending = snapshot; return; }
       clearTimeout(startup);
       const counts = snapshot.val() || {};
       const frame = {};
@@ -45,6 +48,17 @@ export function streamCounts(req, res, ref, member) {
     }
     res.once('close', finish);
     req.signal?.addEventListener('abort', finish, { once: true });
-    try { ref.on('value', update, finish); } catch { finish(); }
+    // Start both reads together. Keep only the newest snapshot until the
+    // caller's selection is known so we never display a false unselected state.
+    try {
+      if (loadMember) loadMember().then(value => {
+        if (closed) return;
+        member = value;
+        ready = true;
+        if (pending) update(pending);
+        pending = undefined;
+      }, finish);
+      ref.on('value', update, finish);
+    } catch { finish(); }
   });
 }

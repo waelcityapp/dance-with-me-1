@@ -1,3 +1,4 @@
+import { cachedCounts } from '../../lib/socialCounts';
 import { createPortal } from 'react-dom';
 import { publishSelection, subscribeSocial, whileVisible, type Summary } from '../../lib/liveSocial';
 import { useEffect, useRef, useState } from 'react';
@@ -102,7 +103,8 @@ function Controls({ shareTarget, eventId, edition, lang, uid }: Props & { uid?: 
   }
 
   const pending = error || loadError ? '—' : <span className="animate-pulse" role="status" aria-label={ar ? 'جارٍ التحميل' : 'Loading'}>…</span>;
-  const total = data ? data.like + data.love + data.fire : pending;
+  const counts = data ?? cachedCounts(eventId, edition);
+  const total = counts ? counts.like + counts.love + counts.fire : pending;
   const selected = data?.reaction;
   const disabled = busy || (!!uid && !data);
   const pill = 'flex items-center rounded-xl border border-neutral-200 bg-neutral-50 text-neutral-800 dark:border-neutral-700 dark:bg-neutral-900 dark:text-neutral-100';
@@ -121,10 +123,10 @@ function Controls({ shareTarget, eventId, edition, lang, uid }: Props & { uid?: 
 
   return <div ref={row} dir={ar ? 'rtl' : 'ltr'} onClick={e => e.stopPropagation()}
     className="@container flex w-full flex-wrap items-center justify-between gap-1 text-xs font-bold tabular-nums">
-    {shareTarget && data && createPortal(
+    {shareTarget && createPortal(
       <span className="pointer-events-none absolute -top-1.5 -end-1.5 min-w-4 rounded-full bg-amber-400 px-1 text-center text-[10px] font-bold leading-4 tabular-nums text-neutral-950 ring-2 ring-white dark:ring-neutral-950">
         <span className="sr-only">{ar ? 'مشاركة الإعلان، عدد الحسابات ' : 'Share event, accounts sharing '}</span>
-        {data.shares ?? 0}
+        {counts?.shares ?? pending}
       </span>, shareTarget)}
     <div role="group" aria-label={titles.counts} className={pill + ' min-w-0 flex-1 max-w-fit'}>
       {choices.map(key => {
@@ -150,7 +152,7 @@ function Controls({ shareTarget, eventId, edition, lang, uid }: Props & { uid?: 
         {data?.joined ? <Check size={16} /> : <Hand size={16} />}{ar ? 'مهتم' : 'Interested'}
       </button>
       <button type="button" className={countButton} title={titles.people} aria-haspopup="dialog"
-        disabled={busy} onClick={() => list()}><span className="sr-only">{titles.people} </span>{data?.interested ?? pending}</button>
+        disabled={busy} onClick={() => list()}><span className="sr-only">{titles.people} </span>{counts?.interested ?? pending}</button>
     </div>
     {(error || loadError) && !panel && warning}
     <dialog ref={dialog} aria-label={panel && titles[panel]} onClose={() => { setPanel(undefined); setPeople([]); }}
@@ -172,7 +174,7 @@ function Controls({ shareTarget, eventId, edition, lang, uid }: Props & { uid?: 
         const Icon = icons[k];
         return <p className="flex items-center justify-between" key={k}>
           <span className="flex items-center gap-2"><Icon size={18} className={colors[k]} fill="currentColor" />{labels[k]}</span>
-          {data?.[k] ?? '…'}
+          {counts?.[k] ?? pending}
         </p>;
       })}
       {panel === 'people' && <>
