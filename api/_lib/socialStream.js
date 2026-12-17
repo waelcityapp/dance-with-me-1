@@ -33,7 +33,7 @@ export function streamCounts(req, res, ref, member) {
       clearTimeout(startup);
       const counts = snapshot.val() || {};
       const frame = {};
-      for (const key of ['like', 'love', 'fire', 'interested']) {
+      for (const key of ['like', 'love', 'fire', 'interested', 'shares']) {
         frame[key] = Number.isSafeInteger(counts[key]) && counts[key] > 0 ? counts[key] : 0;
       }
       if (first) {

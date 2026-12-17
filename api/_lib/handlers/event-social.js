@@ -5,7 +5,7 @@ import { validEventId } from '../adTrackingLinks.js';
 import { getPublishedAdState } from '../../../shared/eventExpiry.js';
 
 const reactions = ['like', 'love', 'fire'];
-const inactive = { like: 0, love: 0, fire: 0, interested: 0, reaction: null, joined: false };
+const inactive = { like: 0, love: 0, fire: 0, interested: 0, shares: 0, reaction: null, joined: false };
 
 function publicProfile(profile) {
   const avatar = String(profile.avatar || '');
@@ -40,7 +40,7 @@ export default async function eventSocial(req, res) {
   }
   if (req.method !== 'POST') return fail(405);
   const { eventId, edition, action, value, cursor } = req.body || {};
-  if (!validEventId(eventId) || (edition !== undefined && !validEdition(edition)) || !['summary', 'react', 'interest', 'people', 'favorite'].includes(action)
+  if (!validEventId(eventId) || (edition !== undefined && !validEdition(edition)) || !['summary', 'react', 'interest', 'share', 'people', 'favorite'].includes(action)
     || (action === 'react' && value !== null && !reactions.includes(value))
     || (['interest', 'favorite'].includes(action) && typeof value !== 'boolean')
     || (cursor != null && (typeof cursor !== 'string' || !/^[a-f0-9]{64}$/.test(cursor)))) return fail(400);

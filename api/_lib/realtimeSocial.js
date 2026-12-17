@@ -81,13 +81,17 @@ async function connect(preview) {
 }
 
 function empty() {
-  return { counts: { like: 0, love: 0, fire: 0, interested: 0 }, members: {}, people: {} };
+  return { counts: { like: 0, love: 0, fire: 0, interested: 0, shares: 0 }, members: {}, people: {} };
 }
 
 // Only interested users need a profile lookup. Reactions use an opaque per-ad key.
 function apply(state, key, uid, action, value) {
   const member = state.members[key] || {};
-  if (action === 'react') {
+  if (action === 'share') {
+    if (member.shared) return false;
+    member.shared = true;
+    state.counts.shares = (state.counts.shares ?? 0) + 1;
+  } else if (action === 'react') {
     if ((member.reaction || null) === value) return false;
     if (member.reaction) state.counts[member.reaction]--;
     if (value) state.counts[value]++;
@@ -99,7 +103,7 @@ function apply(state, key, uid, action, value) {
     else delete state.people[key];
     member.joined = value;
   }
-  if (member.reaction || member.joined) state.members[key] = member;
+  if (member.reaction || member.joined || member.shared) state.members[key] = member;
   else delete state.members[key];
   return true;
 }
@@ -111,10 +115,10 @@ export async function realtimeSocial(eventId, edition, preview, uid) {
   const key = uid && hash(JSON.stringify([eventId, edition || '', uid]));
   const counters = () => getDatabaseWithUrl(databaseUrl, getAdminApp()).ref(path + '/counts');
   const read = async child => (await request(path + '/' + child)).json();
-  const result = (counts, member) => ({ ...counts, reaction: member?.reaction || null, joined: !!member?.joined });
+  const result = (counts, member) => ({ shares: 0, ...counts, reaction: member?.reaction || null, joined: !!member?.joined });
 
   // Compare-and-swap the complete edition only on mutations.
-  // A normal card reads only the four counters and its own membership.
+  // A normal card reads only the counters and its own membership.
   async function commit(action, value, ensureActive) {
     for (let attempt = 0; attempt < 8; attempt++) {
       const response = await request(path, 'GET', { 'X-Firebase-ETag': 'true' });

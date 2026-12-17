@@ -1,3 +1,4 @@
+import { createPortal } from 'react-dom';
 import { publishSelection, subscribeSocial, whileVisible, type Summary } from '../../lib/liveSocial';
 import { useEffect, useRef, useState } from 'react';
 import { motion, useReducedMotion } from 'motion/react';
@@ -19,14 +20,14 @@ const choices = Object.keys(icons) as Reaction[];
 
 type Person = { name: string; avatar: string };
 type Panel = 'guest' | 'consent' | 'people' | 'counts';
-type Props = { eventId: string; edition?: string; lang: Language };
+type Props = { shareTarget?: HTMLSpanElement | null; eventId: string; edition?: string; lang: Language };
 
 export function EventSocial(props: Props) {
   const { user } = useApp();
   return <Controls key={JSON.stringify([props.eventId, props.edition, user?.id])} {...props} uid={user?.id} />;
 }
 
-function Controls({ eventId, edition, lang, uid }: Props & { uid?: string }) {
+function Controls({ shareTarget, eventId, edition, lang, uid }: Props & { uid?: string }) {
   const ar = lang === 'ar';
   const labels = ar ? { like: 'إعجاب', love: 'أحببته', fire: 'حماس' } : { like: 'Like', love: 'Love', fire: 'Fire' };
   const titles = ar
@@ -120,6 +121,11 @@ function Controls({ eventId, edition, lang, uid }: Props & { uid?: string }) {
 
   return <div ref={row} dir={ar ? 'rtl' : 'ltr'} onClick={e => e.stopPropagation()}
     className="@container flex w-full flex-wrap items-center justify-between gap-1 text-xs font-bold tabular-nums">
+    {shareTarget && data && createPortal(
+      <span className="pointer-events-none absolute -top-1.5 -end-1.5 min-w-4 rounded-full bg-amber-400 px-1 text-center text-[10px] font-bold leading-4 tabular-nums text-neutral-950 ring-2 ring-white dark:ring-neutral-950">
+        <span className="sr-only">{ar ? 'مشاركة الإعلان، عدد الحسابات ' : 'Share event, accounts sharing '}</span>
+        {data.shares ?? 0}
+      </span>, shareTarget)}
     <div role="group" aria-label={titles.counts} className={pill + ' min-w-0 flex-1 max-w-fit'}>
       {choices.map(key => {
         const Icon = icons[key];

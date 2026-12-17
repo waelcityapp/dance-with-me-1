@@ -16,10 +16,10 @@ test('stream only exposes counters and initial personal state, unsubscribes on d
     });
     const done = streamCounts({signal:controller.signal}, res, ref, { joined:true, uid:'private' });
     ref.emit('value', { val: () => null });
-    ref.emit('value', { val: () => ({ like:3, interested:2, members:{ private:true } }) });
+    ref.emit('value', { val: () => ({ like:3, interested:2, shares:4, members:{ private:true } }) });
     assert.deepEqual(lines, [
-      { like:0, love:0, fire:0, interested:0, joined:true, reaction:null },
-      { like:3, love:0, fire:0, interested:2 },
+      { like:0, love:0, fire:0, interested:0, shares:0, joined:true, reaction:null },
+      { like:3, love:0, fire:0, interested:2, shares:4 },
     ]);
     if (abort) controller.abort(); else res.emit('close');
     await done;

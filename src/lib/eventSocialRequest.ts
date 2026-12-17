@@ -1,6 +1,6 @@
 import type { Auth } from 'firebase/auth';
 
-type Action = 'summary' | 'react' | 'interest' | 'people' | 'favorite';
+type Action = 'summary' | 'react' | 'interest' | 'share' | 'people' | 'favorite';
 type Payload = { action: Action; eventId: string; edition?: string; value?: string | boolean | null; cursor?: string };
 
 export async function eventSocialRequest(
@@ -25,7 +25,7 @@ export async function eventSocialRequest(
       }
       const response = await fetch('/api/event-social', {
         method: 'POST', headers, body: JSON.stringify(liveSignal ? { ...payload, live: true } : payload),
-        signal: liveSignal ?? controller.signal,
+        signal: liveSignal ?? controller.signal, keepalive: payload.action === 'share',
       });
       if (liveSignal) return response;
       if (response.ok) return await response.json();
