@@ -1,3 +1,4 @@
+import { watchInstallation } from '../lib/installation';
 import { savedKey } from '../lib/adEdition';
 import { isHeaderBroadcast, isLiveBroadcast } from '../../shared/publicNotifications.js';
 import { serializeProfile } from '../../shared/signupGuard';
@@ -404,6 +405,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   // Notifications
   const [standardNotifications, setNotifications] = useState<NotificationItem[]>([]);
   const [notificationAuthUid, setNotificationAuthUid] = useState(auth.currentUser?.uid);
+  useEffect(() => watchInstallation(auth, notificationAuthUid === user?.id ? user?.id : undefined), [notificationAuthUid, user?.id]);
   const [adminItems, setAdminItems] = useState<NotificationItem[]>([]);
   const adminUid = user?.isAdmin && notificationAuthUid === user.id ? notificationAuthUid : undefined;
   const readOwner = user ? (notificationAuthUid === user.id ? user.id : undefined) : (notificationAuthUid ? undefined : null);

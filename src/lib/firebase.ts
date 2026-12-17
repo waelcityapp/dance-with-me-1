@@ -771,7 +771,7 @@ export function subscribeToAllUsers(
       (snapshot) => {
         const list: UserProfile[] = [];
         snapshot.forEach((docSnap) => {
-          list.push(docSnap.data() as UserProfile);
+          list.push({ ...docSnap.data(), id: docSnap.id } as UserProfile);
         });
         // Sort by createdAt descending
         list.sort((a, b) => {

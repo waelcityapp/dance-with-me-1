@@ -1,3 +1,4 @@
+import installations from './_lib/handlers/installations.js';
 import eventSocial from './_lib/handlers/event-social.js';
 import adminAlerts from './_lib/handlers/admin-alerts.js';
 import pushHandlers from './_lib/handlers/push.js';
@@ -23,6 +24,7 @@ import validateMarketerCode from './_lib/handlers/validate-marketer-code.js';
 import analyticsReport from './_lib/handlers/analytics-report.js';
 
 const handlers = new Map([
+  ['/installations', installations],
   ['/event-social', eventSocial],
   ['/analytics-report', analyticsReport],
   ['/account-reference', accountReference],

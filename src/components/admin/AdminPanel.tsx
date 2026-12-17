@@ -1,3 +1,4 @@
+import { InstallReport } from './InstallReport';
 import { isStaffAlert } from '../../../shared/publicNotifications.js';
 import { GoogleAnalyticsReport } from './GoogleAnalyticsReport';
 import { OfferFields, OfferPrice, offerWarning, type OfferInput } from '../BookingOffer';
@@ -5307,6 +5308,7 @@ export const AdminPanel: React.FC = () => {
 
       {adminSection === 'analytics' && (
         <div className="space-y-6 animate-fadeIn text-right" dir={lang === 'ar' ? 'rtl' : 'ltr'}>
+          {user?.isAdmin === true && isAdminUnlocked && <InstallReport key={user.id} adminId={user.id} lang={lang} users={allUsers} legacy={analyticsCounters.pwa_installs} />}
           <GoogleAnalyticsReport lang={lang} />
           <div className="rounded-2xl border border-cyan-500/30 bg-neutral-900/60 p-5">
             <p className="text-sm font-bold text-cyan-300">{lang === 'ar' ? 'زيارات من ChatGPT' : 'Visits from ChatGPT'}</p>
