@@ -1,3 +1,4 @@
+import { watchInstallation } from '../lib/installation';
 import { savedKey } from '../lib/adEdition';
 import { isHeaderBroadcast, isLiveBroadcast } from '../../shared/publicNotifications.js';
 import { useAdminSession } from './useAdminSession';
@@ -409,6 +410,7 @@ const SessionProvider: React.FC<{ children: React.ReactNode; session: ReturnType
 
   // Notifications
   const [standardNotifications, setNotifications] = useState<NotificationItem[]>([]);
+  useEffect(() => watchInstallation(auth, user?.id), [user?.id]);
   const notificationAuthUid = session.uid || undefined;
   const [adminItems, setAdminItems] = useState<NotificationItem[]>([]);
   const adminUid = user?.isAdmin && notificationAuthUid === user.id ? notificationAuthUid : undefined;

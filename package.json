@@ -5,7 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "tsx server.ts",
-    "build": "node legacyInstallCheck.mjs && vite build",
+    "build": "vite build",
     "clean": "rm -rf dist",
     "lint": "tsc --noEmit",
     "test:marketing": "node --test tests/marketingMath.test.mjs",
