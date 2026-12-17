@@ -1,3 +1,6 @@
+import { auth } from '../../lib/firebase';
+import type { DanceEvent } from '../../types';
+import { getPublishedAdState } from '../../../shared/eventExpiry.js';
 import { maxBookingQuantity, bookingQuantity } from '../../../shared/bookingQuantity.js';
 import { offerExpired } from '../../../shared/offerExpiry.js';
 import { OfferPrice, useOfferExpired } from '../BookingOffer';
@@ -12,13 +15,48 @@ import { useApp } from '../../context/AppContext';
 import { fetchMarketingQuote, validateMarketerCode } from '../../lib/marketerCodeApi';
 import { uploadLifecycleMedia } from '../../utils/cloudinary';
 
+const draftKey = 'cityeve.pendingPayment.v1';
+type Draft = {
+  id: string; owner: string; event: string; identity: string; started: number; until: number;
+  name: string; phone: string; individuals: number; code: string;
+};
+
+function paymentIdentity(event: DanceEvent) {
+  return JSON.stringify([event.id, event.bookingOccurrenceId, event.eventDate, event.eventStartTime,
+    event.adminBookingPrice, event.bookingOriginalPrice, event.priceAr, event.priceEn, offerExpired(event)]);
+}
+
+function paymentDraft(): Draft | null {
+  try {
+    const draft = JSON.parse(localStorage.getItem(draftKey) || 'null');
+    if (draft?.until > Date.now()) return draft;
+    if (draft) localStorage.removeItem(draftKey);
+  } catch { /* Manual upload still works when browser storage is blocked. */ }
+  return null;
+}
+
+function forgetPayment(id: string) {
+  if (id && paymentDraft()?.id === id) localStorage.removeItem(draftKey);
+}
+
+function receiptPreview(image: HTMLImageElement) {
+  const ratio = Math.min(1, 1200 / Math.max(image.width, image.height));
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.max(1, Math.floor(image.width * ratio));
+  canvas.height = Math.max(1, Math.floor(image.height * ratio));
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return null;
+  ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
+  return canvas.toDataURL('image/jpeg', 0.7);
+}
+
 export const BookingModal: React.FC = () => {
   const { 
     selectedBookingEvent, 
     setSelectedBookingEvent, 
     lang, 
     submitBooking,
-    triggerConfirm
+    user, events, isLoadingEvents, triggerConfirm
   } = useApp();
 
   const [name, setName] = useState('');
@@ -46,50 +84,103 @@ export const BookingModal: React.FC = () => {
     setQuoteWarning(false);
   }, [needsConsent]);
 
+  const pending = React.useRef<(Draft & {image: string}) | null>(null);
+  const draftId = React.useRef('');
+  const [incoming] = useState(() => location.hash.match(/^#receipt=([a-z0-9-]+)$/)?.[1]);
+  const claimed = React.useRef(false);
+  const [shared, setShared] = useState<{file: File; created: number} | null>(null);
+  const [shareError, setShareError] = useState(false);
+  const [reviewReceipt, setReviewReceipt] = useState(false);
+
+  useEffect(() => {
+    const draft = paymentDraft();
+    if (draft) {
+      const timer = window.setTimeout(() => forgetPayment(draft.id), Math.max(0, draft.until - Date.now()));
+      return () => clearTimeout(timer);
+    }
+  }, [user?.id]);
+
+  useEffect(() => {
+    if (!incoming || claimed.current) return;
+    claimed.current = true;
+    history.replaceState(history.state, '', location.pathname + location.search);
+    const worker = navigator.serviceWorker?.controller;
+    if (!worker || incoming === 'invalid') return setShareError(true);
+    const channel = new MessageChannel();
+    const timer = window.setTimeout(() => {
+      channel.port1.close();
+      setShareError(true);
+    }, 8000);
+    channel.port1.onmessage = async ({data}) => {
+      clearTimeout(timer);
+      channel.port1.close();
+      try { await auth.authStateReady(); } catch { return setShareError(true); }
+      const draft = paymentDraft();
+      if (data?.file instanceof File && draft && auth.currentUser?.uid === draft.owner) setShared(data);
+      else setShareError(true);
+    };
+    worker.postMessage({ type: 'claim-receipt', key: incoming }, [channel.port2]);
+  }, [incoming]);
+
+  useEffect(() => {
+    if (!shared) return;
+    const fail = () => { setShared(null); setShareError(true); };
+    const draft = paymentDraft();
+    if (!draft || draft.started > shared.created || selectedBookingEvent || (user && user.id !== draft.owner)) return fail();
+    const event = events.find(item => item.id === draft.event);
+    if (!user || !event || isLoadingEvents) {
+      const timer = window.setTimeout(fail, Math.max(0, shared.created + 30000 - Date.now()));
+      return () => clearTimeout(timer);
+    }
+    if (!event.showBookingButton || byName(event) || getPublishedAdState(event) !== 'active' ||
+        paymentIdentity(event) !== draft.identity) return fail();
+    let cancelled = false;
+    const image = new Image();
+    const url = URL.createObjectURL(shared.file);
+    image.onerror = () => { if (!cancelled) fail(); };
+    image.onload = () => {
+      if (cancelled) return;
+      if (auth.currentUser?.uid !== draft.owner || paymentDraft()?.id !== draft.id || paymentIdentity(event) !== draft.identity) return fail();
+      try {
+        const preview = receiptPreview(image);
+        if (!preview) return fail();
+        pending.current = {...draft, image: preview};
+        forgetPayment(draft.id);
+        setShared(null);
+        setSelectedBookingEvent(event);
+      } catch { fail(); }
+    };
+    image.src = url;
+    return () => { cancelled = true; URL.revokeObjectURL(url); };
+  }, [shared, user, events, isLoadingEvents, selectedBookingEvent, setSelectedBookingEvent]);
+
+  useEffect(() => {
+    if (reviewReceipt && receiptImage) document.getElementById('shared-receipt-note')?.scrollIntoView({block: 'center'});
+  }, [reviewReceipt, receiptImage]);
+
   // Reset local state when modal opens/closes
   useEffect(() => {
     if (selectedBookingEvent) {
       setServerExpired(false);
       setAccepted(offerExpired(selectedBookingEvent));
-      setName('');
-      setPhone('');
-      setIndividuals(1);
-      setReceiptImage(null);
+      const saved = pending.current;
+      pending.current = null;
+      setReviewReceipt(!!saved);
+      setName(saved?.name ?? '');
+      setPhone(saved?.phone ?? '');
+      setIndividuals(saved?.individuals ?? 1);
+      setReceiptImage(saved?.image ?? null);
       setBookingResult(null);
       setIsSubmitting(false);
-      setMarketerCodeInput('');
+      setMarketerCodeInput(saved?.code ?? '');
       setMarketerCodeStatus('idle');
       setCustomerDiscount(0);
       setQuoteWarning(false);
     }
   }, [selectedBookingEvent]);
 
-  // Support receiving shared image via Web Share Target (Service Worker Cache / IndexedDB) or Global Paste
   useEffect(() => {
     if (!selectedBookingEvent) return;
-
-    const checkSharedImage = async () => {
-      if ('caches' in window) {
-        try {
-          const cache = await caches.open('cityeve-share-target');
-          const response = await cache.match('/shared-receipt-image');
-          if (response) {
-            const blob = await response.blob();
-            const reader = new FileReader();
-            reader.onloadend = () => {
-              setReceiptImage(reader.result as string);
-            };
-            reader.readAsDataURL(blob);
-            await cache.delete('/shared-receipt-image');
-          }
-        } catch (e) {
-          // Cache check failed or not supported
-        }
-      }
-    };
-
-    checkSharedImage();
-
     // Clipboard Paste Listener (Ctrl+V / Long Press Paste anywhere in modal)
     const handlePaste = (e: ClipboardEvent) => {
       if (e.clipboardData && e.clipboardData.files.length > 0) {
@@ -112,7 +203,13 @@ export const BookingModal: React.FC = () => {
     return () => { cancelled = true; };
   }, [needsConsent, individuals, marketerCodeStatus, marketerCodeInput, selectedBookingEvent?.id]);
 
-  if (!selectedBookingEvent || selectedBookingEvent.showBookingButton !== true) return null;
+  if (!selectedBookingEvent || selectedBookingEvent.showBookingButton !== true) {
+    return shareError ? (
+      <button role="alert" className="fixed bottom-20 inset-x-4 mx-auto max-w-md z-[120] rounded-xl p-4 bg-zinc-900 text-white shadow-xl" onClick={() => setShareError(false)}>
+        {lang === 'ar' ? 'تعذّر ربط الإيصال بالحجز. ارجع إلى الحجز وأرفق الصورة يدويًا دون تكرار الدفع. ×' : 'Could not match the receipt. Return to your booking and attach it manually. Do not pay again. ×'}
+      </button>
+    ) : null;
+  }
 
   // Extract event price and parse it to numerical value
   const parsePrice = (priceStrAr: string, priceStrEn: string): number => {
@@ -133,6 +230,26 @@ export const BookingModal: React.FC = () => {
   const isFormValid = !needsConsent && (nameOnlyBooking || (basePrice > 0 && receiptImage !== null && isMarketerCodeValid)) && isNameValid && isPhoneValid && !isSubmitting;
 
   const INSTAPAY_LINK = 'https://ipn.eg/S/wael1011/instapay/2dvaYQ';
+
+  const rememberPayment = () => {
+    if (!user || user.id !== auth.currentUser?.uid || nameOnlyBooking || !navigator.serviceWorker?.controller) return;
+    try {
+      const started = Date.now();
+      const draft: Draft = {
+        id: crypto.randomUUID(), owner: user.id, event: selectedBookingEvent.id,
+        identity: paymentIdentity(selectedBookingEvent), started, until: started + 20 * 60000,
+        name, phone, individuals, code: marketerCodeInput
+      };
+      localStorage.setItem(draftKey, JSON.stringify(draft));
+      draftId.current = draft.id;
+      const id = draft.id;
+      window.setTimeout(() => forgetPayment(id), 20 * 60000);
+    } catch { /* Keep the payment link and manual upload usable. */ }
+  };
+  const closeBooking = () => {
+    forgetPayment(draftId.current);
+    setSelectedBookingEvent(null);
+  };
 
   const handleVerifyMarketerCode = async () => {
     const code = marketerCodeInput.trim().toUpperCase();
@@ -168,35 +285,7 @@ export const BookingModal: React.FC = () => {
       if (e.target?.result) {
         const img = new Image();
         img.onload = () => {
-          const canvas = document.createElement('canvas');
-          const MAX_WIDTH = 1200;
-          const MAX_HEIGHT = 1200;
-          let width = img.width;
-          let height = img.height;
-
-          if (width > height) {
-            if (width > MAX_WIDTH) {
-              height *= MAX_WIDTH / width;
-              width = MAX_WIDTH;
-            }
-          } else {
-            if (height > MAX_HEIGHT) {
-              width *= MAX_HEIGHT / height;
-              height = MAX_HEIGHT;
-            }
-          }
-
-          canvas.width = width;
-          canvas.height = height;
-          const ctx = canvas.getContext('2d');
-          if (ctx) {
-            ctx.drawImage(img, 0, 0, width, height);
-            // Compress with JPEG at 70% quality
-            const compressedDataUrl = canvas.toDataURL('image/jpeg', 0.7);
-            setReceiptImage(compressedDataUrl);
-          } else {
-            setReceiptImage(e.target!.result as string);
-          }
+          setReceiptImage(receiptPreview(img) ?? (e.target!.result as string));
         };
         img.src = e.target.result as string;
       }
@@ -274,6 +363,7 @@ export const BookingModal: React.FC = () => {
       });
 
       if (result) {
+        forgetPayment(draftId.current);
         setBookingResult(result);
       } else {
         alert(lang === 'ar' ? 'حدث خطأ أثناء إرسال الحجز، يرجى المحاولة لاحقاً.' : 'An error occurred while sending booking, please try again.');
@@ -314,7 +404,7 @@ export const BookingModal: React.FC = () => {
             </h3>
           </div>
           <button 
-            onClick={() => setSelectedBookingEvent(null)}
+            onClick={closeBooking}
             aria-label={isArabic ? 'إغلاق' : 'Close'}
             className="p-3 rounded-lg text-neutral-500 dark:text-zinc-400 hover:text-neutral-900 dark:hover:text-zinc-100 hover:bg-neutral-200 dark:hover:bg-zinc-800 transition"
           >
@@ -331,7 +421,7 @@ export const BookingModal: React.FC = () => {
               <p>{isArabic ? 'راجع المبلغ قبل المتابعة. لو حوّلت بالفعل، تواصل مع الإدارة قبل أي تحويل إضافي.' : 'Check the amount. If you already paid, contact support before sending more money.'}</p>
               {isSubmitting ? <p>{isArabic ? 'جارٍ التحقق من الطلب…' : 'Checking request…'}</p> : <>
                 <button type="button" className="block w-full rounded-xl bg-amber-400 p-3 font-bold text-black" onClick={() => setAccepted(true)}>{isArabic ? 'أوافق على السعر الجديد وأتابع' : 'Accept new price and continue'}</button>
-                <button type="button" onClick={() => setSelectedBookingEvent(null)}>{isArabic ? 'إلغاء الحجز' : 'Cancel booking'}</button>
+                <button type="button" onClick={closeBooking}>{isArabic ? 'إلغاء الحجز' : 'Cancel booking'}</button>
               </>}
             </section>
           ) : !bookingResult ? (
@@ -554,6 +644,7 @@ export const BookingModal: React.FC = () => {
 
               {!nameOnlyBooking && (<>
               <a
+                onClick={rememberPayment}
                 href={INSTAPAY_LINK}
                 target="_blank"
                 rel="noopener noreferrer"
@@ -563,6 +654,12 @@ export const BookingModal: React.FC = () => {
                 <ExternalLink className="size-4" aria-hidden="true" />
               </a>
 
+              {reviewReceipt && receiptImage && (
+                <p id="shared-receipt-note" role="status" className="rounded-xl p-3 text-sm bg-emerald-50 text-emerald-900 dark:bg-emerald-950 dark:text-emerald-100">
+                  {isArabic ? 'تم إرفاق الإيصال. راجع الحفلة والمبلغ قبل إرسال الطلب. لا تدفع مرة أخرى.' : 'Receipt attached. Check the event and amount before submitting. Do not pay again.'}
+                  {marketerCodeInput && marketerCodeStatus !== 'valid' && (isArabic ? ' أعد التحقق من كود المسوق.' : ' Verify your marketer code again.')}
+                </p>
+              )}
               {/* Receipt File Upload */}
               <div className="space-y-2">
                 <label className="text-sm font-medium text-neutral-700 dark:text-zinc-300 flex items-center gap-2">
@@ -597,7 +694,7 @@ export const BookingModal: React.FC = () => {
                         />
                         <button
                           type="button"
-                          onClick={() => setReceiptImage(null)}
+                          onClick={() => { setReviewReceipt(false); setReceiptImage(null); }}
                           className="absolute top-1 right-1 p-1 bg-black/70 hover:bg-black rounded-full text-neutral-700 dark:text-zinc-300 hover:text-white transition"
                         >
                           <X className="w-4 h-4" />
@@ -801,7 +898,7 @@ export const BookingModal: React.FC = () => {
               {/* Back to Home button */}
               <button
                 type="button"
-                onClick={() => setSelectedBookingEvent(null)}
+                onClick={closeBooking}
                 className="py-2.5 px-6 bg-neutral-200 dark:bg-zinc-800 hover:bg-zinc-700 dark:hover:bg-zinc-700 text-neutral-800 dark:text-zinc-200 hover:text-white rounded-xl text-sm transition font-sans font-medium"
               >
                 {isArabic ? 'العودة للصفحة الرئيسية' : 'Return to Home Page'}
