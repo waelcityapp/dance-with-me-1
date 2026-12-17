@@ -16,12 +16,13 @@ function grantReference(db, uid) {
   return db.collection(collection).doc(uid);
 }
 
-export async function grantAdReportAccess(db, actor, now = Date.now()) {
+export async function grantAdReportAccess(db, actor, now = Date.now(), panelDigest = null) {
   if (!actor.uid || !Number.isSafeInteger(actor.auth_time)) return false;
   await grantReference(db, actor.uid).set({
+    ...(panelDigest ? {panelDigest, panelSignIn:actor.auth_time, panelExpires:now + GRANT_LIFETIME_MS} : {}),
     signInTime: actor.auth_time,
     expiresAt: now + GRANT_LIFETIME_MS,
-  });
+  }, {merge:true});
   return true;
 }
 
@@ -30,4 +31,13 @@ export async function hasAdReportAccess(db, actor, now = Date.now()) {
   if (!actor.uid || !Number.isSafeInteger(actor.auth_time)) return false;
   const grant = (await grantReference(db, actor.uid).get()).data();
   return grant?.signInTime === actor.auth_time && grant.expiresAt > now;
+}
+
+// Dashboard reloads require the extra proof issued for a successful panel
+// unlock. Owner status or a report-only grant must never bypass the PIN.
+export async function canResumePanel(db, actor, digest, now = Date.now()) {
+  if (!actor.uid || !Number.isSafeInteger(actor.auth_time) || !digest) return false;
+  const grant = (await grantReference(db, actor.uid).get()).data();
+  return grant?.panelSignIn === actor.auth_time && grant.panelExpires > now &&
+    grant.panelDigest === digest;
 }

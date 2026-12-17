@@ -1,3 +1,4 @@
+import { usePanelReload } from './lib/panelReload';
 import type { AdRenewalDraft } from './types';
 /**
  * @license
@@ -70,9 +71,16 @@ const AppContent: React.FC = () => {
     adReport,
     setSelectedViewsEvent,
     isAdminUnlocked,
+    setIsAdminUnlocked,
     setIsAdminLockModalOpen
   } = useApp();
   useCampaignLinkOpen(!user?.isAdmin);
+  const [resumeAnalytics, setResumeAnalytics] = usePanelReload(
+    user?.isAdmin ? user.id : undefined, isAdminUnlocked, setIsAdminUnlocked, setIsAdminLockModalOpen
+  );
+  useEffect(() => {
+    if (activeTab === 'admin') setResumeAnalytics(false);
+  }, [activeTab, setResumeAnalytics]);
 
   const [adminWorkspace, setAdminWorkspace] = useState<'main' | 'marketers'>('main');
   const [marketersGridTarget, setMarketersGridTarget] = useState<HTMLElement | null>(null);
@@ -419,7 +427,7 @@ const AppContent: React.FC = () => {
                 <MarketerAdminWorkspace onBack={() => setAdminWorkspace('main')} />
               ) : (
                 <>
-                  <AdminPanel />
+                  <AdminPanel initialAnalytics={resumeAnalytics} />
                   {marketersModuleCard}
                 </>
               )
