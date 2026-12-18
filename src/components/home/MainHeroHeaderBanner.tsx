@@ -1,14 +1,23 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useApp } from '../../context/AppContext';
-import { ArrowLeft, ArrowRight, ChevronDown, ChevronLeft, ChevronRight, Plus, X } from 'lucide-react';
+import { ArrowLeft, ArrowRight, ChevronDown, ChevronLeft, ChevronRight, Download, Plus, X } from 'lucide-react';
 import { motion } from 'motion/react';
 import { DanceCategory } from '../../types';
 import { getSubcategoriesForCategory } from '../../data/categoriesConfig';
 
 interface MainHeroHeaderBannerProps {
   onExploreClick?: () => void;
+  onOpenInstallModal: () => void;
   onPostAdClick?: () => void;
+}
+
+function hasInstalledApp() {
+  if (window.matchMedia('(display-mode: standalone)').matches ||
+      (navigator as Navigator & { standalone?: boolean }).standalone ||
+      document.referrer.startsWith('android-app://')) return true;
+  try { return localStorage.getItem('dwm_pwa_tracked') === 'true'; }
+  catch { return false; }
 }
 
 const categories = [
@@ -21,11 +30,27 @@ const categories = [
 ];
 
 export const MainHeroHeaderBanner: React.FC<MainHeroHeaderBannerProps> = ({
+  onOpenInstallModal,
   onExploreClick,
   onPostAdClick,
 }) => {
   const { lang, appAssets, selectedCategory, activeEvents } = useApp();
   const isAr = lang === 'ar';
+  const [installed, setInstalled] = useState(hasInstalledApp);
+  useEffect(() => {
+    if (installed) return;
+    const hide = () => setInstalled(true);
+    const refresh = () => { if (hasInstalledApp()) hide(); };
+    window.addEventListener('appinstalled', hide);
+    window.addEventListener('pageshow', refresh);
+    window.addEventListener('storage', refresh);
+    refresh();
+    return () => {
+      window.removeEventListener('appinstalled', hide);
+      window.removeEventListener('pageshow', refresh);
+      window.removeEventListener('storage', refresh);
+    };
+  }, [installed]);
   const [isCategoryMenuOpen, setIsCategoryMenuOpen] = useState(false);
   const [activeCategoryId, setActiveCategoryId] = useState<DanceCategory | null>(null);
   const [desktopMenuPosition, setDesktopMenuPosition] = useState<{ top: number; left: number; width: number; maxHeight: number } | null>(null);
@@ -176,13 +201,15 @@ export const MainHeroHeaderBanner: React.FC<MainHeroHeaderBannerProps> = ({
     searchSection?.scrollIntoView({ behavior: 'smooth', block: 'start' });
   };
 
+  const tagline = isAr ? 'اكتشف • احجز • استمتع' : 'DISCOVER • BOOK • ENJOY';
+
   return (
     <section
       aria-label={isAr ? 'بانر CityEve الرئيسي' : 'CityEve main banner'}
-      className="relative w-full overflow-hidden px-1 pb-1 pt-1 md:px-5 md:pb-5"
+      className="relative w-full overflow-hidden px-1 pb-1 pt-1 md:px-5"
     >
       <div
-        className="relative isolate mx-auto h-[clamp(270px,75vw,330px)] max-w-6xl overflow-hidden rounded-[18px] border border-[#d4af67]/45 bg-[#3a0710] shadow-[0_18px_55px_rgba(67,8,19,0.22)] md:h-[340px] md:rounded-[24px]"
+        className="relative isolate mx-auto min-h-[clamp(270px,75vw,330px)] max-w-6xl overflow-hidden rounded-[18px] border border-[#d4af67]/45 bg-[#3a0710] shadow-[0_18px_55px_rgba(67,8,19,0.22)] md:min-h-[340px] md:rounded-[24px]"
         dir={isAr ? 'rtl' : 'ltr'}
       >
         <div aria-hidden="true" className="absolute inset-0 bg-cover bg-center opacity-95 md:hidden" style={{ backgroundImage: `url(${mobileBackgroundImage})` }} />
@@ -199,30 +226,16 @@ export const MainHeroHeaderBanner: React.FC<MainHeroHeaderBannerProps> = ({
         <div className="pointer-events-none absolute -left-16 top-16 h-40 w-40 rounded-full bg-[#d9a441]/12 blur-3xl" />
         <div className="pointer-events-none absolute -right-16 bottom-8 h-52 w-52 rounded-full bg-[#a72b37]/30 blur-3xl" />
 
-        <div className="relative z-10 flex h-full min-h-0 flex-col items-center justify-center px-[clamp(12px,4vw,32px)] py-[clamp(16px,4vw,24px)] text-center md:px-8 md:py-6">
-          <div className="absolute inset-x-2 top-2 z-10 flex items-center justify-between gap-2 md:inset-x-8 md:top-4">
-            <button
-              type="button"
-              onClick={onPostAdClick}
-              className="inline-flex min-h-11 shrink-0 items-center justify-center gap-1.5 rounded-full border border-[#d4af67] bg-[#fff8e9] px-3.5 text-sm font-extrabold text-[#5b0d18] shadow-lg transition-colors hover:bg-[#ffecc5] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#edc56d] md:min-h-12 md:gap-2 md:px-5 md:text-base"
-            >
-              <Plus aria-hidden="true" className="h-4 w-4 shrink-0 md:h-5 md:w-5" />
-              <span>{isAr ? 'أضف فعاليتك' : 'Post your event'}</span>
-            </button>
-
-            <span className="text-[9px] font-medium tracking-[0.12em] text-[#e9ca85]/80 md:text-xs">
-              {isAr ? 'اكتشف • احجز • استمتع' : 'DISCOVER • BOOK • ENJOY'}
-            </span>
-          </div>
-
-          <div className="relative -top-1 mb-3 flex flex-col items-center md:-top-2 md:mb-8">
+        <div className="relative z-10 flex min-h-[inherit] flex-wrap content-center items-center justify-between md:flex-col md:flex-nowrap md:justify-center px-2 pb-3 pt-2 text-center md:px-8 md:py-3">
+          <div className="relative order-2 mb-1 w-full flex flex-col items-center md:order-none md:mb-2">
             {/* Decorative wordmark layer: replaceable later with the final transparent SVG asset. */}
             <div className="relative inline-flex items-center">
-              <img src="/cityeve-dance-wordmark.svg" alt="CityEve" className="h-auto w-[clamp(205px,56vw,360px)]" />
+              <img src="/cityeve-dance-wordmark.svg" alt="CityEve" className="h-auto w-[clamp(180px,52vw,260px)] md:w-[280px] lg:w-[306px]" />
             </div>
+            <span className="hidden text-xs font-medium tracking-[0.12em] text-[#e9ca85] md:block">{tagline}</span>
           </div>
 
-          <div className="max-w-3xl px-1">
+          <div className="order-3 w-full max-w-3xl px-1 md:order-none">
             <h1 className="text-[clamp(16px,4.7vw,24px)] font-black leading-[1.12] tracking-tight text-white drop-shadow-md md:text-4xl lg:text-4xl">
               {isAr ? (
                 <>كل الفعاليات <span className="text-[#edc56d]">في مكان واحد</span></>
@@ -237,61 +250,84 @@ export const MainHeroHeaderBanner: React.FC<MainHeroHeaderBannerProps> = ({
             </p>
           </div>
 
-          <div className="relative mt-[clamp(8px,2.2vw,16px)] w-full max-w-[min(640px,calc(100vw-32px))] md:mt-4 md:max-w-2xl">
-            <div className="group flex w-full items-center gap-1.5 rounded-[26px] border-2 border-[#9a672d]/90 bg-[#351b19]/90 px-2 py-1.5 text-right text-[#fff0c8] shadow-[inset_0_1px_0_rgba(255,225,160,0.16),0_10px_26px_rgba(30,0,6,0.24)] backdrop-blur-md transition focus-within:border-[#e0b45e] focus-within:bg-[#3d201d]/95 md:gap-2 md:px-3 md:py-2">
-              <input
-                type="search"
-                value={heroSearchQuery}
-                onChange={(event) => {
-                  const value = event.target.value;
-                  setHeroSearchQuery(value);
-                  window.dispatchEvent(new CustomEvent('cityeve-hero-search', { detail: { query: value } }));
-                }}
-                placeholder={isAr ? 'ابحث عن حفلة أو دورة أو رحلة...' : 'Search for a party, course, or trip...'}
-                aria-label={isAr ? 'البحث عن فعالية' : 'Search events'}
-                onFocus={() => setIsSearchFocused(true)}
-                onBlur={() => setIsSearchFocused(false)}
-                className="min-w-0 flex-1 bg-transparent text-[10px] font-semibold leading-4 text-[#fff0c8] outline-none placeholder:text-[#e7c98b]/75 md:text-sm"
-                dir={isAr ? 'rtl' : 'ltr'}
-              />
-              <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[14px] border border-[#efc96e]/80 bg-[#d4a84f] text-[#3d0711] shadow-[0_2px_5px_rgba(0,0,0,0.22)]">
-                {isAr ? <ArrowLeft className="h-4 w-4" /> : <ArrowRight className="h-4 w-4" />}
-              </span>
-            </div>
-            {isSearchFocused && searchSuggestions.length > 0 && (
-              <div className="absolute inset-x-0 top-full z-40 mt-1.5 overflow-hidden rounded-2xl border border-[#d4af67]/60 bg-[#2b1114]/95 p-1.5 shadow-2xl backdrop-blur-xl">
-                <p className="px-2 py-1 text-[10px] font-bold text-[#edc56d]/85">
-                  {isAr ? 'اقتراحات من الإعلانات المنشورة' : 'Suggestions from published listings'}
-                </p>
-                {searchSuggestions.map(suggestion => (
-                  <button
-                    key={suggestion}
-                    type="button"
-                    onMouseDown={(event) => event.preventDefault()}
-                    onClick={() => {
-                      setHeroSearchQuery(suggestion);
-                      setIsSearchFocused(false);
-                      window.dispatchEvent(new CustomEvent('cityeve-hero-search', { detail: { query: suggestion } }));
-                    }}
-                    className="block w-full truncate rounded-xl px-3 py-2 text-right text-xs font-semibold text-[#fff0c8] transition hover:bg-[#6d1d2a]/80"
-                  >
-                    {suggestion}
-                  </button>
-                ))}
+          <div className="contents md:mt-3 md:flex md:w-full md:max-w-4xl md:items-center md:gap-5 md:px-1 lg:gap-6">
+            <button
+              type="button"
+              onClick={onPostAdClick}
+              className="order-1 inline-flex min-h-11 self-start md:order-none md:self-center shrink-0 items-center justify-center gap-1 whitespace-nowrap rounded-full border border-[#d4af67] bg-[#fff8e9] px-2 text-xs font-extrabold min-[360px]:text-sm sm:px-3.5 text-[#5b0d18] shadow-lg transition-colors hover:bg-[#ffecc5] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#edc56d] md:min-h-[52px] md:gap-2 md:px-4 lg:px-5 lg:text-base"
+            >
+              <Plus aria-hidden="true" className="h-4 w-4 shrink-0 md:h-5 md:w-5" />
+              <span>{isAr ? 'أضف فعاليتك' : 'Post your event'}</span>
+            </button>
+            <div className="relative order-4 mt-[clamp(8px,2.2vw,16px)] mx-auto w-full min-w-0 max-w-[min(640px,calc(100vw-32px))] md:order-none md:mx-0 md:mt-0 md:max-w-none md:flex-1">
+              <div className="group flex w-full items-center gap-1.5 rounded-[26px] border-2 border-[#9a672d]/90 bg-[#351b19]/90 px-2 py-1.5 text-right text-[#fff0c8] shadow-[inset_0_1px_0_rgba(255,225,160,0.16),0_10px_26px_rgba(30,0,6,0.24)] backdrop-blur-md transition focus-within:border-[#e0b45e] focus-within:bg-[#3d201d]/95 md:gap-2 md:px-3 md:py-2">
+                <input
+                  type="search"
+                  value={heroSearchQuery}
+                  onChange={(event) => {
+                    const value = event.target.value;
+                    setHeroSearchQuery(value);
+                    window.dispatchEvent(new CustomEvent('cityeve-hero-search', { detail: { query: value } }));
+                  }}
+                  placeholder={isAr ? 'ابحث عن حفلة أو دورة أو رحلة...' : 'Search for a party, course, or trip...'}
+                  aria-label={isAr ? 'البحث عن فعالية' : 'Search events'}
+                  onFocus={() => setIsSearchFocused(true)}
+                  onBlur={() => setIsSearchFocused(false)}
+                  className="min-w-0 flex-1 bg-transparent text-[10px] font-semibold leading-4 text-[#fff0c8] outline-none placeholder:text-[#e7c98b]/75 md:text-sm"
+                  dir={isAr ? 'rtl' : 'ltr'}
+                />
+                <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[14px] border border-[#efc96e]/80 bg-[#d4a84f] text-[#3d0711] shadow-[0_2px_5px_rgba(0,0,0,0.22)]">
+                  {isAr ? <ArrowLeft className="h-4 w-4" /> : <ArrowRight className="h-4 w-4" />}
+                </span>
               </div>
-            )}
+              {isSearchFocused && searchSuggestions.length > 0 && (
+                <div className="absolute inset-x-0 top-full z-40 mt-1.5 overflow-hidden rounded-2xl border border-[#d4af67]/60 bg-[#2b1114]/95 p-1.5 shadow-2xl backdrop-blur-xl">
+                  <p className="px-2 py-1 text-[10px] font-bold text-[#edc56d]/85">
+                    {isAr ? 'اقتراحات من الإعلانات المنشورة' : 'Suggestions from published listings'}
+                  </p>
+                  {searchSuggestions.map(suggestion => (
+                    <button
+                      key={suggestion}
+                      type="button"
+                      onMouseDown={(event) => event.preventDefault()}
+                      onClick={() => {
+                        setHeroSearchQuery(suggestion);
+                        setIsSearchFocused(false);
+                        window.dispatchEvent(new CustomEvent('cityeve-hero-search', { detail: { query: suggestion } }));
+                      }}
+                      className="block w-full truncate rounded-xl px-3 py-2 text-right text-xs font-semibold text-[#fff0c8] transition hover:bg-[#6d1d2a]/80"
+                    >
+                      {suggestion}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+            <div className={`order-1 flex flex-col items-center gap-1 md:order-none ${installed ? 'self-center md:hidden' : 'self-start md:self-center'}`}>
+              {!installed && (
+                <button
+                  type="button"
+                  onClick={onOpenInstallModal}
+                  className="inline-flex min-h-11 items-center justify-center gap-1.5 whitespace-nowrap rounded-full border border-[#fff0a8] bg-[#ffca28] px-2 text-xs font-extrabold text-[#470914] min-[360px]:px-3 min-[360px]:text-sm shadow-lg transition-colors hover:bg-[#ffdb59] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white md:min-h-[52px] md:gap-2 md:px-4 lg:px-5 lg:text-base"
+                >
+                  <Download aria-hidden="true" className="size-4 shrink-0 md:size-5" />
+                  {isAr ? 'تثبيت على الموبايل' : 'Install on mobile'}
+                </button>
+              )}
+              <span className="whitespace-nowrap text-[9px] font-medium tracking-[0.06em] text-[#e9ca85] md:hidden">{tagline}</span>
+            </div>
           </div>
 
-          <div className="relative mt-[clamp(8px,2vw,12px)] w-full max-w-4xl px-1 md:mt-3">
+          <div className="relative order-5 mx-auto mt-[clamp(8px,2vw,12px)] w-full max-w-[min(640px,calc(100vw-32px))] md:mt-3 md:max-w-4xl md:px-1">
             <button
               type="button"
               onClick={() => setIsCategoryMenuOpen(open => !open)}
-              className="mx-auto flex w-full max-w-[min(320px,calc(100vw-40px))] items-center justify-center gap-2 rounded-full border border-[#f4d78d]/70 bg-[#4a0913]/85 px-3 py-2 text-[11px] font-bold text-[#fff0c8] shadow-sm backdrop-blur-sm transition hover:bg-[#791524] md:hidden"
+              className="flex min-h-11 w-full items-center justify-center gap-2 rounded-full border border-[#f4d78d]/70 bg-[#4a0913]/85 px-3 py-2 text-[11px] font-bold text-[#fff0c8] shadow-sm backdrop-blur-sm transition hover:bg-[#791524] md:hidden"
               aria-expanded={isCategoryMenuOpen}
             >
               <span className="shrink-0">{isAr ? 'كل الأقسام الرئيسية' : 'All Main Sections'}</span>
               <span className="h-4 w-px shrink-0 bg-[#f4d78d]/40" />
-              <span className="truncate text-[#edc56d]">{mobileCategoryLabel}</span>
+              <span className="min-w-0 text-balance text-[#edc56d]">{mobileCategoryLabel}</span>
               <ChevronDown className={`h-4 w-4 shrink-0 transition-transform ${isCategoryMenuOpen ? 'rotate-180' : ''}`} />
             </button>
 

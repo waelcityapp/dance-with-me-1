@@ -37,9 +37,8 @@ import { MarketersManagement } from './components/admin/MarketersManagement';
 import { MarketerAdminWorkspace } from './components/admin/MarketerAdminWorkspace';
 import { MarketerWalletPage } from './components/marketer/MarketerWalletPage';
 import { MainHeroHeaderBanner } from './components/home/MainHeroHeaderBanner';
-import { WhyBookModal } from './components/modals/WhyBookModal';
 import { AboutUsPage } from './components/about/AboutUsPage';
-import { Megaphone, Sparkles, ArrowLeft, ArrowRight } from 'lucide-react';
+import { Megaphone } from 'lucide-react';
 import { motion } from 'motion/react';
 import { DanceEvent, AccountTier, DanceCategory, TabType } from './types';
 
@@ -231,7 +230,6 @@ const AppContent: React.FC = () => {
   const [isNotifOpen, setIsNotifOpen] = useState(false);
   const [isPersonalNotifOpen, setIsPersonalNotifOpen] = useState(false);
   const [isInstallOpen, setIsInstallOpen] = useState(false);
-  const [isWhyBookOpen, setIsWhyBookOpen] = useState(false);
   const [adRenewalDraft, setAdRenewalDraft] = useState<AdRenewalDraft | null>(null);
   const [createAdInitialType, setCreateAdInitialType] = useState<'vip' | 'standard' | 'free' | null>(null);
   const authPageMode = window.location.pathname === '/register' ? 'register' : window.location.pathname === '/login' ? 'login' : null;
@@ -330,8 +328,9 @@ const AppContent: React.FC = () => {
       {/* Top Hero Canvas with Curved Oval Bottom Edge */}
       {(!activeTab || activeTab === 'explore' || activeTab === 'parties' || activeTab === 'courses' || activeTab === 'trips') && (
         <div className="relative w-full">
-          <div className="w-full bg-[#FBF3E2] dark:bg-neutral-950 pb-2 sm:pb-3 transition-colors duration-200">
+          <div className="w-full bg-[#FBF3E2] dark:bg-neutral-950 transition-colors duration-200">
             <MainHeroHeaderBanner
+              onOpenInstallModal={() => setIsInstallOpen(true)}
               onExploreClick={() => {
                 const el = document.getElementById('search-section') || document.getElementById('events-feed');
                 if (el) {
@@ -342,45 +341,6 @@ const AppContent: React.FC = () => {
               }}
               onPostAdClick={() => handleOpenCreateAd()}
             />
-          </div>
-
-          {/* Why Book Container - Overlapping the curved oval blue edge */}
-          <div className="w-full max-w-5xl mx-auto px-2 sm:px-4 -mt-8 sm:-mt-9 relative z-10">
-            <motion.div
-              whileHover={{ scale: 1.01 }}
-              whileTap={{ scale: 0.99 }}
-              onClick={() => setIsWhyBookOpen(true)}
-              className="hidden relative rounded-2xl p-[1.5px] cursor-pointer group overflow-hidden shadow-md shadow-neutral-900/10 dark:shadow-black/30"
-            >
-              {/* Continuous subtle spinning gradient */}
-              <div 
-                className="absolute inset-[-100%] animate-[spin_5s_linear_infinite] opacity-75 group-hover:opacity-100 transition-opacity duration-500 blur-[2px]"
-                style={{
-                  background: 'conic-gradient(from 0deg, #ef4444, #f59e0b, #ec4899, #ef4444)'
-                }} 
-              />
-              
-              {/* Inner Content */}
-              <div className="relative flex items-center justify-between bg-white dark:bg-neutral-900 rounded-[14px] py-1.5 sm:py-2 px-2.5 sm:px-3.5 w-full h-full shadow-xs">
-                <div className="flex items-center gap-2 sm:gap-2.5 min-w-0">
-                  <div className="flex h-7 w-7 sm:h-8 sm:w-8 shrink-0 items-center justify-center rounded-lg sm:rounded-xl bg-red-500/10 text-red-500 border border-red-500/20 group-hover:rotate-6 transition-transform">
-                    <Sparkles className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
-                  </div>
-                  <div className="text-right min-w-0">
-                    <span className="block text-[11px] sm:text-xs font-black text-transparent bg-clip-text bg-gradient-to-r from-red-600 to-amber-500 dark:from-red-400 dark:to-amber-400 truncate">
-                      {lang === 'ar' ? 'ليه تحجز من خلال CityEve؟' : 'Why book through the app?'}
-                    </span>
-                    <span className="block text-[10px] sm:text-[10px] text-neutral-500 dark:text-neutral-400 font-medium leading-tight truncate">
-                      {lang === 'ar' ? 'اكتشف مميزات التذاكر الفورية والخصومات الحصرية' : 'Discover instant tickets & exclusive discounts'}
-                    </span>
-                  </div>
-                </div>
-                
-                <div className="flex items-center justify-center w-5 h-5 sm:w-6 sm:h-6 rounded-lg bg-red-500/10 text-red-500 group-hover:bg-red-500 group-hover:text-white transition-all shrink-0 ms-2">
-                  {lang === 'ar' ? <ArrowLeft className="h-3 w-3" /> : <ArrowRight className="h-3 w-3" />}
-                </div>
-              </div>
-            </motion.div>
           </div>
         </div>
       )}
@@ -496,11 +456,6 @@ const AppContent: React.FC = () => {
       <SupportModal
         isOpen={isSupportModalOpen}
         onClose={closeSupportModal}
-      />
-
-      <WhyBookModal
-        isOpen={isWhyBookOpen}
-        onClose={() => setIsWhyBookOpen(false)}
       />
 
       {user?.isAdmin && <AdminLockModal />}
