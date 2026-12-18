@@ -31,12 +31,12 @@ function isActive(event, now) {
   return getPublishedAdState(event, now) === 'active';
 }
 
-function isPreviewRequest(headers) {
+export function isPreviewRequest(headers) {
   return /bot\b|crawler|preview|facebookexternalhit|facebot|^WhatsApp[\/ ]|headlesschrome|phantomjs|^(curl|wget|python-requests)\//i.test(headers['user-agent'] ?? '') ||
     /prefetch|prerender/i.test(`${headers.purpose ?? ''} ${headers['sec-purpose'] ?? ''}`);
 }
 
-function isSameOriginReport(headers) {
+export function isSameOriginReport(headers) {
   const site = headers['sec-fetch-site'];
   if (site !== undefined && site !== 'same-origin') return false;
   const mode = headers['sec-fetch-mode'];
@@ -53,7 +53,7 @@ function isSameOriginReport(headers) {
   }
 }
 
-function isReplayedReport(cache, requestId, now) {
+export function isReplayedReport(cache, requestId, now) {
   for (const [id, expires] of cache) {
     if (expires > now) break;
     cache.delete(id);

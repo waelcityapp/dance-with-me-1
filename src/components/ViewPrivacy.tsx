@@ -1,0 +1,8 @@
+export function ViewPrivacy({ ar }: { ar: boolean }) {
+  return <details className="rounded-xl border border-neutral-500/30 p-3 text-start text-sm leading-relaxed">
+    <summary className="cursor-pointer font-bold">{ar ? 'سياسة الخصوصية · مشاهدات الإعلانات' : 'Privacy policy · Ad views'}</summary>
+    <p className="mt-2">{ar
+      ? 'لقياس وصول الإعلانات، نربط مشاهداتك أثناء تسجيل الدخول بحسابك. يمكن للإدارة فقط مراجعة اسمك ورقم عضويتك وعدد المشاهدات ووقت آخر مشاهدة وسجل تثبيت التطبيق. لا نعرض هويتك للمعلنين. نحتفظ بسجل المشاهدات حتى حذف الإعلان أو نسخته. نعدّ مشاهدات الزوار دون ربطها بأسماء، ونستخدم تخزين الجلسة لمنع تكرار العدّ.'
+      : 'To measure ad reach, we link signed-in views to your account. Only administrators can review your name, membership reference, view count, last view time and recorded install status. Advertisers do not receive your identity. View records are retained until the ad or edition is deleted. Guest views are counted without names. Session storage prevents duplicate counts.'}</p>
+  </details>;
+}

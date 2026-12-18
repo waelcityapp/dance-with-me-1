@@ -113,6 +113,8 @@ export async function realtimeSocial(eventId, edition, preview, uid) {
   const base = 'cityeve/' + area + '/' + hash(eventId);
   const path = base + '/' + (edition || 'original');
   const key = uid && hash(JSON.stringify([eventId, edition || '', uid]));
+  // Keep identities outside the social edition's compare-and-swap payload.
+  const views = base + '/views_' + (edition || 'original');
   const counters = () => getDatabaseWithUrl(databaseUrl, getAdminApp()).ref(path + '/counts');
   const read = async child => (await request(path + '/' + child)).json();
   const result = (counts, member) => ({ shares: 0, ...counts, reaction: member?.reaction || null, joined: !!member?.joined });
@@ -139,6 +141,33 @@ export async function realtimeSocial(eventId, edition, preview, uid) {
 
   return {
     commit,
+    async view() {
+      const increment = { '.sv': { increment: 1 } };
+      const patch = key ? {
+        'totals/members': increment,
+        ['rows/' + key + '/uid']: uid,
+        ['rows/' + key + '/count']: increment,
+        ['rows/' + key + '/last']: { '.sv': 'timestamp' },
+      } : { 'totals/guests': increment };
+      const response = await request(views, 'PATCH', { 'Content-Type': 'application/json' },
+        JSON.stringify(patch), { print: 'silent' });
+      if (!response.ok) throw Error('RTDB_VIEW');
+    },
+    async viewTotals() {
+      const totals = await (await request(views + '/totals')).json();
+      return { members: totals?.members || 0, guests: totals?.guests || 0 };
+    },
+    async viewers(cursor) {
+      const params = { orderBy: '"$key"', limitToFirst: cursor ? 22 : 21 };
+      if (cursor) params.startAt = JSON.stringify(cursor);
+      const path = views + '/rows';
+      const data = await (await request(path, 'GET', {}, undefined, params)).json();
+      const keys = Object.keys(data || {}).sort().filter(k => !cursor || k > cursor);
+      const unique = cursor ? undefined : keys.length <= 20 ? keys.length :
+        Object.keys(await (await request(path, 'GET', {}, undefined, { shallow: 'true' })).json() || {}).length;
+      return { unique, rows: keys.slice(0, 20).map(k => data[k]), next: keys.length > 20 ? keys[19] : null };
+    },
+    async removeViews() { await request(views, 'DELETE'); },
     async probe() {
       const ref = counters();
       await new Promise((resolve, reject) => {
@@ -168,6 +197,7 @@ export async function realtimeSocial(eventId, edition, preview, uid) {
     },
     async remove(all = false) {
       await request(all ? base : path, 'DELETE');
+      if (!all) await request(views, 'DELETE');
     }
   };
 }

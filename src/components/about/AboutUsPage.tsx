@@ -1,3 +1,4 @@
+import { ViewPrivacy } from '../ViewPrivacy';
 import React from 'react';
 import { useApp } from '../../context/AppContext';
 import { motion } from 'motion/react';
@@ -71,6 +72,7 @@ export const AboutUsPage: React.FC = () => {
         </div>
       </div>
 
+      <ViewPrivacy ar={lang === 'ar'} />
       {/* Concept and Importance */}
       <div className="bg-white dark:bg-neutral-900 rounded-3xl p-6 sm:p-8 shadow-sm border border-neutral-200 dark:border-neutral-800 space-y-4 relative overflow-hidden">
         <div className="absolute top-0 end-0 p-8 opacity-5">

@@ -3,7 +3,7 @@ import { EventSocial } from './EventSocial';
 import { OfferPrice } from '../BookingOffer';
 import { byName } from '../../../shared/approvalBooking.js';
 import { showInterest } from '../../lib/pushPrompt';
-import { useViewCount } from '../../lib/useViewCount';
+import { useAdVisibility } from '../../lib/useViewCount';
 import { cairoEventStart } from '../../../shared/eventStartTime.js';
 import { getPublishedAdState, isPublishedAdExpired, recordedEventDate } from '../../../shared/eventExpiry.js';
 import React, { useRef, useState, useEffect } from 'react';
@@ -16,7 +16,7 @@ import { isGoogleDriveUrl, getGoogleDrivePreviewUrl, getSafePlayableVideoUrl } f
 import { FullscreenVideoModal } from './FullscreenVideoModal';
 import { EventImageLightboxModal } from './EventImageLightboxModal';
 import { useBroadcast } from '../modals/BroadcastPushModal';
-import { recordAdReportAction, useAdReportVisit } from '../../lib/adReporting';
+import { recordAdReportAction } from '../../lib/adReporting';
 import { logAnalyticsEvent } from '../../lib/firebase';
 import { getVideoLimitMessage, getVideoViewerKey, reserveVideoPlay } from '../../lib/videoPlaybackLimit';
 
@@ -45,7 +45,6 @@ export const EventCard: React.FC<EventCardProps> = ({ event, index, onOpenMap, o
     setActiveTab,
     setAdminSelectedUserId,
     setSelectedViewsEvent,
-    recordEventView,
     openAdReport
   } = useApp();
 
@@ -58,15 +57,7 @@ export const EventCard: React.FC<EventCardProps> = ({ event, index, onOpenMap, o
   const displayAdType = overrideAdType || event.adType;
   const active = getPublishedAdState(event) === 'active';
 
-  // Auto record view when event is mounted / displayed
-  useEffect(() => {
-    if (event.id && active && !isAdPreview) {
-      recordEventView(event.id, event.edition);
-    }
-  }, [event.id, event.edition, active, isAdPreview]);
-
-  const viewCount = useViewCount(isAdPreview || isPublishedAdExpired(event) ? '' : event.id, event.viewsCount, event.edition);
-  const reportCardRef = useAdReportVisit(event.id, !user?.isAdmin && active && !isAdPreview);
+  const { reportCardRef, viewCount } = useAdVisibility(event, user, active && !isAdPreview);
   const videoRef = useRef<HTMLVideoElement>(null);
   const playbackCountedRef = useRef(false);
 

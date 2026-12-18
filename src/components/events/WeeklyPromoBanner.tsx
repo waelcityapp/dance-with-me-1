@@ -4,8 +4,8 @@ import { EventSocial } from './EventSocial';
 import { OfferPrice } from '../BookingOffer';
 import { byName } from '../../../shared/approvalBooking.js';
 import { showInterest } from '../../lib/pushPrompt';
-import { useViewCount } from '../../lib/useViewCount';
-import { recordAdReportAction, useAdReportVisit } from '../../lib/adReporting';
+import { useAdVisibility } from '../../lib/useViewCount';
+import { recordAdReportAction } from '../../lib/adReporting';
 import React, { useRef, useState, useEffect } from 'react';
 import { useApp } from '../../context/AppContext';
 import { DanceEvent, getStyleLabel } from '../../types';
@@ -37,18 +37,10 @@ export const WeeklyPromoBanner: React.FC<WeeklyPromoBannerProps> = ({ promoEvent
     setAdminSelectedUserId,
     appAssets,
     setSelectedViewsEvent,
-    recordEventView,
     openAdReport
   } = useApp();
 
-  // Auto record view for promo event
-  useEffect(() => {
-    if (promoEvent && promoEvent.id) {
-      recordEventView(promoEvent.id, promoEvent.edition);
-    }
-  }, [promoEvent?.id, promoEvent?.edition]);
-  const viewCount = useViewCount(promoEvent.id, promoEvent.viewsCount, promoEvent.edition);
-  const reportCardRef = useAdReportVisit(promoEvent.id, !user?.isAdmin && !promoEvent.isPaused);
+  const { reportCardRef, viewCount } = useAdVisibility(promoEvent, user, getPublishedAdState(promoEvent) === 'active');
   const videoRef = useRef<HTMLVideoElement>(null);
   const playbackCountedRef = useRef(false);
 
@@ -556,9 +548,9 @@ export const WeeklyPromoBanner: React.FC<WeeklyPromoBannerProps> = ({ promoEvent
             {/* Views Counter Badge */}
             {(() => {
               const isAdmin = !!user?.isAdmin;
-              const isViewsVisible = promoEvent.showViewsCount !== false;
+              const isViewsVisible = promoEvent.showViewsCountToAdvertiser === true;
               
-              if (!isViewsVisible && !isAdmin) return null;
+              if (!isAdmin && (!isViewsVisible || !user?.id || user.id !== promoEvent.creatorId)) return null;
 
               if (isAdmin) {
                 return (

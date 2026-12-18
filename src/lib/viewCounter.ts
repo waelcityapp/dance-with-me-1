@@ -1,57 +1,56 @@
-import { editionKey } from '../../shared/adEdition.js';
-// This numeric delta is separate from the historical events.viewsCount baseline
-// and from daily advertiser aggregates. Ad deletion already recursively removes
-// ad_reports/{id}, including this document.
-export const viewPath = (id: string, edition?: string) => edition
-  ? `ad_reports/${id}/view_editions/${edition}` : `ad_reports/${id}/public/views`;
-
-export async function commitView(origin: string, project: string, id: string, key: string, edition?: string) {
-  const documents = `projects/${project}/databases/(default)/documents`;
-  // Commit returns the post-increment value, so normal views need no read/listener.
-  const response = await fetch(`${origin}/v1/${documents}:commit?key=${encodeURIComponent(key)}`, {
-    method: 'POST', credentials: 'omit', keepalive: true,
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({writes: [{
-      update: { name: `${documents}/${viewPath(id, edition)}`, fields: {} },
-      updateMask: { fieldPaths: [] },
-      updateTransforms: [{ fieldPath: 'delta', increment: { integerValue: '1' } }],
-    }]}),
-  });
-  if (!response.ok) throw new Error('VIEW_COMMIT_' + response.status);
-  const result = await response.json();
-  const count = Number(result.writeResults?.[0]?.transformResults?.[0]?.integerValue);
-  if (!Number.isSafeInteger(count) || count < 1) throw new Error('INVALID_VIEW_RESULT');
-  return count;
+// Share one reservation across card, banner, detail dialog and tab reloads.
+const memory = new Set<string>();
+export function reserveView(key: string, storage?: Storage) {
+  const name = 'ce:view:2:' + key;
+  if (memory.has(name)) return false;
+  try {
+    if (storage?.getItem(name)) return false;
+    storage?.setItem(name, '1');
+  } catch { /* private browsing: keep the in-memory reservation */ }
+  memory.add(name);
+  return true;
 }
 
-export function createViewSession(record: (id: string, edition?: string) => Promise<number>) {
-  const seen = new Set<string>();
-  const deltas = new Map<string, number>();
-  const listeners = new Map<string, Set<() => void>>();
-  return {
-    async visit(eventId: string, edition?: string) {
-      const id = editionKey(eventId, edition);
-      if (!id || id.includes('/') || seen.has(id)) return;
-      // Reserve synchronously across card, weekly banner and quick details.
-      // Never replay an ambiguous commit after a lost response.
-      seen.add(id);
-      const delta = await record(eventId, edition);
-      if (delta > 0) {
-        deltas.set(id, delta);
-        listeners.get(id)?.forEach(notify => notify());
-      }
-    },
-    total(id: string, baseline: number) {
-      return (Number(baseline) || 0) + (deltas.get(id) ?? 0);
-    },
-    subscribe(id: string, notify: () => void) {
-      const group = listeners.get(id) ?? new Set<() => void>();
-      group.add(notify);
-      listeners.set(id, group);
-      return () => {
-        group.delete(notify);
-        if (!group.size) listeners.delete(id);
-      };
-    },
-  };
+export function observeView(element: HTMLElement, onView: () => void, onVisible?: () => void) {
+  if (typeof IntersectionObserver === 'undefined') return;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let visible = false;
+  const clear = () => { clearTimeout(timer); timer = undefined; };
+  function uncovered() {
+    const rect = element.getBoundingClientRect();
+    const left = Math.max(0, rect.left), right = Math.min(innerWidth, rect.right);
+    const top = Math.max(0, rect.top), bottom = Math.min(innerHeight, rect.bottom);
+    const cover = document.elementFromPoint((left + right) / 2, (top + bottom) / 2);
+    return !!cover && element.contains(cover);
+  }
+  function check() {
+    if (!visible || document.visibilityState !== 'visible' || !element.isConnected || !uncovered()) return clear();
+    if (timer !== undefined) return;
+    timer = setTimeout(() => {
+      if (document.visibilityState !== 'visible' || !visible || !element.isConnected || !uncovered()) return clear();
+      stop();
+      onView();
+    }, 2000);
+  }
+  function afterClick() {
+    if (visible) requestAnimationFrame(check);
+  }
+  const observer = new IntersectionObserver(entries => {
+    for (const entry of entries) {
+      if (entry.isIntersecting && document.visibilityState === 'visible') onVisible?.();
+      visible = entry.isIntersecting && entry.intersectionRatio >= 0.5;
+      check();
+    }
+  }, { threshold: [0, 0.5] });
+  function stop() {
+    clear();
+    visible = false;
+    observer.disconnect();
+    document.removeEventListener('visibilitychange', check);
+    document.removeEventListener('click', afterClick);
+  }
+  observer.observe(element);
+  document.addEventListener('visibilitychange', check);
+  document.addEventListener('click', afterClick);
+  return stop;
 }

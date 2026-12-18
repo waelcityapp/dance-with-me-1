@@ -1,214 +1,146 @@
-import { useViewCount } from '../../lib/useViewCount';
-import React from 'react';
+import React, { useEffect, useRef, useState } from 'react';
+import { Eye, RefreshCw, Share2, X } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
-import { DanceEvent } from '../../types';
-import { Eye, TrendingUp, Users, Share2, Calendar, MapPin, X, Sparkles, CheckCircle2, Flame, BarChart3 } from 'lucide-react';
-import { motion, AnimatePresence } from 'motion/react';
+import { auth } from '../../lib/firebase';
+import { requestViews, publishTotal } from '../../lib/useViewCount';
+import type { DanceEvent } from '../../types';
 
-interface AdViewsDetailsModalProps {
-  isOpen: boolean;
-  onClose: () => void;
-  event: DanceEvent | null;
+type Props = {
+  isOpen: boolean; onClose: () => void; event: DanceEvent | null;
   onShare?: (event: DanceEvent) => void;
+};
+type Report = {
+  preview: boolean; history: number; guests: number; members: number; unique: number; total: number;
+  next: string | null;
+  items: { name: string; reference: string; last: number; count: number; installed: boolean }[];
+};
+
+export function AdViewsDetailsModal(props: Props) {
+  const { lang, user } = useApp();
+  const { event } = props;
+  if (!props.isOpen || !event || !user?.isAdmin || auth.currentUser?.uid !== user.id) return null;
+  return <ViewDialog {...props} event={event} key={JSON.stringify([event.id, event.edition, user.id])}
+    owner={user.id} ar={lang === 'ar'} />;
 }
 
-export const AdViewsDetailsModal: React.FC<AdViewsDetailsModalProps> = ({
-  isOpen,
-  onClose,
-  event,
-  onShare
-}) => {
-  const { lang, user } = useApp();
-  const rawViews = useViewCount(event?.id ?? '', event?.viewsCount, event?.edition);
-
-  if (!isOpen || !event || !user?.isAdmin) return null;
-
-  const isAr = lang === 'ar';
-
-  // Calculate unique reach estimate (typically ~65-80% of total views or min of views)
-  const uniqueReach = rawViews > 0 ? Math.max(1, Math.round(rawViews * 0.72)) : 0;
-  const likesCount = event.likesCount || 0;
-  const engagementRate = rawViews > 0 ? (((likesCount + 2) / rawViews) * 100).toFixed(1) : '0.0';
-
-  const eventTitle = isAr ? event.titleAr : event.titleEn;
-  const venueTitle = (isAr ? event.location?.nameAr : event.location?.nameEn) || '—';
-
-  return (
-    <AnimatePresence>
-      <div className="fixed inset-0 z-[150] flex items-center justify-center p-3 sm:p-4 overflow-y-auto">
-        {/* Backdrop */}
-        <motion.div
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          exit={{ opacity: 0 }}
-          onClick={onClose}
-          className="fixed inset-0 bg-black/80 backdrop-blur-md"
-        />
-
-        {/* Modal Container */}
-        <motion.div
-          initial={{ opacity: 0, scale: 0.95, y: 20 }}
-          animate={{ opacity: 1, scale: 1, y: 0 }}
-          exit={{ opacity: 0, scale: 0.95, y: 20 }}
-          transition={{ type: 'spring', damping: 25, stiffness: 300 }}
-          className="relative w-full max-w-lg rounded-3xl bg-neutral-950 border border-neutral-800 text-white shadow-2xl overflow-hidden z-10"
-          dir={isAr ? 'rtl' : 'ltr'}
-        >
-          {/* Top Header Glow */}
-          <div className="absolute top-0 inset-x-0 h-32 bg-gradient-to-b from-blue-600/20 via-blue-500/5 to-transparent pointer-events-none" />
-
-          {/* Header */}
-          <div className="relative flex items-center justify-between p-5 pb-3 border-b border-neutral-800/80">
-            <div className="flex items-center gap-3">
-              <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-blue-500/20 text-blue-400 border border-blue-500/30">
-                <BarChart3 className="h-6 w-6" />
-              </div>
-              <div>
-                <div className="flex items-center gap-1.5">
-                  <span className="text-[10px] font-black uppercase tracking-wider text-blue-400 bg-blue-500/15 px-2 py-0.5 rounded-full border border-blue-500/20">
-                    {isAr ? 'إحصائيات المشاهدات' : 'Views Analytics'}
-                  </span>
-                  <span className="inline-flex items-center gap-1 text-[10px] font-bold text-emerald-400 bg-emerald-500/10 px-2 py-0.5 rounded-full">
-                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse"></span>
-                    {isAr ? 'مباشر' : 'Live'}
-                  </span>
-                </div>
-                <h3 className="font-black text-base sm:text-lg text-white mt-0.5 line-clamp-1">
-                  {eventTitle}
-                </h3>
-              </div>
-            </div>
-
-            <button
-              onClick={onClose}
-              className="flex h-9 w-9 items-center justify-center rounded-2xl bg-neutral-900 border border-neutral-800 text-neutral-400 hover:text-white hover:bg-neutral-800 transition-colors cursor-pointer"
-            >
-              <X className="h-4 w-4" />
-            </button>
+function ViewDialog({ event, owner, ar, onClose, onShare }: Props & { event: DanceEvent; owner: string; ar: boolean }) {
+  const t = (a: string, b: string) => ar ? a : b;
+  const [data, setData] = useState<Report>();
+  const [busy, setBusy] = useState(true);
+  const [locked, setLocked] = useState(false);
+  const [error, setError] = useState(false);
+  const request = useRef<AbortController | null>(null);
+  const dialog = useRef<HTMLDialogElement>(null);
+  const date = new Intl.DateTimeFormat(ar ? 'ar-EG-u-nu-latn' : 'en-GB', {
+    timeZone: 'Africa/Cairo', day: 'numeric', month: 'long', year: 'numeric', hour: 'numeric', minute: '2-digit', hour12: true,
+  });
+  async function load(cursor?: string, code?: string) {
+    request.current?.abort();
+    const controller = new AbortController();
+    request.current = controller;
+    const { signal } = controller;
+    setBusy(true);
+    setError(false);
+    try {
+      if (code) {
+        const account = auth.currentUser;
+        if (account?.uid !== owner) return;
+        const token = await account.getIdToken();
+        if (signal.aborted || account !== auth.currentUser) return;
+        const result = await fetch('/api/admin-unlock', { method: 'POST', signal, cache: 'no-store',
+          headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + token },
+          body: JSON.stringify({ code }) });
+        if (!result.ok) throw Error('UNLOCK_FAILED');
+      }
+      const page: Report = await requestViews(event.id, event.edition, owner, 'viewers', cursor, signal);
+      if (signal.aborted || auth.currentUser?.uid !== owner) return;
+      if (!cursor) publishTotal(event.id, event.edition, owner, page.total);
+      setData(prev => cursor && prev ? { ...prev, items: [...prev.items, ...page.items], next: page.next } : page);
+      setLocked(false);
+    } catch (err) {
+      if (signal.aborted) return;
+      if (err instanceof Error && err.message === '423') {
+        setLocked(true);
+        setData(undefined);
+        setError(!!code);
+      } else {
+        if (err instanceof Error && ['401', '403', '409', 'SESSION_CHANGED'].includes(err.message)) setData(undefined);
+        setError(true);
+      }
+    } finally { if (!signal.aborted) setBusy(false); }
+  }
+  useEffect(() => {
+    const el = dialog.current!;
+    el.showModal();
+    void load();
+    return () => { request.current?.abort(); el.close(); };
+  }, []);
+  const title = (ar ? event.titleAr : event.titleEn) || event.titleAr || event.titleEn;
+  const venue = (ar ? event.location?.nameAr : event.location?.nameEn) || event.location?.nameAr || event.location?.nameEn;
+  const button = 'rounded-xl px-3 py-2 font-bold text-sm bg-neutral-100 dark:bg-neutral-800 disabled:opacity-50';
+  return <dialog ref={dialog} dir={ar ? 'rtl' : 'ltr'} aria-labelledby="views-title" onCancel={onClose}
+    onClick={e => { if (e.target === dialog.current) onClose(); }}
+    className="m-auto w-[94vw] max-w-xl rounded-3xl bg-white text-neutral-900 shadow-xl backdrop:bg-black/70 dark:bg-neutral-950 dark:text-white">
+    <div className="flex max-h-[88dvh] flex-col text-start">
+      <header className="flex items-center gap-3 border-b border-neutral-500/20 p-4">
+        <Eye className="shrink-0 text-amber-600 dark:text-amber-400" />
+        <div className="min-w-0 grow">
+          <h2 id="views-title" className="font-black">{t('مشاهدات الإعلان', 'Ad views')}</h2>
+          <p className="truncate text-sm">{title}</p>
+          <p className="truncate text-xs text-neutral-500 dark:text-neutral-400">{venue && <>{venue} · </>}{event.adType === 'vip' ? 'VIP' : event.adType === 'free' ? t('مجاني','Free') : t('مميز','Featured')}</p>
+        </div>
+        <button type="button" onClick={onClose} className={button} aria-label={t('إغلاق','Close')}><X size={18}/></button>
+      </header>
+      <div className="space-y-4 overflow-y-auto p-4" aria-busy={busy}>
+        {locked && <form className="space-y-3" onSubmit={e => {
+          e.preventDefault();
+          const code = String(new FormData(e.currentTarget).get('code') || '').trim();
+          e.currentTarget.reset();
+          if (code) void load(undefined, code);
+        }}>
+          <label className="block font-bold">{t('أدخل كود الإدارة لعرض المشاهدين','Enter the admin code to see viewers')}
+            <input name="code" required type="password" autoComplete="off" className="mt-2 block w-full rounded-xl border border-neutral-500 bg-transparent p-3" />
+          </label>
+          <button className={button} disabled={busy}>{t('عرض التقرير','View report')}</button>
+        </form>}
+        {error && <p role="alert" className="text-sm text-red-700 dark:text-red-300">{locked ? t('تعذّر فتح التقرير. راجع الكود وحاول مجددًا.','Could not unlock. Check the code and retry.') : t('تعذّر تحديث التقرير. حاول مرة أخرى.','Unable to refresh. Please retry.')}</p>}
+        {busy && <p role="status" className="text-sm">{t('جارٍ التحميل…','Loading…')}</p>}
+        {data && <>
+          {data.preview && <p className="text-xs font-bold text-amber-800 dark:text-amber-300">{t('معاينة · المشاهدات الجديدة تجريبية ولا تغيّر عداد الرئيسية.','Preview · New views are isolated from production.')}</p>}
+          <div className="rounded-2xl bg-amber-50 p-4 text-center text-amber-950 dark:bg-amber-400/10 dark:text-amber-100">
+            <p className="text-sm font-bold">{t('إجمالي المشاهدات','Total views')}</p>
+            <strong className="text-4xl tabular-nums">{data.total.toLocaleString('en')}</strong>
+            <p className="mt-1 text-sm">{t('السجل السابق','Historical')} {data.history} · {t('المشاهدات الجديدة','New views')} {data.members + data.guests}</p>
           </div>
-
-          {/* Body */}
-          <div className="p-5 space-y-4 max-h-[75vh] overflow-y-auto custom-scrollbar">
-            {/* Main Big Counter Card */}
-            <div className="relative rounded-3xl bg-gradient-to-br from-blue-950/50 via-neutral-900/80 to-neutral-950 border border-blue-500/30 p-6 text-center overflow-hidden shadow-inner">
-              <div className="absolute -right-8 -top-8 w-28 h-28 bg-blue-500/10 rounded-full blur-2xl" />
-              <div className="absolute -left-8 -bottom-8 w-28 h-28 bg-amber-500/10 rounded-full blur-2xl" />
-
-              <div className="flex items-center justify-center gap-2 text-blue-400 mb-2">
-                <Eye className="w-5 h-5" />
-                <span className="text-xs font-black uppercase tracking-wider">
-                  {isAr ? 'إجمالي عدد المشاهدات' : 'Total Ad Views & Impressions'}
-                </span>
-              </div>
-
-              <div className="text-4xl sm:text-5xl font-black text-white font-mono tracking-tight my-1 drop-shadow-sm flex items-center justify-center gap-1">
-                <span>{rawViews.toLocaleString()}</span>
-                <span className="text-sm sm:text-base font-bold text-blue-400 font-sans">
-                  {isAr ? 'مشاهدة' : 'Views'}
-                </span>
-              </div>
-
-              <p className="text-xs text-neutral-400 max-w-xs mx-auto mt-2 leading-relaxed">
-                {isAr
-                  ? 'يتم احتساب كل ظهور وتصفح للإعلان تلقائياً وبشكل حي من الزوار والمشتركين'
-                  : 'Calculated in real-time from active community members and visitors'}
-              </p>
-            </div>
-
-            {/* Sub-Metrics Grid */}
-            <div className="grid grid-cols-2 gap-3">
-              {/* Unique Viewers */}
-              <div className="rounded-2xl bg-neutral-900/60 border border-neutral-800 p-3.5 flex flex-col justify-between">
-                <div className="flex items-center justify-between text-neutral-400 mb-1.5">
-                  <span className="text-[11px] font-bold">{isAr ? 'الوصول الفريد' : 'Unique Reach'}</span>
-                  <Users className="w-4 h-4 text-indigo-400" />
-                </div>
-                <div className="text-xl sm:text-2xl font-black text-white font-mono">
-                  {uniqueReach.toLocaleString()}
-                </div>
-                <span className="text-[10px] text-neutral-500 mt-1">
-                  {isAr ? 'مستخدمين مختلفين' : 'Unique users'}
-                </span>
-              </div>
-
-              {/* Engagement Rate */}
-              <div className="rounded-2xl bg-neutral-900/60 border border-neutral-800 p-3.5 flex flex-col justify-between">
-                <div className="flex items-center justify-between text-neutral-400 mb-1.5">
-                  <span className="text-[11px] font-bold">{isAr ? 'التفاعل والاهتمام' : 'Engagement'}</span>
-                  <Flame className="w-4 h-4 text-amber-400" />
-                </div>
-                <div className="text-xl sm:text-2xl font-black text-amber-400 font-mono">
-                  {engagementRate}%
-                </div>
-                <span className="text-[10px] text-neutral-500 mt-1">
-                  {isAr ? 'إعجاب واستفسار' : 'Likes & inquiries'}
-                </span>
-              </div>
-            </div>
-
-            {/* Ad Location & Info */}
-            <div className="rounded-2xl bg-neutral-900/40 border border-neutral-800/80 p-3.5 space-y-2 text-xs">
-              <div className="flex items-center justify-between text-neutral-300">
-                <span className="flex items-center gap-2 text-neutral-400">
-                  <MapPin className="w-3.5 h-3.5 text-amber-400" />
-                  {isAr ? 'المكان:' : 'Venue:'}
-                </span>
-                <span className="font-bold text-white truncate max-w-[200px]">{venueTitle}</span>
-              </div>
-
-              <div className="flex items-center justify-between text-neutral-300 pt-2 border-t border-neutral-800/60">
-                <span className="flex items-center gap-2 text-neutral-400">
-                  <Calendar className="w-3.5 h-3.5 text-amber-400" />
-                  {isAr ? 'نوع التمييز:' : 'Ad Tier:'}
-                </span>
-                <span className="font-black text-amber-400">
-                  {event.adType === 'vip' 
-                    ? (isAr ? '👑 إعلان VIP في الصدارة' : '👑 VIP Top Featured') 
-                    : event.adType === 'free' 
-                    ? (isAr ? '🎁 إعلان تجريبي مجاني' : '🎁 Free Trial Ad') 
-                    : (isAr ? '⭐ إعلان مميز' : '⭐ Featured Ad')}
-                </span>
-              </div>
-            </div>
-
-            {/* Boost Tip */}
-            <div className="rounded-2xl bg-emerald-500/10 border border-emerald-500/20 p-3.5 flex items-start gap-3">
-              <Sparkles className="w-5 h-5 text-emerald-400 shrink-0 mt-0.5" />
-              <div className="text-xs text-neutral-300 leading-relaxed">
-                <strong className="text-emerald-400 block mb-0.5">
-                  {isAr ? '💡 نصيحة لزيادة المشاهدات والتفاعل:' : '💡 Boost your ad reach:'}
-                </strong>
-                {isAr
-                  ? 'مشاركة رابط الإعلان على مجموعات الواتساب وفيسبوك يرفع عدد المشاهدات والحجوزات بنسبة تفوق 300%.'
-                  : 'Sharing the event link on WhatsApp groups and social media boosts views and bookings by over 300%.'}
-              </div>
-            </div>
+          <div className="grid grid-cols-2 gap-2 text-sm font-semibold">
+            <div className="rounded-xl bg-neutral-100 p-3 dark:bg-neutral-900">{t('مشاهدات المسجّلين','Member views')}<strong className="block text-2xl">{data.members}</strong></div>
+            <div className="rounded-xl bg-neutral-100 p-3 dark:bg-neutral-900">{t('مشاهدات الزوار','Guest views')}<strong className="block text-2xl">{data.guests}</strong></div>
           </div>
-
-          {/* Footer Actions */}
-          <div className="p-4 sm:p-5 border-t border-neutral-800/80 bg-neutral-950/80 flex items-center justify-end gap-2.5">
-            {onShare && (
-              <button
-                onClick={() => {
-                  onShare(event);
-                  onClose();
-                }}
-                className="flex items-center gap-2 py-2.5 px-4 rounded-xl bg-amber-500 hover:bg-amber-400 text-neutral-950 font-black text-xs transition-all active:scale-95 cursor-pointer shadow-lg shadow-amber-500/20"
-              >
-                <Share2 className="w-4 h-4 stroke-[2.5]" />
-                <span>{isAr ? 'مشاركة الإعلان لزيادة المشاهدات 🚀' : 'Share Ad to Boost Views 🚀'}</span>
-              </button>
-            )}
-
-            <button
-              onClick={onClose}
-              className="py-2.5 px-4 rounded-xl bg-neutral-900 hover:bg-neutral-800 text-neutral-300 font-bold text-xs border border-neutral-800 transition-colors cursor-pointer"
-            >
-              {isAr ? 'إغلاق' : 'Close'}
-            </button>
-          </div>
-        </motion.div>
+          <p className="text-xs leading-relaxed text-neutral-600 dark:text-neutral-300">{t('التفاصيل تخص القياس الجديد فقط. تُحسب المشاهدة عند ظهور نصف الإعلان لمدة ثانيتين متصلتين، مرة في جلسة التبويب. الأوقات بتوقيت القاهرة.', 'Breakdown covers new views only. At least half the ad must be visible for two continuous seconds, once per tab session. Times are in Cairo.')}</p>
+          <h3 className="font-black">{t('الحسابات المشاهِدة بدون تكرار','Distinct registered viewers')} · {data.unique}</h3>
+          <ul className="divide-y divide-neutral-500/20">
+            {data.items.map((row, index) => <li key={index} className="flex flex-wrap items-center justify-between gap-2 py-3">
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-baseline gap-2">
+                  <bdi className="font-bold [overflow-wrap:anywhere]">{row.name || t('اسم غير متاح','Name unavailable')}</bdi>
+                  <bdi dir="ltr" className="text-xs text-neutral-500 dark:text-neutral-400">{row.reference}</bdi>
+                </div>
+                <p className="mt-1 text-xs">{t('آخر مشاهدة','Last view')} · {date.format(row.last)}</p>
+                <p className={row.installed ? 'text-xs text-emerald-700 dark:text-emerald-300' : 'text-xs text-neutral-500 dark:text-neutral-400'}>
+                  {row.installed ? t('سبق رصد تثبيت','Installation recorded') : t('لم يُرصد تثبيت','No install recorded')}
+                </p>
+              </div>
+              <span className="inline-flex items-center gap-1 rounded-xl bg-neutral-100 px-3 py-2 font-bold dark:bg-neutral-800" aria-label={t('عدد المشاهدات','View count')}><Eye size={15}/>{row.count}</span>
+            </li>)}
+          </ul>
+          {!data.unique && <p className="text-sm">{t('لم تُسجّل مشاهدة من حساب بعد.','No member views yet.')}</p>}
+          {data.next && <button type="button" className={button} disabled={busy} onClick={() => load(data.next!)}>{t('عرض المزيد','Show more')}</button>}
+        </>}
       </div>
-    </AnimatePresence>
-  );
-};
+      <footer className="flex flex-wrap justify-between gap-2 border-t border-neutral-500/20 p-3">
+        {!locked && <button className={button} disabled={busy} onClick={() => load()}><RefreshCw className="inline" size={15}/> {t('تحديث','Refresh')}</button>}
+        {onShare && <button className={button} onClick={() => { onClose(); onShare(event); }}><Share2 className="inline" size={15}/> {t('مشاركة الإعلان','Share ad')}</button>}
+      </footer>
+    </div>
+  </dialog>;
+}
