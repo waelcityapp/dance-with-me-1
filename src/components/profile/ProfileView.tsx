@@ -1,3 +1,5 @@
+import { ticketLanguage } from '../../../shared/bookingLanguage.js';
+import { BookingSpecialCode } from '../BookingSpecialCode';
 import { savedKey, editionWarning } from '../../lib/adEdition';
 import { changesEdition } from '../../../shared/adEdition.js';
 import { AdDeletionDialog, type DeletionState } from './AdDeletionDialog';
@@ -259,7 +261,8 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
   const [bookingToDelete, setBookingToDelete] = useState<string | null>(null);
   const [confirmDeleteAll, setConfirmDeleteAll] = useState(false);
   const [deleteBkgLoading, setDeleteBkgLoading] = useState(false);
-  const [qrModalBooking, setQrModalBooking] = useState<any | null>(null);
+  const [qrModalBooking, setQrModalBooking] = useState<EventBooking | null>(null);
+  const qrLang = ticketLanguage(qrModalBooking, lang);
   const [attendanceEventId, setAttendanceEventId] = useState<string | null>(null);
   const [attendanceSub, setAttendanceSub] = useState<AdSubmission | null>(null);
   const [manageStaffSub, setManageStaffSub] = useState<AdSubmission | null>(null);
@@ -1853,10 +1856,11 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
         ) : (
           <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
             {activeBookings.map((b) => {
-              const isArabic = lang === 'ar';
+              const ticketLang = ticketLanguage(b, lang);
+              const isArabic = ticketLang === 'ar';
               return (
                 <div 
-                  key={b.id} 
+                  key={b.id} lang={ticketLang}
                   className="relative flex flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm dark:border-white/10 dark:bg-neutral-900"
                   dir={isArabic ? 'rtl' : 'ltr'}
                 >
@@ -1868,23 +1872,23 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                     className="flex cursor-pointer select-none items-center justify-between border-b border-slate-200 p-4 dark:border-white/10"
                     onClick={() => setExpandedBookingId(expandedBookingId === b.id ? null : b.id)}
                   >
-                    <div className="space-y-1">
+                    <div className="min-w-0 flex-1 space-y-1 pe-2">
                       <span className="block text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-neutral-400">
                         {isArabic ? 'الفعالية / الحفلة' : 'EVENT'}
                       </span>
                       <h4 className="line-clamp-1 text-base font-extrabold text-slate-900 dark:text-white">
                         {isArabic ? (b.eventTitleAr || b.eventTitleEn) : (b.eventTitleEn || b.eventTitleAr)}
                       </h4>
-                      <div className="flex items-center gap-2 mt-2">
+                      <div className="flex flex-wrap items-center gap-2 mt-2">
                         {b.status === 'pending' ? (
                           <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-amber-500/10 text-[#7d2332] dark:text-[#f4d58d] text-[10px] font-bold border border-amber-500/20">
                             <Clock className="w-3 h-3" />
                             {isArabic ? 'قيد المراجعة' : 'Pending Review'}
                           </span>
                         ) : b.status === 'approved' ? (
-                          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-emerald-500/20 text-emerald-400 text-[10px] font-bold border border-emerald-500/30">
+                          <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-emerald-500/15 text-emerald-800 dark:text-emerald-300 text-xs font-bold border border-emerald-500/30">
                             <CheckCircle className="w-3 h-3" />
-                            {isArabic ? 'مؤكد ومقبول' : 'Confirmed'}
+                            {isArabic ? 'تم تأكيد حجزك بنجاح' : 'Your booking has been confirmed'}
                           </span>
                         ) : b.status === 'cancelled' ? (
                           <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full bg-slate-100 dark:bg-neutral-800 text-slate-500 dark:text-neutral-400 text-[10px] font-bold border border-zinc-700">
@@ -1912,6 +1916,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                     </div>
                   </div>
 
+                  <BookingSpecialCode personal booking={b} lang={ticketLang} />
                   <AnimatePresence>
                     {expandedBookingId === b.id && (
                       <motion.div
@@ -2283,26 +2288,28 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
             {showBookingArchive && (
               <div className="border-t border-zinc-800 divide-y divide-zinc-800/80">
                 {archivedBookings.map((booking) => {
-                  const title = lang === 'ar'
+                  const archiveLang = ticketLanguage(booking, lang);
+                  const title = archiveLang === 'ar'
                     ? (booking.eventTitleAr || booking.eventTitleEn)
                     : (booking.eventTitleEn || booking.eventTitleAr);
                   const eventDate = booking.eventDate || events.find(event => event.id === booking.eventId)?.eventDate;
                   return (
-                    <div key={booking.id} className="flex items-center justify-between gap-3 px-4 py-3" dir={lang === 'ar' ? 'rtl' : 'ltr'}>
+                    <div key={booking.id} className="flex items-center justify-between gap-3 px-4 py-3" dir={archiveLang === 'ar' ? 'rtl' : 'ltr'}>
                       <div className="min-w-0">
                         <p className="text-xs font-bold text-zinc-300 truncate">{title}</p>
                         <p className="text-[10px] text-zinc-500 mt-1">
-                          {eventDate ? new Date(eventDate).toLocaleDateString(lang === 'ar' ? 'ar-EG' : 'en-US') : ''}
+                          {eventDate ? new Date(eventDate).toLocaleDateString(archiveLang === 'ar' ? 'ar-EG' : 'en-US') : ''}
                           {booking.refNumber ? ` • #${booking.refNumber}` : ''}
                         </p>
+                        <BookingSpecialCode personal booking={booking} lang={archiveLang} />
                       </div>
                       <div className="flex items-center gap-2 shrink-0">
                         <span className="text-[10px] font-bold text-zinc-500">
                           {booking.status === 'approved'
-                            ? (lang === 'ar' ? 'منتهٍ' : 'Ended')
+                            ? (archiveLang === 'ar' ? 'منتهٍ' : 'Ended')
                             : booking.status === 'cancelled'
-                              ? (lang === 'ar' ? 'ملغي' : 'Cancelled')
-                              : (lang === 'ar' ? 'مرفوض' : 'Rejected')}
+                              ? (archiveLang === 'ar' ? 'ملغي' : 'Cancelled')
+                              : (archiveLang === 'ar' ? 'مرفوض' : 'Rejected')}
                         </span>
                         <button
                           type="button"
@@ -2669,8 +2676,8 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
       </AnimatePresence>
 
       {/* Full-Screen QR Code Modal for approved ticket gate scanning */}
-      {qrModalBooking && (
-        <div className="fixed inset-0 z-[9999] bg-black/90 backdrop-blur-md flex items-center justify-center p-4 animate-fadeIn" dir={lang === 'ar' ? 'rtl' : 'ltr'}>
+      {qrModalBooking && qrModalBooking.userId === user?.id && (
+        <div className="fixed inset-0 z-[9999] bg-black/90 backdrop-blur-md flex items-center justify-center p-4 animate-fadeIn" dir={qrLang === 'ar' ? 'rtl' : 'ltr'}>
           <div className="bg-zinc-900 border border-amber-500/40 rounded-3xl p-6 max-w-sm w-full text-center space-y-5 relative shadow-2xl">
             <button
               onClick={() => setQrModalBooking(null)}
@@ -2681,10 +2688,10 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
 
             <div className="space-y-1 pt-2">
               <span className="text-xs font-bold text-[#7d2332] dark:text-[#f4d58d] uppercase tracking-wider block">
-                {lang === 'ar' ? 'تذكرة دخول معتمدة ورسمية' : 'Official Entry Pass'}
+                {qrLang === 'ar' ? 'تذكرة دخول معتمدة ورسمية' : 'Official Entry Pass'}
               </span>
               <h3 className="text-base font-extrabold text-slate-900 dark:text-white line-clamp-1">
-                {lang === 'ar' ? (qrModalBooking.eventTitleAr || qrModalBooking.eventTitleEn) : (qrModalBooking.eventTitleEn || qrModalBooking.eventTitleAr)}
+                {qrLang === 'ar' ? (qrModalBooking.eventTitleAr || qrModalBooking.eventTitleEn) : (qrModalBooking.eventTitleEn || qrModalBooking.eventTitleAr)}
               </h3>
               <p className="text-xs text-zinc-400 font-mono">
                 REF: <span className="text-[#7d2332] dark:text-[#f4d58d] font-bold">{qrModalBooking.refNumber}</span>
@@ -2707,7 +2714,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                 {qrModalBooking.accessCode || 'DWM-ACTIVE'}
               </div>
               <p className="text-xs text-zinc-300 leading-relaxed font-medium">
-                {lang === 'ar' 
+                {qrLang === 'ar'
                   ? '💡 يُنصح برفع إضاءة الشاشة للحد الأقصى لسهولة المسح الضوئي عند البوابة.' 
                   : '💡 Please increase your screen brightness for fast scanning at the gate.'}
               </p>
@@ -2717,7 +2724,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
               onClick={() => setQrModalBooking(null)}
               className="w-full py-3 rounded-xl bg-amber-500 hover:bg-amber-400 text-black font-extrabold text-sm transition cursor-pointer shadow-lg"
             >
-              {lang === 'ar' ? 'إغلاق الشاشة' : 'Close'}
+              {qrLang === 'ar' ? 'إغلاق الشاشة' : 'Close'}
             </button>
           </div>
         </div>
