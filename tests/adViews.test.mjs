@@ -6,7 +6,7 @@ import { viewState, socialSnapshot } from '../api/_lib/viewState.js';
 import { realtimeSocial } from '../api/_lib/realtimeSocial.js';
 import { reserveView, observeView } from '../src/lib/viewCounter.ts';
 
-function fixture() {
+function fixture(environment = 'preview') {
   const ad = { eventDate: '2099-12-02', mediaUrl: 'https://example.test/poster.jpg', creatorId: 'member',
     viewsCount: 40, showViewsCountToAdvertiser: true };
   const records = new Map(Object.entries({
@@ -20,15 +20,15 @@ function fixture() {
   const totals = { guests: 0, members: 0 };
   const rows = new Map();
   const roles = new Map();
-  const handler = viewHandler({ environment: 'preview', database: () => db,
+  const handler = viewHandler({ environment, database: () => db,
     saveRole: async (uid,preview,allowed)=>roles.set(uid,allowed),
     verify: async req => ({uid:req.headers.authorization}), unlocked: async (_,actor) => actor.uid === 'owner',
     social: async (_,edition,preview,uid) => {
-      assert.equal(preview,true);
+      assert.equal(preview,environment === 'preview');
       return {
         async view() {
           if (uid && !roles.get(uid)) return 403;
-          if (edition !== ad.previewEdition) return 409;
+          if (edition !== (preview ? ad.previewEdition : ad.edition)) return 409;
           if (ad.isPaused) return 410;
           if (!uid) { totals.guests++; return 204; }
           totals.members++;
@@ -234,4 +234,18 @@ test('synchronization cannot be used by a member to grant a role or modify an ad
   assert.equal((await send(undefined,'session'))[0],401);
   assert.equal((await send('blocked','session',{allowed:true}))[0],204);
   assert.equal((await send('blocked'))[0],403);
+});
+
+test('production ignores preview editions and installation data, retaining the legacy total', async () => {
+  const {send, ad} = fixture('production');
+  ad.previewEdition = 'a'.repeat(32);
+  assert.equal((await send('member', 'session'))[0], 204);
+  assert.equal((await send('member', 'view', {edition: ad.previewEdition}))[0], 409);
+  assert.equal((await send('member'))[0], 204);
+  const [status, report] = await send('owner', 'viewers');
+  assert.equal(status, 200);
+  assert.equal(report.preview, false);
+  assert.equal(report.history, 47);
+  assert.equal(report.total, 48);
+  assert.equal(report.items[0].installed, false);
 });

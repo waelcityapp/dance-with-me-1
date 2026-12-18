@@ -61,7 +61,7 @@ export default async function eventSocial(req, res) {
       const watch = action === 'summary' && req.body.live === true ? socialSnapshot(event, preview) : undefined;
       try {
         const [ad, account] = watch ? [await watch.initial] : await db.getAll(event, ...(action === 'summary' ? [] : [profile]));
-        if (!watch && action === 'summary' && ad.exists && process.env.VERCEL_ENV === 'preview') {
+        if (!watch && action === 'summary' && ad.exists && ['preview', 'production'].includes(process.env.VERCEL_ENV)) {
           await publishViewState(ad, preview).catch(() => console.warn('Ad status sync unavailable'));
         }
         if (action !== 'summary' && (!account.exists || account.get('isSuspended'))) return fail(403);
