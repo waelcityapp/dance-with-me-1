@@ -44,7 +44,13 @@ export function installationHandler({
       let query = records.orderBy(admin.firestore.FieldPath.documentId());
       if (after) query = query.startAfter(after);
       const page = await query.limit(pageSize + 1).get();
-      const items = page.docs.slice(0, pageSize).map(row => ({id:row.id, installedAt:row.get('installedAt') ?? null}));
+      const items = page.docs.slice(0, pageSize).map(row => {
+        const installedAt = row.get('installedAt') ?? null;
+        // Account documents are create-only. Creation time also covers older
+        // standalone launches without backfilling or changing the install count.
+        const firstSeenAt = installedAt === null ? row.createTime?.toMillis() ?? null : null;
+        return {id:row.id, installedAt, firstSeenAt};
+      });
       const next = page.docs.length > pageSize ? items.at(-1).id : null;
       if (after) return res.json({preview, items, next});
       // A standalone launch identifies an account but does not prove a new install.

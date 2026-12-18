@@ -1,9 +1,9 @@
+import { useInstallOffer } from '../../lib/installOffer';
 import React, { useState, useEffect } from 'react';
 import { useApp } from '../../context/AppContext';
-import { X, Smartphone, Share, PlusSquare, MoreVertical, Download, CheckCircle, ShieldCheck, Apple, Chrome } from 'lucide-react';
+import { X, Smartphone, Share, PlusSquare, Download, ShieldCheck, Apple } from 'lucide-react';
 import { motion, AnimatePresence } from 'motion/react';
 import confetti from 'canvas-confetti';
-import { logAnalyticsEvent } from '../../lib/firebase';
 
 interface PwaInstallModalProps {
   isOpen: boolean;
@@ -13,42 +13,17 @@ interface PwaInstallModalProps {
 export const PwaInstallModal: React.FC<PwaInstallModalProps> = ({ isOpen, onClose }) => {
   const { lang, appAssets } = useApp();
   const [activeTab, setActiveTab] = useState<'ios' | 'android'>('ios');
-  const [deferredPrompt, setDeferredPrompt] = useState<any>(null);
-  const [installed, setInstalled] = useState(false);
+  const { prompt, requestInstall } = useInstallOffer();
 
   useEffect(() => {
-    // Detect OS to default tab
-    const userAgent = window.navigator.userAgent.toLowerCase();
-    if (/android/i.test(userAgent)) {
-      setActiveTab('android');
-    } else if (/iphone|ipad|ipod/i.test(userAgent)) {
-      setActiveTab('ios');
-    }
-
-    // Listen for install prompt
-    const handleBeforeInstallPrompt = (e: Event) => {
-      e.preventDefault();
-      setDeferredPrompt(e);
-    };
-
-    window.addEventListener('beforeinstallprompt', handleBeforeInstallPrompt);
-    return () => window.removeEventListener('beforeinstallprompt', handleBeforeInstallPrompt);
+    if (/android/i.test(navigator.userAgent)) setActiveTab('android');
   }, []);
 
   if (!isOpen) return null;
 
   const handleDirectInstall = async () => {
-    if (deferredPrompt) {
-      deferredPrompt.prompt();
-      const { outcome } = await deferredPrompt.userChoice;
-      if (outcome === 'accepted') {
-        setInstalled(true);
-        logAnalyticsEvent('pwa_installs');
-        confetti({ particleCount: 100, spread: 70, origin: { y: 0.6 } });
-      }
-      setDeferredPrompt(null);
-    } else {
-      alert(lang === 'ar' ? 'يرجى اتباع خطوات التثبيت الموضحة بالأسفل لنظام هاتفك.' : 'Please follow the installation steps shown below for your device OS.');
+    if (await requestInstall()) {
+      confetti({ particleCount: 100, spread: 70, origin: { y: 0.6 } });
     }
   };
 
@@ -93,7 +68,7 @@ export const PwaInstallModal: React.FC<PwaInstallModalProps> = ({ isOpen, onClos
           {/* Body */}
           <div className="p-5 overflow-y-auto space-y-5">
             {/* Direct Install Banner if Available */}
-            {deferredPrompt && !installed && (
+            {prompt && (
               <motion.div
                 initial={{ opacity: 0, scale: 0.95 }}
                 animate={{ opacity: 1, scale: 1 }}

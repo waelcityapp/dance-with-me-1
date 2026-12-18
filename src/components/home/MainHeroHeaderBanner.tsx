@@ -1,3 +1,4 @@
+import { useInstallOffer } from '../../lib/installOffer';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useApp } from '../../context/AppContext';
@@ -10,14 +11,6 @@ interface MainHeroHeaderBannerProps {
   onExploreClick?: () => void;
   onOpenInstallModal: () => void;
   onPostAdClick?: () => void;
-}
-
-function hasInstalledApp() {
-  if (window.matchMedia('(display-mode: standalone)').matches ||
-      (navigator as Navigator & { standalone?: boolean }).standalone ||
-      document.referrer.startsWith('android-app://')) return true;
-  try { return localStorage.getItem('dwm_pwa_tracked') === 'true'; }
-  catch { return false; }
 }
 
 const categories = [
@@ -36,21 +29,7 @@ export const MainHeroHeaderBanner: React.FC<MainHeroHeaderBannerProps> = ({
 }) => {
   const { lang, appAssets, selectedCategory, activeEvents } = useApp();
   const isAr = lang === 'ar';
-  const [installed, setInstalled] = useState(hasInstalledApp);
-  useEffect(() => {
-    if (installed) return;
-    const hide = () => setInstalled(true);
-    const refresh = () => { if (hasInstalledApp()) hide(); };
-    window.addEventListener('appinstalled', hide);
-    window.addEventListener('pageshow', refresh);
-    window.addEventListener('storage', refresh);
-    refresh();
-    return () => {
-      window.removeEventListener('appinstalled', hide);
-      window.removeEventListener('pageshow', refresh);
-      window.removeEventListener('storage', refresh);
-    };
-  }, [installed]);
+  const { installed } = useInstallOffer();
   const [isCategoryMenuOpen, setIsCategoryMenuOpen] = useState(false);
   const [activeCategoryId, setActiveCategoryId] = useState<DanceCategory | null>(null);
   const [desktopMenuPosition, setDesktopMenuPosition] = useState<{ top: number; left: number; width: number; maxHeight: number } | null>(null);

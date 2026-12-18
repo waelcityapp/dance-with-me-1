@@ -1,3 +1,4 @@
+import { useInstallOffer } from '../../lib/installOffer';
 import { auth } from '../../lib/firebase';
 import type { DanceEvent } from '../../types';
 import { getPublishedAdState } from '../../../shared/eventExpiry.js';
@@ -50,20 +51,9 @@ function receiptPreview(image: HTMLImageElement) {
   return canvas.toDataURL('image/jpeg', 0.7);
 }
 
-function showInstallTip() {
-  if (!/android/i.test(navigator.userAgent) || window.matchMedia('(display-mode: standalone)').matches ||
-      document.referrer.startsWith('android-app://')) return false;
-  try { return localStorage.getItem('dwm_pwa_tracked') !== 'true'; }
-  catch { return true; }
-}
-
 export const BookingModal: React.FC<{ onOpenInstallModal: () => void }> = ({ onOpenInstallModal }) => {
-  const [recommendInstall, setRecommendInstall] = useState(showInstallTip);
-  useEffect(() => {
-    const hide = () => setRecommendInstall(false);
-    window.addEventListener('appinstalled', hide);
-    return () => window.removeEventListener('appinstalled', hide);
-  }, []);
+  const { installed } = useInstallOffer();
+  const recommendInstall = !installed && /android/i.test(navigator.userAgent);
 
   const { 
     selectedBookingEvent, 
