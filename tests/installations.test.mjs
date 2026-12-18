@@ -23,7 +23,7 @@ function fixture() {
       orderBy(){return this;},
       startAfter(id){this.after=id; return this;},
       limit(n){return {get:async()=>({docs:[...records.keys()].sort().filter(id=>!this.after||id>this.after)
-        .slice(0,n).map(id=>({id,get:key=>records.get(id)[key]}))})};}
+        .slice(0,n).map(id=>({id,createTime:{toMillis:()=>1700000000000},get:key=>records.get(id)[key]}))})};}
     };
   }};
   async function send(uid,body,query={},environment='preview') {
@@ -48,7 +48,7 @@ test('only administrators can read, users can only register their own account',a
   assert.equal(live.size,0);
   const [code,page]=await send('owner');
   assert.equal(code,200);
-  assert.deepEqual(page,{preview:true,total:2,installs:1,items:[{id:'a',installedAt:at},{id:'b',installedAt:null}],next:null});
+  assert.deepEqual(page,{preview:true,total:2,installs:1,items:[{id:'a',installedAt:at,firstSeenAt:null},{id:'b',installedAt:null,firstSeenAt:1700000000000}],next:null});
   assert.equal((await send('owner',null,{},'production'))[1].total,0);
 });
 
@@ -106,4 +106,56 @@ test('legacy flag never blocks standalone recognition or proves that a browser v
   assert.ok(time>0);
   assert.deepEqual(sent[1],['Bearer two',{source:'appinstalled',at:time}]);
   assert.equal(local.get('dwm_pwa_tracked'),'true');
+});
+
+test('a fresh install offer supersedes only the device hint and is usable once', async t=>{
+  const {createInstallOffer}=await tsImport('../src/lib/installOffer.ts',import.meta.url);
+  const flag='dwm_pwa_tracked', account='cityeve:installation:v1:one';
+  const local=new Map([[flag,'true'],[account,'done']]);
+  let standalone=false, calls=0;
+  const target=Object.assign(new EventTarget(),{matchMedia:()=>({matches:standalone})});
+  local.getItem=local.get.bind(local);
+  local.removeItem=local.delete.bind(local);
+  for(const [key,value] of Object.entries({window:target,localStorage:local,navigator:{}})){
+    const prev=Object.getOwnPropertyDescriptor(globalThis,key);
+    Object.defineProperty(globalThis,key,{value,configurable:true});
+    t.after(()=>prev?Object.defineProperty(globalThis,key,prev):delete globalThis[key]);
+  }
+  const offer=createInstallOffer();
+  const stop=offer.subscribe(()=>{});
+  const available=()=>target.dispatchEvent(Object.assign(new Event('beforeinstallprompt',{cancelable:true}),{
+    prompt:async()=>{calls++},userChoice:Promise.resolve({outcome:'dismissed'})
+  }));
+  assert.equal(offer.snapshot().installed,true);
+  assert.equal(available(),false);
+  assert.equal(offer.snapshot().installed,false);
+  assert.equal(local.has(flag),false);
+  assert.equal(local.get(account),'done');
+  await Promise.all([offer.request(),offer.request()]);
+  assert.equal(calls,1);
+  assert.equal(offer.snapshot().installed,false);
+  available();
+  target.dispatchEvent(new Event('appinstalled'));
+  assert.deepEqual(offer.snapshot(),{installed:true,prompt:null});
+  standalone=true;
+  available();
+  assert.deepEqual(offer.snapshot(),{installed:true,prompt:null});
+  stop();
+  standalone=false;
+  assert.equal(available(),true);
+});
+
+test('old accounts keep their original record through reinstall, next page and a second device',async()=>{
+  const {send,preview}=fixture();
+  for(let i=0;i<50;i++)preview.set('0'+i,{installedAt:1700000000000});
+  const original={installedAt:null};
+  preview.set('a',original);
+  await send('a',{source:'standalone'});
+  await send('a',{source:'appinstalled',at:Date.now()});
+  const page=(await send('owner'))[1];
+  assert.equal(page.total,51);
+  assert.equal(page.installs,50);
+  assert.equal(preview.get('a'),original);
+  const more=(await send('owner',null,{after:page.next}))[1];
+  assert.deepEqual(more.items,[{id:'a',installedAt:null,firstSeenAt:1700000000000}]);
 });

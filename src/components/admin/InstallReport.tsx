@@ -3,7 +3,7 @@ import { CalendarDays, RefreshCw, Smartphone, Users } from 'lucide-react';
 import { auth } from '../../lib/firebase';
 import type { UserProfile } from '../../types';
 
-type Entry = {id:string; installedAt:number|null};
+type Entry = {id:string; installedAt:number|null; firstSeenAt?:number|null};
 type Page = {preview:boolean; total:number; installs:number; items:Entry[]; next:string|null};
 type Props = {lang:string; users:UserProfile[]; legacy?:number; adminId:string};
 
@@ -76,6 +76,7 @@ export function InstallReport({lang, users, legacy, adminId}: Props) {
       {!data.items.length && <p className="p-4 text-sm">{t('لم تُسجّل حسابات بعد.','No accounts recorded yet.')}</p>}
       <ul className="mx-4 divide-y divide-neutral-200 dark:divide-neutral-700">
         {data.items.map(row => {
+          const timestamp = row.installedAt ?? row.firstSeenAt;
           const name = names.get(row.id)?.trim() || t('الاسم غير متاح','Name unavailable');
           return <li key={row.id} className="flex items-center gap-3 py-4">
             <span aria-hidden="true" className="grid size-10 shrink-0 place-items-center rounded-full bg-amber-100 text-amber-900 dark:bg-amber-500/15 dark:text-amber-300 text-lg font-bold">
@@ -86,8 +87,8 @@ export function InstallReport({lang, users, legacy, adminId}: Props) {
               <div className="flex shrink-0 items-center gap-2 text-sm">
                 <CalendarDays size={17} aria-hidden="true" className="text-neutral-500 dark:text-neutral-400"/>
                 <div>
-                  <div className="text-xs text-neutral-600 dark:text-neutral-400">{t('تاريخ التثبيت','Installation date')}</div>
-                  <span className="font-semibold">{row.installedAt === null ? t('غير معروف','Unknown') : date.format(row.installedAt)}</span>
+                  <div className="text-xs text-neutral-600 dark:text-neutral-400">{row.installedAt != null ? t('تاريخ التثبيت','Installation date') : t('أول رصد للتطبيق المثبّت','First detected use')}</div>
+                  <span className="font-semibold">{timestamp == null ? t('غير معروف','Unknown') : date.format(timestamp)}</span>
                 </div>
               </div>
             </div>
