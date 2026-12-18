@@ -1241,6 +1241,7 @@ const SessionProvider: React.FC<{ children: React.ReactNode; session: ReturnType
     const updatedBooking: EventBooking = {
       ...bkg,
       status: 'cancelled',
+      specialCode: undefined,
       commissionStatus: (bkg.marketerCommissionAmount || 0) > 0 ? 'reversed' : 'none',
       userRead: false,
       cancelledAt: new Date().toISOString()

@@ -68,11 +68,15 @@ export async function settleCommission(tx, firestore, booking, nextStatus) {
   return nextStatus === 'available' ? 'available' : 'reversed';
 }
 
-export default async function handler(req, res) {
+export default function handler(req, res) {
+  return handleBooking(req, res, verifyRequestUser, getAdminDb);
+}
+
+export async function handleBooking(req, res, verify, database) {
   if (req.method !== 'POST') return reply(res, 405, { error: 'METHOD_NOT_ALLOWED' });
   try {
-    const actor = await verifyRequestUser(req);
-    const firestore = getAdminDb();
+    const actor = await verify(req);
+    const firestore = database();
     const actorEmail = String(actor.email || '').trim().toLowerCase();
     const actorProfile = await firestore.collection('users').doc(actor.uid).get();
     const isAdmin = (actorEmail === OWNER_EMAIL && actor.email_verified === true)
@@ -135,9 +139,13 @@ export default async function handler(req, res) {
         const fresh = await tx.get(bookingRef);
         if (!fresh.exists) return;
         const currentBooking = fresh.data() || {};
+        if (!isAdmin && currentBooking.userId !== actor.uid) throw new Error('FORBIDDEN');
         const commissionStatus = await settleCommission(tx, firestore, currentBooking, 'reversed');
         if (currentBooking.receiptImage || currentBooking.receiptUrl) {
-          tx.update(bookingRef, { deletedFromBookingsAt: new Date().toISOString(), status: 'cancelled', commissionStatus });
+          tx.update(bookingRef, {
+            deletedFromBookingsAt: new Date().toISOString(), status: 'cancelled', commissionStatus,
+            specialCode: admin.firestore.FieldValue.delete(),
+          });
         } else {
           tx.delete(ticketScope);
           tx.delete(bookingRef);
@@ -284,8 +292,12 @@ export default async function handler(req, res) {
         const fresh = await tx.get(bookingRef);
         if (!fresh.exists) throw new Error('BOOKING_NOT_FOUND');
         const freshBooking = fresh.data() || {};
+        if (freshBooking.userId !== actor.uid) throw new Error('FORBIDDEN');
         const commissionStatus = await settleCommission(tx, firestore, freshBooking, 'reversed');
-        tx.set(bookingRef, { status: 'cancelled', commissionStatus, userRead: false, cancelledAt: new Date().toISOString() }, { merge: true });
+        tx.update(bookingRef, {
+          status: 'cancelled', commissionStatus, userRead: false, cancelledAt: new Date().toISOString(),
+          specialCode: admin.firestore.FieldValue.delete(),
+        });
       });
       return reply(res, 200, { ok: true });
     }

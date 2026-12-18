@@ -1336,21 +1336,3 @@ export async function reorderAdsStartingFrom20(): Promise<void> {
     console.error('Error reordering ads:', error);
   }
 }
-
-export async function deleteAllBookingsForEvent(eventId: string): Promise<boolean> {
-  try {
-    if (!eventId || typeof eventId !== 'string' || !eventId.trim()) return false;
-    const safeEvId = eventId.trim();
-    const bookingsRef = collection(db, COLLECTIONS.BOOKINGS);
-    const q = query(bookingsRef, where('eventId', '==', safeEvId));
-    const snapshot = await getDocs(q);
-    
-    const deletePromises = snapshot.docs.map(docSnap => deleteDoc(docSnap.ref));
-    await Promise.all(deletePromises);
-    console.log(`Deleted ${snapshot.docs.length} bookings for soft-deleted event ${safeEvId}`);
-    return true;
-  } catch (error) {
-    console.error('Error deleting bookings for event:', error);
-    return false;
-  }
-}
