@@ -1,14 +1,23 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useApp } from '../../context/AppContext';
-import { ArrowLeft, ArrowRight, ChevronDown, ChevronLeft, ChevronRight, Plus, X } from 'lucide-react';
+import { ArrowLeft, ArrowRight, ChevronDown, ChevronLeft, ChevronRight, Download, Plus, X } from 'lucide-react';
 import { motion } from 'motion/react';
 import { DanceCategory } from '../../types';
 import { getSubcategoriesForCategory } from '../../data/categoriesConfig';
 
 interface MainHeroHeaderBannerProps {
   onExploreClick?: () => void;
+  onOpenInstallModal: () => void;
   onPostAdClick?: () => void;
+}
+
+function hasInstalledApp() {
+  if (window.matchMedia('(display-mode: standalone)').matches ||
+      (navigator as Navigator & { standalone?: boolean }).standalone ||
+      document.referrer.startsWith('android-app://')) return true;
+  try { return localStorage.getItem('dwm_pwa_tracked') === 'true'; }
+  catch { return false; }
 }
 
 const categories = [
@@ -21,11 +30,27 @@ const categories = [
 ];
 
 export const MainHeroHeaderBanner: React.FC<MainHeroHeaderBannerProps> = ({
+  onOpenInstallModal,
   onExploreClick,
   onPostAdClick,
 }) => {
   const { lang, appAssets, selectedCategory, activeEvents } = useApp();
   const isAr = lang === 'ar';
+  const [installed, setInstalled] = useState(hasInstalledApp);
+  useEffect(() => {
+    if (installed) return;
+    const hide = () => setInstalled(true);
+    const refresh = () => { if (hasInstalledApp()) hide(); };
+    window.addEventListener('appinstalled', hide);
+    window.addEventListener('pageshow', refresh);
+    window.addEventListener('storage', refresh);
+    refresh();
+    return () => {
+      window.removeEventListener('appinstalled', hide);
+      window.removeEventListener('pageshow', refresh);
+      window.removeEventListener('storage', refresh);
+    };
+  }, [installed]);
   const [isCategoryMenuOpen, setIsCategoryMenuOpen] = useState(false);
   const [activeCategoryId, setActiveCategoryId] = useState<DanceCategory | null>(null);
   const [desktopMenuPosition, setDesktopMenuPosition] = useState<{ top: number; left: number; width: number; maxHeight: number } | null>(null);
@@ -182,7 +207,7 @@ export const MainHeroHeaderBanner: React.FC<MainHeroHeaderBannerProps> = ({
       className="relative w-full overflow-hidden px-1 pb-1 pt-1 md:px-5 md:pb-5"
     >
       <div
-        className="relative isolate mx-auto h-[clamp(270px,75vw,330px)] max-w-6xl overflow-hidden rounded-[18px] border border-[#d4af67]/45 bg-[#3a0710] shadow-[0_18px_55px_rgba(67,8,19,0.22)] md:h-[340px] md:rounded-[24px]"
+        className="relative isolate mx-auto min-h-[clamp(270px,75vw,330px)] max-w-6xl overflow-hidden rounded-[18px] border border-[#d4af67]/45 bg-[#3a0710] shadow-[0_18px_55px_rgba(67,8,19,0.22)] md:h-[340px] md:rounded-[24px]"
         dir={isAr ? 'rtl' : 'ltr'}
       >
         <div aria-hidden="true" className="absolute inset-0 bg-cover bg-center opacity-95 md:hidden" style={{ backgroundImage: `url(${mobileBackgroundImage})` }} />
@@ -199,26 +224,38 @@ export const MainHeroHeaderBanner: React.FC<MainHeroHeaderBannerProps> = ({
         <div className="pointer-events-none absolute -left-16 top-16 h-40 w-40 rounded-full bg-[#d9a441]/12 blur-3xl" />
         <div className="pointer-events-none absolute -right-16 bottom-8 h-52 w-52 rounded-full bg-[#a72b37]/30 blur-3xl" />
 
-        <div className="relative z-10 flex h-full min-h-0 flex-col items-center justify-center px-[clamp(12px,4vw,32px)] py-[clamp(16px,4vw,24px)] text-center md:px-8 md:py-6">
-          <div className="absolute inset-x-2 top-2 z-10 flex items-center justify-between gap-2 md:inset-x-8 md:top-4">
+        <div className="relative z-10 flex min-h-[inherit] flex-col items-center justify-center px-2 pb-3 pt-2 text-center md:h-full md:min-h-0 md:px-8 md:py-3">
+          <div className={`z-10 flex w-full justify-between gap-1 md:absolute md:inset-x-8 md:top-4 md:w-auto ${installed ? 'items-center' : 'items-start'}`}>
             <button
               type="button"
               onClick={onPostAdClick}
-              className="inline-flex min-h-11 shrink-0 items-center justify-center gap-1.5 rounded-full border border-[#d4af67] bg-[#fff8e9] px-3.5 text-sm font-extrabold text-[#5b0d18] shadow-lg transition-colors hover:bg-[#ffecc5] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#edc56d] md:min-h-12 md:gap-2 md:px-5 md:text-base"
+              className="inline-flex min-h-11 shrink-0 items-center justify-center gap-1 whitespace-nowrap rounded-full border border-[#d4af67] bg-[#fff8e9] px-2 text-xs font-extrabold min-[360px]:text-sm sm:px-3.5 text-[#5b0d18] shadow-lg transition-colors hover:bg-[#ffecc5] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#edc56d] md:min-h-12 md:gap-2 md:px-5 md:text-base"
             >
               <Plus aria-hidden="true" className="h-4 w-4 shrink-0 md:h-5 md:w-5" />
               <span>{isAr ? 'أضف فعاليتك' : 'Post your event'}</span>
             </button>
 
-            <span className="text-[9px] font-medium tracking-[0.12em] text-[#e9ca85]/80 md:text-xs">
-              {isAr ? 'اكتشف • احجز • استمتع' : 'DISCOVER • BOOK • ENJOY'}
-            </span>
+            <div className="flex flex-col items-center gap-1">
+              {!installed && (
+                <button
+                  type="button"
+                  onClick={onOpenInstallModal}
+                  className="inline-flex min-h-11 items-center justify-center gap-1.5 whitespace-nowrap rounded-full border border-[#fff0a8] bg-[#ffca28] px-2 text-xs font-extrabold text-[#470914] min-[360px]:px-3 min-[360px]:text-sm shadow-lg transition-colors hover:bg-[#ffdb59] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white md:min-h-12 md:gap-2 md:px-5 md:text-base"
+                >
+                  <Download aria-hidden="true" className="size-4 shrink-0 md:size-5" />
+                  {isAr ? 'تثبيت على الموبايل' : 'Install on mobile'}
+                </button>
+              )}
+              <span className="whitespace-nowrap text-[9px] font-medium tracking-[0.06em] text-[#e9ca85] md:text-xs md:tracking-[0.12em]">
+                {isAr ? 'اكتشف • احجز • استمتع' : 'DISCOVER • BOOK • ENJOY'}
+              </span>
+            </div>
           </div>
 
-          <div className="relative -top-1 mb-3 flex flex-col items-center md:-top-2 md:mb-8">
+          <div className="relative mb-1 flex flex-col items-center md:mb-6">
             {/* Decorative wordmark layer: replaceable later with the final transparent SVG asset. */}
             <div className="relative inline-flex items-center">
-              <img src="/cityeve-dance-wordmark.svg" alt="CityEve" className="h-auto w-[clamp(205px,56vw,360px)]" />
+              <img src="/cityeve-dance-wordmark.svg" alt="CityEve" className="h-auto w-[clamp(180px,52vw,260px)] md:w-[min(360px,calc(100vw-510px))]" />
             </div>
           </div>
 

@@ -332,6 +332,7 @@ const AppContent: React.FC = () => {
         <div className="relative w-full">
           <div className="w-full bg-[#FBF3E2] dark:bg-neutral-950 pb-2 sm:pb-3 transition-colors duration-200">
             <MainHeroHeaderBanner
+              onOpenInstallModal={() => setIsInstallOpen(true)}
               onExploreClick={() => {
                 const el = document.getElementById('search-section') || document.getElementById('events-feed');
                 if (el) {
