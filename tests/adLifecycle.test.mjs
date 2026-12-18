@@ -261,7 +261,7 @@ test('purge preserves roots on partial media failure, retries idempotently, and 
   const db = store({
     ...eventRecords({ archiveExpiresAt: iso(now - 45 * dayMs), archivedAt: iso(now - 31 * dayMs), isArchived: true, mediaUrl },
       { status: 'archived', receiptImage: adReceipt }),
-    'bookings/booking': { eventId: 'example', eventDate: iso(now - 10 * dayMs), receiptImage: receipt, userId: 'buyer' },
+    'bookings/booking': { eventId: 'example', eventDate: iso(now - 10 * dayMs), receiptImage: receipt, userId: 'buyer', specialCode: '107' },
     'bookings/unrelated': { eventId: 'other', receiptImage: '' },
     'ad_reports/example': { campaigns: ['example-campaign'] },
     'ad_reports/example/days/2026-10-01': { views: 9 },
@@ -297,7 +297,7 @@ test('purge preserves roots on partial media failure, retries idempotently, and 
 
 test('booking receipts wait exactly 24h; both receipt aliases are removed together without changing the booking', async () => {
   const url = cloud(makeOwnedPublicId('booking-receipt', 'buyer', config.ownershipSecret) + '.jpg');
-  const db = store({ 'bookings/test': { userId: 'buyer', eventDate: iso(now - dayMs), receiptImage: url, receiptUrl: url, status: 'approved' } });
+  const db = store({ 'bookings/test': { userId: 'buyer', eventDate: iso(now - dayMs), receiptImage: url, receiptUrl: url, status: 'approved', specialCode: '00105' } });
   const snapshot = await db.collection('bookings').doc('test').get();
   const getReferences = () => loadAssetReferences(db, cloudName);
   let calls = 0;
@@ -306,6 +306,7 @@ test('booking receipts wait exactly 24h; both receipt aliases are removed togeth
   assert.equal(await deleteBookingReceipt(db, snapshot, now - 1, getReferences, config, removeMedia), false);
   assert.equal(await deleteBookingReceipt(db, snapshot, now, getReferences, config, removeMedia), true);
   assert.equal(calls, 1);
+  assert.equal(db.records.get('bookings/test').specialCode, '00105');
   assert.deepEqual([db.records.get('bookings/test').receiptImage, db.records.get('bookings/test').receiptUrl, db.records.get('bookings/test').status], ['', '', 'approved']);
 });
 

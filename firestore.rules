@@ -176,14 +176,18 @@ service cloud.firestore {
     }
 
     match /bookings/{bookingId} {
-      allow read, delete: if isAdmin()
-        || (isSignedIn() && resource.data.userId == request.auth.uid);
-      allow create: if isSignedIn()
-        && request.resource.data.userId == request.auth.uid
-        && !('specialCode' in request.resource.data);
-      allow update: if isAdmin()
-        || (isSignedIn() && resource.data.userId == request.auth.uid
-          && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['specialCode', 'userId']));
+      function ownsBooking() {
+        return isSignedIn() && resource.data.userId == request.auth.uid;
+      }
+
+      allow read: if ownsBooking() || isAdmin();
+
+      // The booking API validates approvals, cancellations and deletion.
+      // Clients may only mark their own booking notification as read.
+      allow update: if ownsBooking()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['userRead'])
+        && request.resource.data.userRead == true;
+      allow create, delete: if false;
     }
 
     match /users/{userId} {
