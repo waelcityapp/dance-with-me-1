@@ -206,7 +206,7 @@ export const MainHeroHeaderBanner: React.FC<MainHeroHeaderBannerProps> = ({
   return (
     <section
       aria-label={isAr ? 'بانر CityEve الرئيسي' : 'CityEve main banner'}
-      className="relative w-full overflow-hidden px-1 pb-1 pt-1 md:px-5 md:pb-5"
+      className="relative w-full overflow-hidden px-1 pb-1 pt-1 md:px-5"
     >
       <div
         className="relative isolate mx-auto min-h-[clamp(270px,75vw,330px)] max-w-6xl overflow-hidden rounded-[18px] border border-[#d4af67]/45 bg-[#3a0710] shadow-[0_18px_55px_rgba(67,8,19,0.22)] md:min-h-[340px] md:rounded-[24px]"
@@ -250,7 +250,7 @@ export const MainHeroHeaderBanner: React.FC<MainHeroHeaderBannerProps> = ({
             </p>
           </div>
 
-          <div className="contents md:mt-3 md:flex md:w-full md:max-w-4xl md:items-center md:gap-3 md:px-1">
+          <div className="contents md:mt-3 md:flex md:w-full md:max-w-4xl md:items-center md:gap-5 md:px-1 lg:gap-6">
             <button
               type="button"
               onClick={onPostAdClick}
@@ -318,16 +318,16 @@ export const MainHeroHeaderBanner: React.FC<MainHeroHeaderBannerProps> = ({
             </div>
           </div>
 
-          <div className="relative order-5 mt-[clamp(8px,2vw,12px)] w-full max-w-4xl px-1 md:mt-3">
+          <div className="relative order-5 mx-auto mt-[clamp(8px,2vw,12px)] w-full max-w-[min(640px,calc(100vw-32px))] md:mt-3 md:max-w-4xl md:px-1">
             <button
               type="button"
               onClick={() => setIsCategoryMenuOpen(open => !open)}
-              className="mx-auto flex w-full max-w-[min(320px,calc(100vw-40px))] items-center justify-center gap-2 rounded-full border border-[#f4d78d]/70 bg-[#4a0913]/85 px-3 py-2 text-[11px] font-bold text-[#fff0c8] shadow-sm backdrop-blur-sm transition hover:bg-[#791524] md:hidden"
+              className="flex min-h-11 w-full items-center justify-center gap-2 rounded-full border border-[#f4d78d]/70 bg-[#4a0913]/85 px-3 py-2 text-[11px] font-bold text-[#fff0c8] shadow-sm backdrop-blur-sm transition hover:bg-[#791524] md:hidden"
               aria-expanded={isCategoryMenuOpen}
             >
               <span className="shrink-0">{isAr ? 'كل الأقسام الرئيسية' : 'All Main Sections'}</span>
               <span className="h-4 w-px shrink-0 bg-[#f4d78d]/40" />
-              <span className="truncate text-[#edc56d]">{mobileCategoryLabel}</span>
+              <span className="min-w-0 text-balance text-[#edc56d]">{mobileCategoryLabel}</span>
               <ChevronDown className={`h-4 w-4 shrink-0 transition-transform ${isCategoryMenuOpen ? 'rotate-180' : ''}`} />
             </button>
 
