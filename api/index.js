@@ -1,3 +1,4 @@
+import adViews from './_lib/handlers/ad-views.js';
 import installations from './_lib/handlers/installations.js';
 import eventSocial from './_lib/handlers/event-social.js';
 import adminAlerts from './_lib/handlers/admin-alerts.js';
@@ -33,6 +34,7 @@ const handlers = new Map([
   ['/bookings', bookings],
   ['/admin-alerts', adminAlerts],
   ['/ad-report', adReport],
+  ['/ad-views', adViews],
   ['/chatgpt-referral', chatgptReferral],
   // Keep the configured cron URL while retiring the old archive implementation.
   ['/cleanup-archived-ads', cleanupExpiredAds],

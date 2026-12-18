@@ -1,3 +1,4 @@
+import { ViewPrivacy } from '../ViewPrivacy';
 import { sendEmailVerification, updateProfile, signOut } from 'firebase/auth';
 import { auth } from '../../lib/firebase';
 import { reserveAttempt } from '../../../shared/signupGuard';
@@ -667,6 +668,7 @@ export const AuthModal: React.FC<AuthModalProps> = ({ isOpen, onClose, presentat
           ) : (
             /* Register / Login Form */
             <form onSubmit={handleAuth} className="p-4 pb-[calc(1rem+env(safe-area-inset-bottom))] space-y-4 overflow-y-auto flex-1 sm:p-6">
+              <ViewPrivacy ar={lang === 'ar'} />
               {/* Tab Selector first at the top */}
               <div className="flex rounded-xl bg-slate-100 p-1 border border-slate-200 mb-4 dark:bg-neutral-950 dark:border-white/10">
                 <button

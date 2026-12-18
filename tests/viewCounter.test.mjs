@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { tsImport } from 'tsx/esm/api';
 import { admin } from '../api/_lib/firebaseAdmin.js';
-const {createViewSession,commitView,viewPath} = await tsImport('../src/lib/viewCounter.ts',import.meta.url);
+const {createViewSession,commitView,viewPath} = await tsImport('./legacyViewCounter.ts',import.meta.url);
 
 test('one reservation across banner, card and details; baseline never compounded',async()=>{
   let requests=0, updates=0;
@@ -25,7 +25,7 @@ test('a lost response never retries the same increment or resets history',async(
   assert.equal(calls,1);
   assert.equal(session.total('a',123),123);
 });
-test('normal view uses one direct Firestore commit with no Vercel requests',async t=>{
+test('legacy client used one direct Firestore commit with no Vercel requests',async t=>{
   const send=t.mock.method(globalThis,'fetch',async(url,init)=>{
     assert.equal(new URL(url).origin,'https://firestore.googleapis.com');
     assert.equal(init.method,'POST');

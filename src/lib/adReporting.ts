@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react';
+import { useEffect } from 'react';
 import { classifyAdSource, linkAttribution } from '../../shared/adReporting.js';
 import { createAdReportSession } from '../../shared/adReportSession.js';
 import { isCampaignLanding, requestedEventId } from '../utils/seoUrl';
@@ -64,34 +64,6 @@ export function useCampaignLinkOpen(enabled: boolean) {
     recordWhenVisible();
     return () => document.removeEventListener('visibilitychange', recordWhenVisible);
   }, [enabled]);
-}
-
-export function useAdReportVisit(eventId: string, enabled: boolean) {
-  const ref = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    const card = ref.current;
-    if (!enabled || !card || isCampaignLanding(window.location, eventId)
-      || typeof IntersectionObserver === 'undefined') return;
-    function visitIfVisible(isVisible: boolean) {
-      if (!isVisible || document.visibilityState !== 'visible') return;
-      recordAdReportAction(eventId, 'visit');
-      observer.disconnect();
-      document.removeEventListener('visibilitychange', checkVisibility);
-    }
-    let isVisible = false;
-    const checkVisibility = () => visitIfVisible(isVisible);
-    const observer = new IntersectionObserver(entries => {
-      isVisible = entries.some(entry => entry.isIntersecting && entry.intersectionRatio >= 0.15);
-      checkVisibility();
-    }, { threshold: 0.15 });
-    document.addEventListener('visibilitychange', checkVisibility);
-    observer.observe(card);
-    return () => {
-      observer.disconnect();
-      document.removeEventListener('visibilitychange', checkVisibility);
-    };
-  }, [eventId, enabled]);
-  return ref;
 }
 
 export class AdReportLoadError extends Error {

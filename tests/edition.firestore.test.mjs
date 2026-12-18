@@ -7,7 +7,7 @@ import { runAdLifecycle } from '../api/_lib/handlers/cleanup-expired-ads.js';
 import { drainEditions } from '../api/_lib/editionCleanup.js';
 import { editionKey, editionPatch, changesEdition } from '../shared/adEdition.js';
 import { adLifecycleVersion, dayMs } from '../shared/eventExpiry.js';
-const { commitView, createViewSession } = await tsImport('../src/lib/viewCounter.ts', import.meta.url);
+const { commitView, createViewSession } = await tsImport('./legacyViewCounter.ts', import.meta.url);
 
 test('content, schedule and offer changes rotate once, unlike admin controls or a no-op save', () => {
   const ad = { eventRef: 3889, id: 'a', eventDate: '2099-01-01', titleAr: 'حفلة', mediaUrl: 'poster', mediaType: 'image',

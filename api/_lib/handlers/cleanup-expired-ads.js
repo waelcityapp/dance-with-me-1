@@ -1,3 +1,4 @@
+import { refreshAfterChange } from '../viewState.js';
 import { editionPatch } from '../../../shared/adEdition.js';
 import { drainEditions, purgeEngagement } from '../editionCleanup.js';
 import { deletionReason, deletionSuccess } from '../../../shared/adDeletion.js';
@@ -953,8 +954,9 @@ export function createAdCleanupHandler({
           if (Boolean(event.advertiserPausedAt) !== paused) {
             tx.update(publication.ref, { advertiserPausedAt: paused ? iso(now) : null });
           }
-          return true;
+          return publication.id;
         });
+        if (updated) await refreshAfterChange(db, updated);
         return updated ? res.status(200).json({ success: true }) : res.status(409).json({ error: 'AD_PAUSE_UNAVAILABLE' });
       }
       if (isDiscard) {

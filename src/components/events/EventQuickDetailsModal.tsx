@@ -1,3 +1,4 @@
+import { useAdVisibility } from '../../lib/useViewCount';
 import { savedKey } from '../../lib/adEdition';
 import { EventSocial } from './EventSocial';
 import { OfferPrice } from '../BookingOffer';
@@ -32,7 +33,7 @@ export const EventQuickDetailsModal: React.FC<EventQuickDetailsModalProps> = ({
   onOpenMap,
   onOpenShare,
 }) => {
-  const { lang: appLanguage, user, toggleLikeEvent, setSelectedBookingEvent, openGuestAlert, recordEventView } = useApp();
+  const { lang: appLanguage, user, toggleLikeEvent, setSelectedBookingEvent, openGuestAlert } = useApp();
   const [isMuted, setIsMuted] = useState(true);
   const [isPlaying, setIsPlaying] = useState(false);
   const [isFullscreenVideoOpen, setIsFullscreenVideoOpen] = useState(false);
@@ -62,10 +63,8 @@ export const EventQuickDetailsModal: React.FC<EventQuickDetailsModalProps> = ({
     videoRef.current.play().then(() => setIsPlaying(true)).catch(() => {});
   };
 
+  const { reportCardRef } = useAdVisibility(event, user, !!event && getPublishedAdState(event) === 'active', true);
   useEffect(() => {
-    if (event && event.id) {
-      recordEventView(event.id, event.edition);
-    }
     playbackCountedRef.current = false;
   }, [event, viewerKey]);
 
@@ -112,7 +111,7 @@ export const EventQuickDetailsModal: React.FC<EventQuickDetailsModalProps> = ({
   return (
     <AnimatePresence>
       <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 bg-black/85 backdrop-blur-md overflow-y-auto">
-        <motion.div
+        <motion.div ref={reportCardRef}
           initial={{ opacity: 0, scale: 0.95, y: 20 }}
           animate={{ opacity: 1, scale: 1, y: 0 }}
           exit={{ opacity: 0, scale: 0.95, y: 20 }}
@@ -267,7 +266,7 @@ export const EventQuickDetailsModal: React.FC<EventQuickDetailsModalProps> = ({
               )}
             </div>
 
-            {getPublishedAdState(event) === 'active' && <EventSocial edition={event.edition} eventId={event.id} lang={lang} />}
+            {getPublishedAdState(event) === 'active' && <EventSocial card={reportCardRef} edition={event.edition} eventId={event.id} lang={lang} />}
 
             {/* Key Event Metadata Cards */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">

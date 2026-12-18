@@ -1,3 +1,4 @@
+import { syncViewState } from '../lib/viewState';
 import { useEffect, useState, useRef, useCallback } from 'react';
 import { onAuthStateChanged } from 'firebase/auth';
 import { doc, onSnapshot } from 'firebase/firestore';
@@ -24,6 +25,7 @@ export function useAdminSession() {
       if (!actor || !uid) return;
       const valid = () => current === generation.current && auth.currentUser?.uid === uid;
       let lastConfirmed: boolean | undefined;
+      let role: string | undefined;
       const publish = (admin: boolean) => {
         if (!valid()) return;
         setSession(s => s.uid !== uid || s.admin === admin ? s :
@@ -37,6 +39,11 @@ export function useAdminSession() {
         const profile = snapshot.data();
         const admin = !!profile && !profile.isSuspended && (profile.isAdmin === true ||
           (actor.emailVerified === true && actor.email?.trim().toLowerCase() === owner));
+        const currentRole = JSON.stringify([!!profile, admin, !!profile?.isSuspended]);
+        if (role !== currentRole) {
+          role = currentRole;
+          if (profile || lastConfirmed !== undefined) void syncViewState(actor, 'session');
+        }
         publish(admin);
         if (!admin && lastConfirmed !== false) void detachAdminDevice().catch(() => {});
         lastConfirmed = admin;

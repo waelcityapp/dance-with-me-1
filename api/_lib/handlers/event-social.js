@@ -1,3 +1,4 @@
+import { publishViewState, socialSnapshot } from '../viewState.js';
 import { realtimeSocial } from '../realtimeSocial.js';
 import { editionKey, validEdition } from '../../../shared/adEdition.js';
 import { getAdminDb, verifyRequestUser } from '../firebaseAdmin.js';
@@ -57,24 +58,30 @@ export default async function eventSocial(req, res) {
     const profile = uid && db.collection('users').doc(uid);
     const event = db.collection('events').doc(eventId);
     if (action !== 'favorite') {
-      const [ad, account] = await db.getAll(event, ...(action === 'summary' ? [] : [profile]));
-      if (action !== 'summary' && (!account.exists || account.get('isSuspended'))) return fail(403);
-      if (getPublishedAdState(ad.data()) !== 'active') return action === 'summary' ? res.json(inactive) : fail(404);
-      if (!matches(ad)) return action === 'summary' ? res.json(inactive) : fail(409);
+      const watch = action === 'summary' && req.body.live === true ? socialSnapshot(event, preview) : undefined;
       try {
-        const social = await realtimeSocial(eventId, edition, preview, uid);
-        if (action === 'summary' && req.body.live === true) return await social.live(req, res);
-        if (action === 'summary') return res.json(await social.summary());
-        if (action === 'people') return res.json(await people(db, await social.people(cursor)));
-        return res.json(await social.commit(action, value, async () => {
-          // A delayed first write must not recreate an edition after cleanup.
-          const fresh = await event.get();
-          if (!matches(fresh) || getPublishedAdState(fresh.data()) !== 'active') throw Error('RTDB_RETIRED');
-        }));
-      } catch (error) {
-        console.warn('Realtime engagement unavailable', /^RTDB_/.test(error.message) ? error.message : error.code || error.name);
-        return fail(503);
-      }
+        const [ad, account] = watch ? [await watch.initial] : await db.getAll(event, ...(action === 'summary' ? [] : [profile]));
+        if (!watch && action === 'summary' && ad.exists && ['preview', 'production'].includes(process.env.VERCEL_ENV)) {
+          await publishViewState(ad, preview).catch(() => console.warn('Ad status sync unavailable'));
+        }
+        if (action !== 'summary' && (!account.exists || account.get('isSuspended'))) return fail(403);
+        if (getPublishedAdState(ad.data()) !== 'active') return action === 'summary' ? res.json(inactive) : fail(404);
+        if (!matches(ad)) return action === 'summary' ? res.json(inactive) : fail(409);
+        try {
+          const social = await realtimeSocial(eventId, edition, preview, uid);
+          if (action === 'summary' && req.body.live === true) return await social.live(req, res);
+          if (action === 'summary') return res.json(await social.summary());
+          if (action === 'people') return res.json(await people(db, await social.people(cursor)));
+          return res.json(await social.commit(action, value, async () => {
+            // A delayed first write must not recreate an edition after cleanup.
+            const fresh = await event.get();
+            if (!matches(fresh) || getPublishedAdState(fresh.data()) !== 'active') throw Error('RTDB_RETIRED');
+          }));
+        } catch (error) {
+          console.warn('Realtime engagement unavailable', /^RTDB_/.test(error.message) ? error.message : error.code || error.name);
+          return fail(503);
+        }
+      } finally { await watch?.close(); }
     }
     const result = await db.runTransaction(async tx => {
       const [account, ad] = await tx.getAll(profile, event);

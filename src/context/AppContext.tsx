@@ -3,7 +3,6 @@ import { savedKey } from '../lib/adEdition';
 import { isHeaderBroadcast, isLiveBroadcast } from '../../shared/publicNotifications.js';
 import { useAdminSession } from './useAdminSession';
 import { showInterest } from '../lib/pushPrompt';
-import { recordEventView } from '../lib/useViewCount';
 import { watchAdminInbox } from '../lib/adminInboxRefresh';
 import { applyReads, bellItems, hideFromBell, listenReads, receiptKey, saveReads } from '../lib/notificationReads';
 import { isLocalQa } from '../lib/localQa';
@@ -102,7 +101,6 @@ interface AppContextType {
   setSelectedViewsEvent: (ev: DanceEvent | null) => void;
   adReport: { event: DanceEvent; returnTab: TabType; scrollY: number } | null;
   openAdReport: (event: DanceEvent) => void;
-  recordEventView: (eventId: string, edition?: string) => void;
   notifications: NotificationItem[];
   bellNotifications: NotificationItem[];
   dismissNotifications: (items: NotificationItem[]) => Promise<void>;
@@ -1521,7 +1519,6 @@ const SessionProvider: React.FC<{ children: React.ReactNode; session: ReturnType
       setSelectedViewsEvent,
       adReport,
       openAdReport,
-      recordEventView,
       notifications,
       bellNotifications,
       dismissNotifications,
