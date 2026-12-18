@@ -21,14 +21,14 @@ const choices = Object.keys(icons) as Reaction[];
 
 type Person = { name: string; avatar: string };
 type Panel = 'guest' | 'consent' | 'people' | 'counts';
-type Props = { shareTarget?: HTMLSpanElement | null; eventId: string; edition?: string; lang: Language };
+type Props = { card?: React.RefObject<HTMLElement | null>; shareTarget?: HTMLSpanElement | null; eventId: string; edition?: string; lang: Language };
 
 export function EventSocial(props: Props) {
   const { user } = useApp();
   return <Controls key={JSON.stringify([props.eventId, props.edition, user?.id])} {...props} uid={user?.id} />;
 }
 
-function Controls({ shareTarget, eventId, edition, lang, uid }: Props & { uid?: string }) {
+function Controls({ card, shareTarget, eventId, edition, lang, uid }: Props & { uid?: string }) {
   const ar = lang === 'ar';
   const labels = ar ? { like: 'إعجاب', love: 'أحببته', fire: 'حماس' } : { like: 'Like', love: 'Love', fire: 'Fire' };
   const titles = ar
@@ -48,12 +48,12 @@ function Controls({ shareTarget, eventId, edition, lang, uid }: Props & { uid?: 
   const channel = 'cityeve-social:' + JSON.stringify([eventId, edition, uid]);
   const consentKey = 'cityeve-interest-consent-v1:' + uid;
 
-  useEffect(() => whileVisible(row.current!, () =>
+  useEffect(() => whileVisible(card?.current ?? row.current!, () =>
     subscribeSocial(channel, auth, uid, eventId, edition, summary => {
       setLoadError(!summary);
       if (summary) setData(summary);
     })
-  ), [channel, eventId, edition, uid, retry]);
+  ), [card, channel, eventId, edition, uid, retry]);
 
   function open(next: Panel) {
     setPanel(next);

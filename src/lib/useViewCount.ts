@@ -19,15 +19,22 @@ export async function requestViews(id: string, edition: string | undefined, uid:
     try { storage = window.sessionStorage; } catch {}
     if (!reserveView(Array.from(new Uint8Array(fingerprint), b => b.toString(16).padStart(2, '0')).join(''), storage)) return;
   }
-  const response = await fetch('/api/ad-views', {
-    method: 'POST', credentials: 'same-origin', cache: 'no-store', signal, keepalive: action === 'view',
-    headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: 'Bearer ' + token } : {}) },
-    body: JSON.stringify({ eventId: id, edition, action, cursor,
-      requestId: action === 'view' ? crypto.randomUUID() : undefined }),
-  });
-  if (account !== auth.currentUser) throw Error('SESSION_CHANGED');
-  if (!response.ok) throw Error(String(response.status));
-  if (action !== 'view') return response.json();
+  // 425 is returned only before any write, while the first trusted snapshot is pending.
+  for (const delay of action === 'view' ? [0, 600, 1500, 3000] : [0]) {
+    if (delay) await new Promise(resolve => setTimeout(resolve, delay));
+    if (account !== auth.currentUser || signal?.aborted) throw Error('SESSION_CHANGED');
+    const response = await fetch('/api/ad-views', {
+      method: 'POST', credentials: 'same-origin', cache: 'no-store', signal, keepalive: action === 'view',
+      headers: { 'Content-Type': 'application/json', ...(token ? { Authorization: 'Bearer ' + token } : {}) },
+      body: JSON.stringify({ eventId: id, edition, action, cursor,
+        requestId: action === 'view' ? crypto.randomUUID() : undefined }),
+    });
+    if (account !== auth.currentUser) throw Error('SESSION_CHANGED');
+    if (response.status === 425 && action === 'view') continue;
+    if (!response.ok) throw Error(String(response.status));
+    return action === 'view' ? undefined : response.json();
+  }
+  throw Error('VIEW_STATE_UNAVAILABLE');
 }
 
 // Only aggregate numbers are shared between visible counters, never names or dates.

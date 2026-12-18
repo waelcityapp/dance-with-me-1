@@ -80,6 +80,34 @@ async function connect(preview) {
     ? 'https://demo-cityeve-ad-reports-default-rtdb.firebaseio.com' : config.url };
 }
 
+// Compare only the small control record, never the viewers list.
+async function updateState(request, path, state) {
+  for (let attempt = 0; attempt < 5; attempt++) {
+    const response = await request(path, 'GET', { 'X-Firebase-ETag': 'true' });
+    const current = await response.json();
+    if (current && current.revision >= state.revision) return;
+    // Never allocate RTDB records for arbitrary nonexistent ad IDs.
+    if (!current && state.purged) return;
+    if (current && state.checkedAt && current.version === state.version && current.edition === state.edition &&
+        current.until === state.until && current.purged === state.purged &&
+        state.checkedAt - current.checkedAt < 15000) return;
+    const etag = response.headers.get('etag');
+    if (!etag) throw Error('RTDB_NO_ETAG');
+    const write = await request(path, 'PUT', { 'if-match': etag, 'Content-Type': 'application/json' },
+      JSON.stringify(state), { print: 'silent' });
+    await write.body?.cancel();
+    if (write.ok) return;
+    if (write.status !== 412) throw Error('RTDB_SYNC');
+  }
+  throw Error('RTDB_BUSY');
+}
+
+const rolePath = (area, uid) => 'cityeve/' + area + '/viewerRoles/' + hash(uid);
+export async function syncViewerRole(uid, preview, allowed, revision) {
+  const { request, area } = await connect(preview);
+  await updateState(request, rolePath(area, uid), { allowed, revision });
+}
+
 function empty() {
   return { counts: { like: 0, love: 0, fire: 0, interested: 0, shares: 0 }, members: {}, people: {} };
 }
@@ -114,6 +142,7 @@ export async function realtimeSocial(eventId, edition, preview, uid) {
   const path = base + '/' + (edition || 'original');
   const key = uid && hash(JSON.stringify([eventId, edition || '', uid]));
   // Keep identities outside the social edition's compare-and-swap payload.
+  const guard = base + '/viewState';
   const views = base + '/views_' + (edition || 'original');
   const counters = () => getDatabaseWithUrl(databaseUrl, getAdminApp()).ref(path + '/counts');
   const read = async child => (await request(path + '/' + child)).json();
@@ -141,7 +170,19 @@ export async function realtimeSocial(eventId, edition, preview, uid) {
 
   return {
     commit,
-    async view() {
+    syncViews: state => updateState(request, guard, state),
+    async view(signInTime) {
+      const [state, role] = await Promise.all([
+        request(guard).then(r => r.json()),
+        uid && request(rolePath(area, uid)).then(r => r.json()),
+      ]);
+      if (!state || (uid && !role)) return 425;
+      if (uid && Number.isSafeInteger(signInTime) && !(Number(role.revision) >= signInTime)) return 425;
+      if (uid && role.allowed !== true) return 403;
+      // Streams reconnect every four minutes. Fail closed if a listener is lost.
+      if (!Number.isSafeInteger(state.checkedAt) || Date.now() - state.checkedAt > 270000) return 425;
+      if (state.edition !== (edition || 'original')) return 409;
+      if (state.purged || !Number.isSafeInteger(state.until) || state.until <= Date.now()) return 410;
       const increment = { '.sv': { increment: 1 } };
       const patch = key ? {
         'totals/members': increment,
@@ -152,6 +193,13 @@ export async function realtimeSocial(eventId, edition, preview, uid) {
       const response = await request(views, 'PATCH', { 'Content-Type': 'application/json' },
         JSON.stringify(patch), { print: 'silent' });
       if (!response.ok) throw Error('RTDB_VIEW');
+      // The deletion path removes the parent. Clean up a late PATCH racing that deletion.
+      const latest = await (await request(guard)).json();
+      if (!latest || latest.purged || latest.edition !== state.edition) {
+        await request(views, 'DELETE');
+        return 410;
+      }
+      return 204;
     },
     async viewTotals() {
       const totals = await (await request(views + '/totals')).json();
@@ -167,7 +215,6 @@ export async function realtimeSocial(eventId, edition, preview, uid) {
         Object.keys(await (await request(path, 'GET', {}, undefined, { shallow: 'true' })).json() || {}).length;
       return { unique, rows: keys.slice(0, 20).map(k => data[k]), next: keys.length > 20 ? keys[19] : null };
     },
-    async removeViews() { await request(views, 'DELETE'); },
     async probe() {
       const ref = counters();
       await new Promise((resolve, reject) => {

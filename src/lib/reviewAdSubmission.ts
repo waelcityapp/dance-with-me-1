@@ -1,3 +1,4 @@
+import { syncViewState } from './viewState';
 import { submissionCopy, editionPatch } from '../../shared/adEdition.js';
 import { previewEditionMode } from './adEdition';
 import { approvalBooking, ticketOffer, bookingPatch } from '../../shared/approvalBooking.js';
@@ -6,7 +7,7 @@ import { submissionAdContent } from '../../shared/adLanguage.js';
 import { adLifecycleVersion, hasValidSubmissionEnd, verifiedAdExpiry, dayMs, isAdPurgeLocked, linkedAdSubmission, hasAdPublicationIdentity } from '../../shared/eventExpiry.js';
 import { retainReplacedMedia } from '../utils/cloudinary';
 import { doc, runTransaction } from 'firebase/firestore';
-import { db, sanitizeForFirestore, validateAdMedia } from './firebase';
+import { auth, db, sanitizeForFirestore, validateAdMedia } from './firebase';
 import { reserveAdReference } from './adChangeRequests';
 import type { AdSubmission, DanceEvent } from '../types';
 
@@ -134,7 +135,7 @@ export async function reviewAdSubmission(
     ? await reserveAdReference(newEventId) : undefined;
 
 
-  return runTransaction(db, async transaction => {
+  const result = await runTransaction(db, async transaction => {
     const snapshot = await transaction.get(requestRef);
     const timestamp = Date.now();
     const reviewedAt = new Date(timestamp).toISOString();
@@ -207,4 +208,6 @@ export async function reviewAdSubmission(
     }));
     return { status: 'approved' as const, event, request, edited: false };
   });
+  if (result.status === 'approved') void syncViewState(auth.currentUser, 'sync', result.event.id);
+  return result;
 }

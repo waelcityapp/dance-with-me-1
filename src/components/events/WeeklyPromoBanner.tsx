@@ -674,7 +674,7 @@ export const WeeklyPromoBanner: React.FC<WeeklyPromoBannerProps> = ({ promoEvent
             </div>
           </div>
 
-          {getPublishedAdState(promoEvent) === 'active' && <EventSocial shareTarget={shareTarget} edition={promoEvent.edition} eventId={promoEvent.id} lang={lang} />}
+          {getPublishedAdState(promoEvent) === 'active' && <EventSocial card={reportCardRef} shareTarget={shareTarget} edition={promoEvent.edition} eventId={promoEvent.id} lang={lang} />}
 
           {/* Row 2: Book Now & Price/Promo Subtext (Full Width) */}
           {promoEvent.showBookingButton !== false && (() => {

@@ -751,7 +751,7 @@ export const EventCard: React.FC<EventCardProps> = ({ event, index, onOpenMap, o
             </div>
           </div>
 
-          {active && !isAdPreview && <EventSocial shareTarget={shareTarget} edition={event.edition} eventId={event.id} lang={lang} />}
+          {active && !isAdPreview && <EventSocial card={reportCardRef} shareTarget={shareTarget} edition={event.edition} eventId={event.id} lang={lang} />}
 
           {/* Row 2: Book Now & Price/Promo Subtext (Full Width) */}
           {active && event.showBookingButton === true && (() => {

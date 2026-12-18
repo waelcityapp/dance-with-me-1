@@ -266,7 +266,7 @@ export const EventQuickDetailsModal: React.FC<EventQuickDetailsModalProps> = ({
               )}
             </div>
 
-            {getPublishedAdState(event) === 'active' && <EventSocial edition={event.edition} eventId={event.id} lang={lang} />}
+            {getPublishedAdState(event) === 'active' && <EventSocial card={reportCardRef} edition={event.edition} eventId={event.id} lang={lang} />}
 
             {/* Key Event Metadata Cards */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">

@@ -1,10 +1,10 @@
 import { createHash } from 'node:crypto';
 import { getAdminDb, verifyRequestUser, isAdminProfile } from '../firebaseAdmin.js';
 import { canResumePanel } from '../adReportAccess.js';
-import { realtimeSocial } from '../realtimeSocial.js';
+import { realtimeSocial, syncViewerRole } from '../realtimeSocial.js';
 import { validEventId } from '../adTrackingLinks.js';
 import { validEdition } from '../../../shared/adEdition.js';
-import { getPublishedAdState, isAdPurgeLocked } from '../../../shared/eventExpiry.js';
+import { publishViewState } from '../viewState.js';
 import { isPreviewRequest, isSameOriginReport, isReplayedReport } from './ad-report.js';
 
 async function viewerPage(db, store, preview, cursor) {
@@ -23,7 +23,7 @@ async function viewerPage(db, store, preview, cursor) {
 }
 
 export function viewHandler({ verify = verifyRequestUser, database = getAdminDb,
-  social = realtimeSocial, environment = process.env.VERCEL_ENV, unlocked = canResumePanel } = {}) {
+  social = realtimeSocial, saveRole = syncViewerRole, environment = process.env.VERCEL_ENV, unlocked = canResumePanel } = {}) {
   const recent = new Map();
   return async (req, res) => {
     res.setHeader('Cache-Control', 'private, no-store');
@@ -33,8 +33,8 @@ export function viewHandler({ verify = verifyRequestUser, database = getAdminDb,
     if (!isSameOriginReport(req.headers)) return fail(403);
     const { eventId, edition, action, cursor, requestId } = req.body || {};
     const write = action === 'view';
-    if (!validEventId(eventId) || (edition !== undefined && !validEdition(edition)) ||
-      !['view', 'total', 'viewers'].includes(action) ||
+    if ((action !== 'session' && !validEventId(eventId)) || (edition !== undefined && !validEdition(edition)) ||
+      !['view', 'total', 'viewers', 'sync', 'session'].includes(action) ||
       (cursor !== undefined && (action !== 'viewers' || typeof cursor !== 'string' || !/^[a-f0-9]{64}$/.test(cursor)))) return fail(400);
     if (write && (isPreviewRequest(req.headers) || typeof requestId !== 'string' ||
       !/^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(requestId))) return fail(400);
@@ -45,27 +45,41 @@ export function viewHandler({ verify = verifyRequestUser, database = getAdminDb,
       const uid = actor?.firebase?.sign_in_provider === 'anonymous' ? undefined : actor?.uid;
       if ((!write && !uid) || (uid && !validEventId(uid))) return fail(401);
       if (write && isReplayedReport(recent, requestId, Date.now())) return fail(409);
+      // The recording branch never initializes Firestore, even on missing state or errors.
+      if (write) {
+        if (actor?.admin === true || isAdminProfile(actor, {})) return fail(403);
+        const store = await social(eventId, edition, preview, uid);
+        const status = await store.view(actor?.auth_time);
+        return status === 204 ? res.status(204).end() : fail(status);
+      }
       const db = database();
+      if (action === 'session') {
+        const target = req.body.target ?? uid;
+        if (!validEventId(target)) return fail(400);
+        const users = db.collection('users');
+        if (target !== uid) {
+          const manager = (await users.doc(uid).get()).data();
+          if (!manager || !isAdminProfile(actor, manager)) return fail(403);
+        }
+        const account = await users.doc(target).get();
+        const profile = account.data();
+        const allowed = !!profile && !profile.isSuspended && !profile.isAdmin &&
+          (target !== uid || (actor.admin !== true && !isAdminProfile(actor, profile)));
+        const time = account.readTime;
+        await saveRole(target, preview, allowed, time.seconds + '.' + String(time.nanoseconds).padStart(9, '0'));
+        return res.status(204).end();
+      }
       const event = db.collection('events').doc(eventId);
       const [snapshot, account] = await db.getAll(event, ...(uid ? [db.collection('users').doc(uid)] : []));
       const ad = snapshot.data();
       const matches = data => data && (preview ? data.previewEdition || data.edition : data.edition) === edition;
-      if (!matches(ad)) return fail(409);
+      if (action !== 'sync' && !matches(ad)) return fail(409);
       const profile = account?.data();
       if (uid && (!profile || profile.isSuspended)) return fail(403);
       const admin = !!uid && isAdminProfile(actor, profile);
-      if (write) {
-        if (admin || actor?.admin === true) return fail(403);
-        if (getPublishedAdState(ad) !== 'active') return fail(410);
-        const store = await social(eventId, edition, preview, uid);
-        await store.view();
-        // A delayed RTDB write must not resurrect data after a concurrent purge.
-        const [latest] = await db.getAll(event, { fieldMask: ['edition', 'previewEdition', 'isEmpty', 'adPurgeStarted', 'archivePurgeStarted'] });
-        const fresh = latest.data();
-        if (!matches(fresh) || isAdPurgeLocked(fresh) || fresh.isEmpty) {
-          await store.removeViews();
-          return fail(410);
-        }
+      if (action === 'sync') {
+        if (!admin) return fail(403);
+        await publishViewState(snapshot, preview);
         return res.status(204).end();
       }
       if (!admin && !(action === 'total' && ad.creatorId === uid && ad.showViewsCountToAdvertiser === true)) return fail(403);
