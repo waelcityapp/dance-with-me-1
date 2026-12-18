@@ -1,6 +1,7 @@
 import { BookingSpecialCode } from '../BookingSpecialCode';
 import { specialCode } from '../../../shared/bookingSpecialCode.js';
 import { useRememberPanel } from '../../lib/panelReload';
+import { UserInstallation, UserTotals, useUserInstallations } from './UserInstallations';
 import { InstallReport } from './InstallReport';
 import { isStaffAlert } from '../../../shared/publicNotifications.js';
 import { GoogleAnalyticsReport } from './GoogleAnalyticsReport';
@@ -1137,6 +1138,8 @@ export const AdminPanel: React.FC<{initialAnalytics?:boolean}> = ({initialAnalyt
     }
   };
 
+  const [usersLoaded, setUsersLoaded] = useState(false);
+  const installations = useUserInstallations(adminSection === 'users' && user?.isAdmin && isAdminUnlocked ? user.id : undefined);
   const filteredUsers = allUsers.filter(u => {
     const query = userSearchQuery.trim().toLowerCase();
     if (!query) return true;
@@ -1150,6 +1153,7 @@ export const AdminPanel: React.FC<{initialAnalytics?:boolean}> = ({initialAnalyt
     const unsubscribe = subscribeToAllUsers(
       (users) => {
         setAllUsers(users);
+        setUsersLoaded(true);
         setUsersError(null);
       },
       (err) => {
@@ -4132,7 +4136,7 @@ export const AdminPanel: React.FC<{initialAnalytics?:boolean}> = ({initialAnalyt
         </div>
       )}
 
-      {adminSection === 'users' && (
+      {adminSection === 'users' && user?.isAdmin && isAdminUnlocked && (
         <div className="space-y-6 animate-fadeIn">
           {/* Header Card */}
           <div className="rounded-3xl border border-purple-500/30 bg-neutral-900 dark:bg-gradient-to-br dark:from-neutral-900 dark:via-neutral-900 dark:to-purple-950/40 p-6 shadow-xl">
@@ -4154,6 +4158,8 @@ export const AdminPanel: React.FC<{initialAnalytics?:boolean}> = ({initialAnalyt
               </div>
             </div>
           </div>
+
+          <UserTotals ar={lang === 'ar'} count={usersLoaded && !usersError ? allUsers.length : undefined} report={installations} />
 
           {/* Sub-tabs Selector */}
           <div className="flex items-center gap-2 p-1.5 rounded-2xl bg-neutral-900 border border-neutral-800 w-fit">
@@ -4279,6 +4285,7 @@ export const AdminPanel: React.FC<{initialAnalytics?:boolean}> = ({initialAnalyt
                                 <span className="text-[10px] text-neutral-400 font-mono block mt-0.5 select-all">
                                   ID: {u.id}
                                 </span>
+                                <UserInstallation ar={lang === 'ar'} id={u.id} report={installations} />
                               </div>
                             </div>
                           </td>
