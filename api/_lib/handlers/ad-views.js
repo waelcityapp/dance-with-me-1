@@ -47,7 +47,7 @@ export function viewHandler({ verify = verifyRequestUser, database = getAdminDb,
       if (write && isReplayedReport(recent, requestId, Date.now())) return fail(409);
       // The recording branch never initializes Firestore, even on missing state or errors.
       if (write) {
-        if (actor?.admin === true || isAdminProfile(actor, {})) return fail(403);
+        if (actor && (actor.admin === true || isAdminProfile(actor, {}))) return fail(403);
         const store = await social(eventId, edition, preview, uid);
         const status = await store.view(actor?.auth_time);
         return status === 204 ? res.status(204).end() : fail(status);
@@ -59,7 +59,7 @@ export function viewHandler({ verify = verifyRequestUser, database = getAdminDb,
         const users = db.collection('users');
         if (target !== uid) {
           const manager = (await users.doc(uid).get()).data();
-          if (!manager || !isAdminProfile(actor, manager)) return fail(403);
+          if (!manager || manager.isSuspended || !isAdminProfile(actor, manager)) return fail(403);
         }
         const account = await users.doc(target).get();
         const profile = account.data();
