@@ -176,12 +176,14 @@ service cloud.firestore {
     }
 
     match /bookings/{bookingId} {
-      allow read: if isAdmin()
+      allow read, delete: if isAdmin()
         || (isSignedIn() && resource.data.userId == request.auth.uid);
       allow create: if isSignedIn()
-        && request.resource.data.userId == request.auth.uid;
-      allow update, delete: if isAdmin()
-        || (isSignedIn() && resource.data.userId == request.auth.uid);
+        && request.resource.data.userId == request.auth.uid
+        && !('specialCode' in request.resource.data);
+      allow update: if isAdmin()
+        || (isSignedIn() && resource.data.userId == request.auth.uid
+          && !request.resource.data.diff(resource.data).affectedKeys().hasAny(['specialCode', 'userId']));
     }
 
     match /users/{userId} {

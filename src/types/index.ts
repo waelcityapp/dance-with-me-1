@@ -355,6 +355,7 @@ export interface EventBooking {
   reviewedAt?: string;
   barcodeUrl?: string;
   accessCode?: string;
+  specialCode?: string;
   discountAmount?: number;
   adminNotes?: string;
   eventDate?: string;

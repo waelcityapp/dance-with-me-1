@@ -1,3 +1,4 @@
+import { BookingSpecialCode } from '../BookingSpecialCode';
 import { savedKey, editionWarning } from '../../lib/adEdition';
 import { changesEdition } from '../../../shared/adEdition.js';
 import { AdDeletionDialog, type DeletionState } from './AdDeletionDialog';
@@ -1868,7 +1869,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                     className="flex cursor-pointer select-none items-center justify-between border-b border-slate-200 p-4 dark:border-white/10"
                     onClick={() => setExpandedBookingId(expandedBookingId === b.id ? null : b.id)}
                   >
-                    <div className="space-y-1">
+                    <div className="min-w-0 flex-1 space-y-1 pe-2">
                       <span className="block text-[10px] font-semibold uppercase tracking-wider text-slate-500 dark:text-neutral-400">
                         {isArabic ? 'الفعالية / الحفلة' : 'EVENT'}
                       </span>
@@ -1901,6 +1902,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                           #{b.refNumber}
                         </span>
                       </div>
+                      <BookingSpecialCode booking={b} lang={lang} />
                     </div>
                     <div className="flex items-center gap-2">
                       <span className="text-xs font-bold text-slate-500 dark:text-neutral-400 hidden sm:inline-block">
@@ -2295,6 +2297,7 @@ export const ProfileView: React.FC<ProfileViewProps> = ({
                           {eventDate ? new Date(eventDate).toLocaleDateString(lang === 'ar' ? 'ar-EG' : 'en-US') : ''}
                           {booking.refNumber ? ` • #${booking.refNumber}` : ''}
                         </p>
+                        <BookingSpecialCode booking={booking} lang={lang} />
                       </div>
                       <div className="flex items-center gap-2 shrink-0">
                         <span className="text-[10px] font-bold text-zinc-500">

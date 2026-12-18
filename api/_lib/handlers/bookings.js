@@ -1,3 +1,4 @@
+import { specialCode } from '../../../shared/bookingSpecialCode.js';
 import { bookingQuantity } from '../../../shared/bookingQuantity.js';
 import { currentTicketPrice, offerExpired } from '../../../shared/offerExpiry.js';
 import { notifyAdmins } from './admin-alerts.js';
@@ -255,6 +256,9 @@ export default async function handler(req, res) {
         reviewedAt: new Date().toISOString(),
       };
       if (nextStatus === 'approved') {
+        const code = specialCode(incoming.specialCode);
+        if (code === null) return reply(res, 400, { error: 'INVALID_SPECIAL_CODE' });
+        if (code) update.specialCode = code;
         update.discountAmount = Math.round(discount * 100) / 100;
         update.finalAmount = Math.round((Number(current.totalAmount || 0) - discount) * 100) / 100;
         update.barcodeUrl = text(incoming.barcodeUrl, 1500);
@@ -264,6 +268,8 @@ export default async function handler(req, res) {
         const fresh = await tx.get(bookingRef);
         if (!fresh.exists) throw new Error('BOOKING_NOT_FOUND');
         const freshBooking = fresh.data() || {};
+        if (freshBooking.status !== 'pending') throw new Error('BOOKING_ALREADY_REVIEWED');
+        if (!update.specialCode && 'specialCode' in freshBooking) update.specialCode = admin.firestore.FieldValue.delete();
         const commissionStatus = await settleCommission(tx, firestore, freshBooking, nextStatus === 'approved' ? 'available' : 'reversed');
         tx.set(bookingRef, { ...update, commissionStatus }, { merge: true });
       });
@@ -285,7 +291,7 @@ export default async function handler(req, res) {
   } catch (error) {
     const message = error instanceof Error ? error.message : 'UNKNOWN_ERROR';
     const status = message === 'UNAUTHENTICATED' ? 401 : message === 'FORBIDDEN' ? 403 : message === 'BOOKING_NOT_FOUND' ? 404
-      : message.startsWith('INVALID_') ? 400 : ['OFFER_EXPIRED', 'BOOKING_PRICE_CHANGED', 'EVENT_UNAVAILABLE', 'TICKET_OTHER_OCCURRENCE', 'BOOKING_NOT_APPROVED'].includes(message) ? 409 : 500;
+      : message.startsWith('INVALID_') ? 400 : ['BOOKING_ALREADY_REVIEWED', 'OFFER_EXPIRED', 'BOOKING_PRICE_CHANGED', 'EVENT_UNAVAILABLE', 'TICKET_OTHER_OCCURRENCE', 'BOOKING_NOT_APPROVED'].includes(message) ? 409 : 500;
     return reply(res, status, { error: message });
   }
 }

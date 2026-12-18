@@ -153,7 +153,7 @@ interface AppContextType {
     marketerCode?: string;
     eventDate?: string;
   }) => Promise<EventBooking | null>;
-  approveBooking: (bookingId: string, barcodeUrl: string, accessCode: string, discountAmount: number, adminNotes?: string) => Promise<boolean>;
+  approveBooking: (bookingId: string, barcodeUrl: string, accessCode: string, discountAmount: number, specialCode?: string) => Promise<boolean>;
   rejectBooking: (bookingId: string, adminNotes?: string) => Promise<boolean>;
   deleteBooking: (bookingId: string) => Promise<boolean>;
   cancelBooking: (bookingId: string) => Promise<boolean>;
@@ -1151,14 +1151,12 @@ const SessionProvider: React.FC<{ children: React.ReactNode; session: ReturnType
     barcodeUrl: string, 
     accessCode: string, 
     discountAmount: number, 
-    adminNotes?: string
+    specialCode?: string
   ): Promise<boolean> => {
     if (!user || !user.isAdmin) return false;
 
     const bkg = bookings.find(b => b.id === bookingId);
     if (!bkg) return false;
-
-    const finalAmount = Math.max(0, bkg.totalAmount - discountAmount);
 
     const updatedBooking: EventBooking = {
       ...bkg,
@@ -1168,7 +1166,8 @@ const SessionProvider: React.FC<{ children: React.ReactNode; session: ReturnType
       barcodeUrl,
       accessCode: accessCode || `DWM-AC-${Math.floor(1000 + Math.random() * 9000)}`,
       discountAmount,
-      adminNotes,
+      specialCode,
+      adminNotes: '',
       reviewedAt: new Date().toISOString()
     };
 

@@ -1,3 +1,5 @@
+import { BookingSpecialCode } from '../BookingSpecialCode';
+import { specialCode } from '../../../shared/bookingSpecialCode.js';
 import { useRememberPanel } from '../../lib/panelReload';
 import { InstallReport } from './InstallReport';
 import { isStaffAlert } from '../../../shared/publicNotifications.js';
@@ -162,6 +164,7 @@ export const AdminPanel: React.FC<{initialAnalytics?:boolean}> = ({initialAnalyt
   const [actionLoading, setActionLoading] = useState<string | null>(null);
   const [bookingsFilter, setBookingsFilter] = useState<'all' | 'pending' | 'approved' | 'rejected'>('pending');
   const [bookingsSearch, setBookingsSearch] = useState('');
+  const [specialDrafts, setSpecialDrafts] = useState<Record<string, string>>({});
   const [rejectionReasonMap, setRejectionReasonMap] = useState<Record<string, string>>({});
   const [selectedBookingReceipt, setSelectedBookingReceipt] = useState<string | null>(null);
   const [adminSection, setAdminSection] = useState<'submissions' | 'database' | 'support' | 'users' | 'security' | 'branding' | 'pricing' | 'analytics' | 'create_ad_admin' | 'bookings' | 'send_notifications' | null>(initialAnalytics ? 'analytics' : null);
@@ -2701,6 +2704,7 @@ export const AdminPanel: React.FC<{initialAnalytics?:boolean}> = ({initialAnalyt
                                   </span>
                                 </div>
 
+                                <BookingSpecialCode booking={b} lang={lang} />
                                 <div className="grid grid-cols-2 gap-4 text-xs">
                                   <div>
                                     <span className="text-neutral-400 block font-medium">{lang === 'ar' ? '📞 رقم التواصل' : '📞 Phone'}</span>
@@ -3135,6 +3139,7 @@ export const AdminPanel: React.FC<{initialAnalytics?:boolean}> = ({initialAnalyt
               return (
                 <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
                   {filtered.map((b) => {
+                    const code = specialCode(specialDrafts[b.id]);
                     return (
                       <motion.div
                         key={b.id} id={'admin-request-' + b.id}
@@ -3307,6 +3312,7 @@ export const AdminPanel: React.FC<{initialAnalytics?:boolean}> = ({initialAnalyt
                                 {new Date(b.createdAt || b.submittedAt).toLocaleString(lang === 'ar' ? 'ar-EG' : 'en-US')}
                               </span>
                             </div>
+                            <BookingSpecialCode booking={b} lang={lang} />
                             {b.status === 'approved' && b.accessCode && (
                               <div className="flex justify-between bg-emerald-500/5 px-2 py-1 rounded-md border border-emerald-500/10">
                                 <span className="text-emerald-300 font-bold">{lang === 'ar' ? 'كود الدخول المعتمد:' : 'Access Code Issued:'}</span>
@@ -3351,20 +3357,33 @@ export const AdminPanel: React.FC<{initialAnalytics?:boolean}> = ({initialAnalyt
                         {/* Action buttons */}
                         {b.status === 'pending' && (
                           <div className="border-t border-neutral-800 pt-4 mt-4 space-y-3">
-                            {/* Rejection input toggle */}
-                            <div className="flex gap-2">
-                              <input
-                                type="text"
-                                placeholder={lang === 'ar' ? 'أدخل سبب الرفض أو كود الحجز المخصص هنا...' : 'Enter rejection reason or custom booking code here...'}
-                                value={rejectionReasonMap[b.id] || ''}
-                                onChange={(e) => {
-                                  setRejectionReasonMap(prev => ({
-                                    ...prev,
-                                    [b.id]: e.target.value
-                                  }));
-                                }}
-                                className="flex-1 bg-neutral-950 border border-neutral-800 rounded-xl px-3 py-1.5 text-xs text-white placeholder-neutral-500 focus:outline-none focus:border-red-500 transition-all"
-                              />
+                            <div className="grid gap-3 sm:grid-cols-2">
+                              <label className="min-w-0 space-y-1 text-xs font-bold text-amber-200">
+                                <span>{lang === 'ar' ? 'رقم الكود الخاص (اختياري)' : 'Special code number (optional)'}</span>
+                                <input type="text" inputMode="numeric" dir="ltr" autoComplete="off"
+                                  value={specialDrafts[b.id] ?? ''}
+                                  disabled={actionLoading === b.id}
+                                  onChange={e => {
+                                    const value = e.currentTarget.value;
+                                    setSpecialDrafts(prev => ({ ...prev, [b.id]: value }));
+                                  }}
+                                  aria-invalid={code === null}
+                                  className="block w-full rounded-xl border border-amber-400/50 bg-neutral-950 px-3 py-2 text-center font-mono text-base text-white focus:border-amber-400"
+                                />
+                                {code === null && <span role="alert" className="block text-red-300">
+                                  {lang === 'ar' ? 'اكتب أرقام فقط بحد أقصى 32 رقم.' : 'Enter up to 32 digits only.'}
+                                </span>}
+                              </label>
+                              <label className="min-w-0 space-y-1 text-xs font-bold text-neutral-300">
+                                <span>{lang === 'ar' ? 'سبب الرفض (عند الرفض فقط)' : 'Reason for declining only'}</span>
+                                <input type="text" value={rejectionReasonMap[b.id] || ''}
+                                  onChange={e => {
+                                    const value = e.currentTarget.value;
+                                    setRejectionReasonMap(prev => ({ ...prev, [b.id]: value }));
+                                  }}
+                                  className="block w-full rounded-xl border border-neutral-700 bg-neutral-950 px-3 py-2 text-base text-white focus:border-red-400"
+                                />
+                              </label>
                             </div>
 
                             <div className="flex gap-3">
@@ -3388,14 +3407,17 @@ export const AdminPanel: React.FC<{initialAnalytics?:boolean}> = ({initialAnalyt
                                 onClick={async () => {
                                   if (actionLoading) return;
                                   setActionLoading(b.id);
-                                  const typedVal = rejectionReasonMap[b.id]?.trim() || '';
-                                  const code = typedVal || `DWM-${b.refNumber.replace('#', '')}`;
-                                  const qrUrl = 'https://cityeve.online' + '/?verify=' + b.id;
-                                  const qr = `https://api.qrserver.com/v1/create-qr-code/?size=150x150&data=${encodeURIComponent(qrUrl)}`;
-                                  await approveBooking(b.id, qr, code, 0, typedVal ? (lang === 'ar' ? `كود الحجز: ${typedVal}` : `Custom code: ${typedVal}`) : '');
-                                  setActionLoading(null);
+                                  try {
+                                    const accessCode = `DWM-${b.refNumber.replace('#', '')}`;
+                                    const qrUrl = 'https://cityeve.online/?verify=' + b.id;
+                                    const qr = `https://api.qrserver.com/v1/create-qr-code/?size=150x150&data=${encodeURIComponent(qrUrl)}`;
+                                    const ok = await approveBooking(b.id, qr, accessCode, 0, code || undefined);
+                                    if (!ok) alert(lang === 'ar' ? 'تعذّر تأكيد الحجز. راجع حالته وحاول مرة أخرى.' : 'Approval failed. Check the booking status and try again.');
+                                  } finally {
+                                    setActionLoading(null);
+                                  }
                                 }}
-                                disabled={actionLoading !== null}
+                                disabled={actionLoading !== null || code === null}
                                 className="flex-1 bg-emerald-500 hover:bg-emerald-600 text-neutral-950 py-2.5 rounded-xl text-xs font-black transition-all cursor-pointer flex items-center justify-center gap-1.5"
                               >
                                 <CheckCircle className="h-4 w-4 shrink-0" />
