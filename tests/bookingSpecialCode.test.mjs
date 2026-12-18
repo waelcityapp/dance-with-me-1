@@ -22,3 +22,13 @@ test('only confirmed tickets with a separate code render a label', async () => {
   assert.match(render('approved','00105'),/رقم الكود الخاص.*00105/);
   assert.match(render('approved','105','en'),/Special code number.*105/);
 });
+
+test('personal label is separate from the admin label and absent without a code',async()=>{
+  const {BookingSpecialCode}=await tsImport('../src/components/BookingSpecialCode.tsx',import.meta.url);
+  const render=(lang,specialCode)=>renderToStaticMarkup(createElement(BookingSpecialCode,{
+    lang,personal:true,booking:{status:'approved',specialCode}
+  }));
+  assert.match(render('ar','0105'),/رقم الكود الخاص بك.*0105/);
+  assert.match(render('en','0105'),/Your Private Code No\..*0105/);
+  assert.equal(render('ar',''),'');
+});

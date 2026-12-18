@@ -1102,6 +1102,7 @@ const SessionProvider: React.FC<{ children: React.ReactNode; session: ReturnType
       eventPrice: bookingData.eventPrice,
       userId: user.id,
       userName: bookingData.userName,
+      confirmationLanguage: lang,
       userPhone: bookingData.userPhone,
       numberOfIndividuals: bookingData.numberOfIndividuals,
       totalAmount: bookingData.totalAmount,

@@ -1,3 +1,4 @@
+import { bookingLanguage } from '../../../shared/bookingLanguage.js';
 import { specialCode } from '../../../shared/bookingSpecialCode.js';
 import { bookingQuantity } from '../../../shared/bookingQuantity.js';
 import { currentTicketPrice, offerExpired } from '../../../shared/offerExpiry.js';
@@ -179,6 +180,7 @@ export default async function handler(req, res) {
       }
       const quote = marketer ? (resolved.rule ? calculateConversion(originalAmount, resolved.rule) : noMarketingQuote(originalAmount)) : noMarketingQuote(originalAmount);
       const refNumber = text(incoming.refNumber, 80);
+      const userName = text(incoming.userName, 120);
       const booking = {
         id: bookingId,
         eventId,
@@ -191,7 +193,9 @@ export default async function handler(req, res) {
         marketingDiscountAmount: quote.customerDiscount,
         totalAmount: quote.customerFinalAmount,
         userId: actor.uid,
-        userName: text(incoming.userName, 120),
+        userName,
+        ...(incoming.confirmationLanguage === 'ar' || incoming.confirmationLanguage === 'en'
+          ? { confirmationLanguage: bookingLanguage(userName, incoming.confirmationLanguage) } : {}),
         userPhone: text(incoming.userPhone, 30),
         numberOfIndividuals: quantity,
         receiptImage: nameOnlyBooking ? '' : text(incoming.receiptImage, 1500),
