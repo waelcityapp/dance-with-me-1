@@ -1,4 +1,4 @@
-import { syncViewState } from '../lib/viewState';
+import { syncViewerRole } from '../lib/viewState';
 import { useEffect, useState, useRef, useCallback } from 'react';
 import { onAuthStateChanged } from 'firebase/auth';
 import { doc, onSnapshot } from 'firebase/firestore';
@@ -42,7 +42,7 @@ export function useAdminSession() {
         const currentRole = JSON.stringify([!!profile, admin, !!profile?.isSuspended]);
         if (role !== currentRole) {
           role = currentRole;
-          if (profile || lastConfirmed !== undefined) void syncViewState(actor, 'session');
+          if (profile || lastConfirmed !== undefined) void syncViewerRole(actor);
         }
         publish(admin);
         if (!admin && lastConfirmed !== false) void detachAdminDevice().catch(() => {});

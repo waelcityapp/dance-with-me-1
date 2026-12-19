@@ -4,7 +4,6 @@ import { canResumePanel } from '../adReportAccess.js';
 import { realtimeSocial, syncViewerRole } from '../realtimeSocial.js';
 import { validEventId } from '../adTrackingLinks.js';
 import { validEdition } from '../../../shared/adEdition.js';
-import { publishViewState } from '../viewState.js';
 import { isPreviewRequest, isSameOriginReport, isReplayedReport } from './ad-report.js';
 
 async function viewerPage(db, store, preview, cursor) {
@@ -34,7 +33,7 @@ export function viewHandler({ verify = verifyRequestUser, database = getAdminDb,
     const { eventId, edition, action, cursor, requestId } = req.body || {};
     const write = action === 'view';
     if ((action !== 'session' && !validEventId(eventId)) || (edition !== undefined && !validEdition(edition)) ||
-      !['view', 'total', 'viewers', 'sync', 'session'].includes(action) ||
+      !['view', 'total', 'viewers', 'session'].includes(action) ||
       (cursor !== undefined && (action !== 'viewers' || typeof cursor !== 'string' || !/^[a-f0-9]{64}$/.test(cursor)))) return fail(400);
     if (write && (isPreviewRequest(req.headers) || typeof requestId !== 'string' ||
       !/^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(requestId))) return fail(400);
@@ -45,7 +44,7 @@ export function viewHandler({ verify = verifyRequestUser, database = getAdminDb,
       const uid = actor?.firebase?.sign_in_provider === 'anonymous' ? undefined : actor?.uid;
       if ((!write && !uid) || (uid && !validEventId(uid))) return fail(401);
       if (write && isReplayedReport(recent, requestId, Date.now())) return fail(409);
-      // The recording branch never initializes Firestore, even on missing state or errors.
+      // The recording branch never initializes Firestore, even on missing roles or errors.
       if (write) {
         if (actor && (actor.admin === true || isAdminProfile(actor, {}))) return fail(403);
         const store = await social(eventId, edition, preview, uid);
@@ -73,15 +72,10 @@ export function viewHandler({ verify = verifyRequestUser, database = getAdminDb,
       const [snapshot, account] = await db.getAll(event, ...(uid ? [db.collection('users').doc(uid)] : []));
       const ad = snapshot.data();
       const matches = data => data && (preview ? data.previewEdition || data.edition : data.edition) === edition;
-      if (action !== 'sync' && !matches(ad)) return fail(409);
+      if (!matches(ad)) return fail(409);
       const profile = account?.data();
       if (uid && (!profile || profile.isSuspended)) return fail(403);
       const admin = !!uid && isAdminProfile(actor, profile);
-      if (action === 'sync') {
-        if (!admin) return fail(403);
-        await publishViewState(snapshot, preview);
-        return res.status(204).end();
-      }
       if (!admin && !(action === 'total' && ad.creatorId === uid && ad.showViewsCountToAdvertiser === true)) return fail(403);
       if (action === 'viewers') {
         const proof = /(?:^|;\s*)__Host-cityeve-panel=([a-f0-9]{64})(?:;|$)/.exec(req.headers.cookie || '')?.[1];
