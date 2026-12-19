@@ -1,4 +1,4 @@
-import { syncViewState } from './viewState';
+import { syncViewerRole } from './viewState';
 import { submissionCopy, editionPatch, editionKey } from '../../shared/adEdition.js';
 import { previewEditionMode } from './adEdition';
 import { eventSocialRequest } from './eventSocialRequest';
@@ -373,7 +373,6 @@ export async function saveEventToFirestore(event: DanceEvent, options: {
         tx.update(docRef, patch);
       });
     }
-    if (!field || field === 'isPaused') void syncViewState(auth.currentUser, 'sync', eventId);
     return true;
   } catch (error) {
     console.error('Error saving event to Firestore:', error);
@@ -805,7 +804,7 @@ export async function deleteUserFromFirestore(userId: string): Promise<boolean> 
   try {
     const docRef = doc(db, COLLECTIONS.USERS, userId);
     await deleteDoc(docRef);
-    void syncViewState(auth.currentUser, 'session', userId);
+    void syncViewerRole(auth.currentUser, userId);
     return true;
   } catch (error) {
     console.error('Error deleting user from Firestore:', error);
@@ -820,7 +819,7 @@ export async function toggleUserSuspensionInFirestore(userId: string, isSuspende
   try {
     const docRef = doc(db, COLLECTIONS.USERS, userId);
     await setDoc(docRef, { isSuspended }, { merge: true });
-    void syncViewState(auth.currentUser, 'session', userId);
+    void syncViewerRole(auth.currentUser, userId);
     return true;
   } catch (error) {
     console.error('Error toggling user suspension in Firestore:', error);

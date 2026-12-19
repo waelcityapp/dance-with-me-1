@@ -19,7 +19,7 @@ export async function requestViews(id: string, edition: string | undefined, uid:
     try { storage = window.sessionStorage; } catch {}
     if (!reserveView(Array.from(new Uint8Array(fingerprint), b => b.toString(16).padStart(2, '0')).join(''), storage)) return;
   }
-  // 425 is returned only before any write, while the first trusted snapshot is pending.
+  // 425 is returned only before any write, while the viewer's account role is pending.
   for (const delay of action === 'view' ? [0, 600, 1500, 3000] : [0]) {
     if (delay) await new Promise(resolve => setTimeout(resolve, delay));
     if (account !== auth.currentUser || signal?.aborted) throw Error('SESSION_CHANGED');

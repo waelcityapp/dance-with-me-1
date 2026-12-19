@@ -1,4 +1,3 @@
-import { refreshAfterChange } from '../viewState.js';
 import { submissionCopy, editionPatch } from '../../../shared/adEdition.js';
 import { bookingPatch } from '../../../shared/approvalBooking.js';
 import { notifyAdmins } from './admin-alerts.js';
@@ -387,7 +386,6 @@ export function createAdChangeRequestsHandler({ getDb = getAdminDb, verifyUser =
       if (action === 'review') {
         if (!['approve', 'reject'].includes(decision)) return reply(res, 400, { error: 'INVALID_DECISION' });
         const review = await reviewRequest(db, safeId(requestId, 'REQUEST_ID'), decision, actor, reviewNote, clock);
-        if (review.eventId) await refreshAfterChange(db, review.eventId);
         return reply(res, 200, { ok: true, ...review });
       }
       if (action !== 'create') return reply(res, 400, { error: 'INVALID_ACTION' });
