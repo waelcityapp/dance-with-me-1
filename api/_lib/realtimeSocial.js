@@ -89,7 +89,7 @@ async function updateState(request, path, state) {
     const etag = response.headers.get('etag');
     if (!etag) throw Error('RTDB_NO_ETAG');
     const write = await request(path, 'PUT', { 'if-match': etag, 'Content-Type': 'application/json' },
-      JSON.stringify(state), { print: 'silent' });
+      JSON.stringify(state));
     await write.body?.cancel();
     if (write.ok) return;
     if (write.status !== 412) throw Error('RTDB_SYNC');
