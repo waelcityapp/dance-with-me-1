@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { randomUUID } from 'node:crypto';
 import { viewHandler } from '../api/_lib/handlers/ad-views.js';
-import { realtimeSocial } from '../api/_lib/realtimeSocial.js';
+import { realtimeSocial, syncViewerRole } from '../api/_lib/realtimeSocial.js';
 import { reserveView, observeView } from '../src/lib/viewCounter.ts';
 
 function fixture(environment = 'preview') {
@@ -78,6 +78,32 @@ test('rejects admins, blocked profiles, prefetch, replay and mismatched reports'
   assert.equal((await send('member','total'))[0],409);
   assert.deepEqual(totals,{guests:0,members:1});
 });
+test('viewer role updates use conditional PUT without silent output, including after conflicts', async t => {
+  const env = { VERCEL_ENV: '', GCLOUD_PROJECT: 'demo-cityeve-ad-reports', FIREBASE_DATABASE_EMULATOR_HOST: '127.0.0.1:9105' };
+  const previous = { ...process.env };
+  Object.assign(process.env, env);
+  t.after(() => {
+    for (const k of Object.keys(env)) {
+      if (previous[k] === undefined) delete process.env[k];
+      else process.env[k] = previous[k];
+    }
+  });
+  let writes = 0;
+  t.mock.method(globalThis, 'fetch', async (url, opts) => {
+    assert.equal(url.host, '127.0.0.1:9105');
+    if (url.pathname.includes('.settings')) return Response.json({rules:{'.read':false,'.write':false}});
+    assert.ok(url.pathname.includes('/engagementPreview/viewerRoles/'));
+    if (opts.method === 'GET') return Response.json(null, {headers:{etag:'etag-' + writes}});
+    assert.equal(opts.method, 'PUT');
+    assert.equal(opts.headers['if-match'], 'etag-' + writes);
+    assert.equal(url.searchParams.has('print'), false);
+    assert.deepEqual(JSON.parse(opts.body), {allowed:true, revision:'1800000000.000000001'});
+    return Response.json(null, {status: ++writes === 1 ? 412 : 200});
+  });
+  await syncViewerRole('member', true, true, '1800000000.000000001');
+  assert.equal(writes, 2);
+});
+
 test('one private atomic RTDB patch per visit and deletion of edition and parent',async t=>{
   const env={VERCEL_ENV:'',GCLOUD_PROJECT:'demo-cityeve-ad-reports',FIREBASE_DATABASE_EMULATOR_HOST:'127.0.0.1:9105'};
   const prev={...process.env};
