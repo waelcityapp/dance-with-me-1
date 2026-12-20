@@ -1,3 +1,4 @@
+import ShareElite from './ShareElite';
 import { useState } from 'react';
 import { ShieldCheck, Search, Star, MapPin, ArrowRight, BadgeCheck, ChevronDown, Crown } from 'lucide-react';
 
@@ -19,6 +20,7 @@ export default function ClubHome({ en }: { en: boolean }) {
     <header className="border-b border-white/15">
       <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-4 py-5">
         <div dir="ltr" className="flex items-center gap-2 text-lg font-bold text-[#efca81] md:text-2xl"><ShieldCheck/> CityEve Elite</div>
+        <ShareElite en={en} />
         <a className="ms-auto rounded-full border border-[#efca81]/60 px-3 py-2 text-sm" href={'/club?view=admin&lang='+t('ar','en')}>{t('إدارة CityEve Elite','Elite admin')}</a>
         <a href={'/club?lang='+t('ar','en')} className="flex items-center gap-2 text-sm hover:underline"><ArrowRight size={16} className="ltr:rotate-180"/>{t('الإحصائيات','Statistics')}</a>
       </div>
