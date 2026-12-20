@@ -1,3 +1,4 @@
+import ClubStats from './ClubStats';
 import React, { useEffect, useState } from 'react';
 import { ShieldCheck } from 'lucide-react';
 import { onIdTokenChanged } from 'firebase/auth';
@@ -45,6 +46,7 @@ export default function Club() {
         {content ? <>
           <h1 className="text-4xl font-extrabold text-[#edc56d]">{content.title}</h1>
           <p className="mx-auto mt-5 max-w-sm text-lg leading-relaxed">{en ? content.en : content.ar}</p>
+          <ClubStats en={en} />
         </> : <p className="text-xl font-bold leading-relaxed">{content === undefined
           ? (en ? 'Checking access…' : 'جارٍ التحقق…')
           : (en ? 'This section is under construction and will open soon.' : 'هذا القسم لا يزال تحت التأسيس وسوف يتم فتحه قريبًا')}</p>}

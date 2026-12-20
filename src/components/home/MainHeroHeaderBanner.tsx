@@ -1,3 +1,4 @@
+import { clubClick } from '../../lib/clubClick';
 import { useInstallOffer } from '../../lib/installOffer';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
@@ -300,6 +301,7 @@ export const MainHeroHeaderBanner: React.FC<MainHeroHeaderBannerProps> = ({
           <div className="order-5 mx-auto mt-3 flex w-full justify-center px-2 md:order-none">
               <a
                 href={`/club?lang=${lang}`}
+                onClick={clubClick} onAuxClick={clubClick}
                 className="inline-flex min-h-11 w-full max-w-md items-center justify-center gap-1.5 rounded-3xl border border-[#edc56d] bg-[#490d19]/95 px-4 py-2 text-sm font-bold leading-snug text-[#ffe4a8] shadow-lg transition-colors hover:bg-[#751c30] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#edc56d] md:min-h-11 md:text-sm"
               >
                 <ShieldCheck aria-hidden="true" className="size-5 shrink-0" />
