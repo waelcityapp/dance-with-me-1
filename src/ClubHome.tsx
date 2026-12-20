@@ -17,8 +17,9 @@ export default function ClubHome({ en }: { en: boolean }) {
   const gold = 'text-[#efca81]';
   return <main dir={en?'ltr':'rtl'} lang={en?'en':'ar'} className="min-h-dvh bg-[#210912] text-[#fff8ec]">
     <header className="border-b border-white/15">
-      <div className="mx-auto flex max-w-6xl items-center justify-between gap-3 px-4 py-5">
+      <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-4 py-5">
         <div dir="ltr" className="flex items-center gap-2 text-lg font-bold text-[#efca81] md:text-2xl"><ShieldCheck/> CityEve Club</div>
+        <a className="ms-auto rounded-full border border-[#efca81]/60 px-3 py-2 text-sm" href={'/club?view=admin&lang='+t('ar','en')}>{t('إدارة النادي','Club admin')}</a>
         <a href={'/club?lang='+t('ar','en')} className="flex items-center gap-2 text-sm hover:underline"><ArrowRight size={16} className="ltr:rotate-180"/>{t('الإحصائيات','Statistics')}</a>
       </div>
     </header>

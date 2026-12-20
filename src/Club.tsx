@@ -4,6 +4,7 @@ import { ShieldCheck } from 'lucide-react';
 import { onAuthStateChanged } from 'firebase/auth';
 import { auth } from './lib/firebase';
 
+const ClubAdmin = React.lazy(() => import('./ClubAdmin'));
 const ClubHome = React.lazy(() => import('./ClubHome'));
 
 type Content = { title: string; ar: string; en: string };
@@ -45,9 +46,10 @@ export default function Club() {
   }, []);
 
   const lang = en ? 'en' : 'ar';
-  if (content && !failed && new URLSearchParams(location.search).get('view') === 'home') {
+  const view = new URLSearchParams(location.search).get('view');
+  if (content && !failed && (view === 'home' || view === 'admin')) {
     return <React.Suspense fallback={<main className="min-h-dvh bg-[#290610]" />}>
-      <ClubHome en={en} />
+      {view === 'admin' ? <ClubAdmin en={en} /> : <ClubHome en={en} />}
     </React.Suspense>;
   }
 
@@ -61,6 +63,7 @@ export default function Club() {
         </div> : content ? <>
           <h1 className="text-4xl font-extrabold text-[#edc56d]">{content.title}</h1>
           <p className="mx-auto mt-5 max-w-sm text-lg leading-relaxed">{en ? content.en : content.ar}</p>
+          <a href={`/club?view=admin&lang=${lang}`} className="mt-5 inline-block rounded-full bg-[#ffe4a8] px-6 py-3 font-bold text-[#490d19] hover:bg-white">{en ? 'Club administration' : 'لوحة إدارة النادي'}</a>
           <ClubStats en={en} />
         </> : <p className="text-xl font-bold leading-relaxed">{content === undefined
           ? (en ? 'Checking access…' : 'جارٍ التحقق…')
