@@ -16,6 +16,7 @@
     }
   },
   "routes": [
+    { "src": "^/club/?$", "dest": "/index.html" },
     {
       "src": "^/api/(.*)$",
       "dest": "/api/index?path=$1"
