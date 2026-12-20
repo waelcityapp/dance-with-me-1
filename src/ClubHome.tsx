@@ -1,6 +1,6 @@
 import ShareElite from './ShareElite';
 import { useState } from 'react';
-import { ShieldCheck, Search, Star, MapPin, ArrowRight, BadgeCheck, ChevronDown, Crown } from 'lucide-react';
+import { ShieldCheck, Search, Star, MapPin, BadgeCheck, ChevronDown, Crown } from 'lucide-react';
 
 const examples = [
   ['دار القمر','Dar El Qamar','الهرم، الجيزة','Haram, Giza','مطعم','Restaurant','photo-1517248135467-4c7edcad34c4',4.8,4.6],
@@ -8,7 +8,7 @@ const examples = [
   ['ليالي البحر','Sea Nights','ستانلي، الإسكندرية','Stanley, Alexandria','قاعة حفلات','Music hall','photo-1516450360452-9312f5e86fc7',4.7,4.4],
 ] as const;
 
-export default function ClubHome({ en }: { en: boolean }) {
+export default function ClubHome({ en, owner }: { en: boolean; owner: boolean }) {
   const t = (ar:string, english:string) => en ? english : ar;
   const [query, search] = useState('');
   const [tab, choose] = useState(0);
@@ -20,14 +20,14 @@ export default function ClubHome({ en }: { en: boolean }) {
     <header className="border-b border-white/15">
       <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-4 py-5">
         <div dir="ltr" className="flex items-center gap-2 text-lg font-bold text-[#efca81] md:text-2xl"><ShieldCheck/> CityEve Elite</div>
+        <strong className="rounded-xl border border-[#efca81]/50 bg-[#efca81]/10 px-4 py-2 text-center text-lg text-[#ffda88]">{t('الموقع تحت التأسيس – قريبًا','Under construction – Coming soon')}</strong>
         <ShareElite en={en} />
-        <a href={'/club?lang='+t('ar','en')} className="flex items-center gap-2 text-sm hover:underline"><ArrowRight size={16} className="ltr:rotate-180"/>{t('الإحصائيات','Statistics')}</a>
       </div>
     </header>
     <div className="mx-auto max-w-6xl px-4 pb-16">
       <section className="my-6 grid items-center gap-7 rounded-3xl border border-[#edc56d]/25 bg-[radial-gradient(ellipse_at_top_left,#853349,#4b1023_60%,#350d19)] p-6 md:grid-cols-[1fr_340px] md:p-10">
         <div>
-          <p className={'mb-3 text-sm '+gold}>{t('معاينة خاصة · بيانات تجريبية','Private preview · Sample data')}</p>
+          <p className={'mb-3 text-sm '+gold}>{t('ثقة متبادلة بين الأعضاء والأماكن','Mutual trust between members and venues')}</p>
           <h1 className="text-3xl font-bold leading-snug md:text-5xl">{t('اعرف المكان قبل ما تروح','Know the venue before you go')}</h1>
           <p className="mt-4 max-w-lg leading-8 text-[#f9e3df]">{t('راجع تقييم الأعضاء وتقييم إدارة CityEve Elite كل واحد لوحده. وعند الدخول، المكان يقدر يتأكد من عضويتك من غير ما تطلب منه يراجع حساباتك الشخصية.','Compare member and Elite reviews. Venues can check your membership at the door without asking for your social profiles.')}</p>
         </div>
@@ -40,9 +40,12 @@ export default function ClubHome({ en }: { en: boolean }) {
       <nav className="flex justify-between gap-1 border-b border-white/15 sm:justify-start sm:gap-8">
         {tabs.map((name,i)=><button key={name} aria-pressed={tab===i} onClick={()=>choose(i)} className="border-b-2 border-transparent px-1 py-4 text-sm font-bold text-white/75 aria-pressed:border-[#efca81] aria-pressed:text-[#efca81] md:text-lg">{name}</button>)}
       </nav>
-      {tab===0 ? <>
+      {tab===0 && !owner ? <section className="my-7 space-y-3">
+        <h2 className="text-xl font-bold text-[#efca81]">{t('دليل الأماكن قريبًا','Venue directory coming soon')}</h2>
+        <p>{t('هتقدر تبحث باسم المكان أو المنطقة وتشوف تقييم الأعضاء وتقييم الإدارة قبل الزيارة.','Search by venue or area and compare member and management ratings before visiting.')}</p>
+      </section> : tab===0 ? <>
         <div className="my-6 flex flex-wrap items-center justify-between gap-4">
-          <h2 className="text-xl font-bold">{t('أماكن منضمة إلى CityEve Elite','Elite venues')}</h2>
+          <h2 className="text-xl font-bold">{t('دليل الأماكن · بيانات تجريبية','Venues · Sample data')}</h2>
           <label className="flex w-full items-center gap-3 rounded-full border border-white/25 bg-white/5 px-4 py-3 focus-within:border-[#efca81] sm:max-w-sm"><Search size={20} className={gold}/><input type="search" value={query} onChange={e=>search(e.target.value)} aria-label={t('بحث الأماكن','Search venues')} placeholder={t('اسم المكان أو المنطقة','Venue or area')} className="min-w-0 flex-1 bg-transparent text-white outline-none placeholder:text-white/65"/></label>
         </div>
         <div className="grid items-start gap-5 md:grid-cols-3">
@@ -72,6 +75,7 @@ export default function ClubHome({ en }: { en: boolean }) {
         </>}
         <button onClick={()=>choose(0)} className="rounded-full bg-[#ffe4a8] px-5 py-2 font-bold text-[#490d19]">{tabs[0]}</button>
       </section>}
+      <a href="/" className="mt-8 inline-block text-[#efca81] underline">{t('العودة إلى CityEve','Back to CityEve')}</a>
     </div>
   </main>;
 }
