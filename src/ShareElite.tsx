@@ -3,7 +3,7 @@ import { Share2 } from 'lucide-react';
 
 export default function ShareElite({en}:{en:boolean}) {
   const [result, setResult] = useState('');
-  const url = new URL(en ? '/elite?lang=en' : '/elite', location.origin).href;
+  const url = 'https://cityeve.online/elite';
   async function share() {
     setResult('');
     if (navigator.share) {
