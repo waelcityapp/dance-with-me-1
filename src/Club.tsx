@@ -14,6 +14,7 @@ export default function Club() {
   const [content, setContent] = useState<Content | null>();
   const [failed, setFailed] = useState(false);
   useEffect(() => {
+    document.title = 'CityEve Elite';
     let version = 0;
     const stop = onAuthStateChanged(auth, async user => {
       const request = ++version;
@@ -63,13 +64,13 @@ export default function Club() {
         </div> : content ? <>
           <h1 className="text-4xl font-extrabold text-[#edc56d]">{content.title}</h1>
           <p className="mx-auto mt-5 max-w-sm text-lg leading-relaxed">{en ? content.en : content.ar}</p>
-          <a href={`/club?view=admin&lang=${lang}`} className="mt-5 inline-block rounded-full bg-[#ffe4a8] px-6 py-3 font-bold text-[#490d19] hover:bg-white">{en ? 'Club administration' : 'لوحة إدارة النادي'}</a>
+          <a href={`/club?view=admin&lang=${lang}`} className="mt-5 inline-block rounded-full bg-[#ffe4a8] px-6 py-3 font-bold text-[#490d19] hover:bg-white">{en ? 'Elite administration' : 'لوحة إدارة CityEve Elite'}</a>
           <ClubStats en={en} />
         </> : <p className="text-xl font-bold leading-relaxed">{content === undefined
           ? (en ? 'Checking access…' : 'جارٍ التحقق…')
           : (en ? 'This section is under construction and will open soon.' : 'هذا القسم لا يزال تحت التأسيس وسوف يتم فتحه قريبًا')}</p>}
         <nav className="mt-8 flex flex-wrap items-center justify-center gap-3">
-          {content && !failed && <a className="rounded-full border border-[#edc56d] px-5 py-3 font-bold text-white hover:bg-white/10" href={`/club?view=home&lang=${lang}`}>{en ? 'Go to CityEve Club' : 'الانتقال إلى CityEve Club'}</a>}
+          {content && !failed && <a className="rounded-full border border-[#edc56d] px-5 py-3 font-bold text-white hover:bg-white/10" href={`/club?view=home&lang=${lang}`}>{en ? 'Go to CityEve Elite' : 'الانتقال إلى CityEve Elite'}</a>}
           <a className="inline-block rounded-full bg-[#ffe4a8] px-6 py-3 font-bold text-[#490d19] hover:bg-white" href="/">{en ? 'Back to home' : 'العودة إلى الرئيسية'}</a>
         </nav>
       </section>

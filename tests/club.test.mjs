@@ -39,6 +39,6 @@ for (const [label, actor, status] of [
     await handleClub(req, res, auth, db);
     assert.equal(res.code, status);
     assert.match(res['Cache-Control'], /no-store/);
-    assert.equal(res.body?.title, status === 200 ? 'CityEve Club' : undefined);
+    assert.equal(res.body?.title, status === 200 ? 'CityEve Elite' : undefined);
   });
 }

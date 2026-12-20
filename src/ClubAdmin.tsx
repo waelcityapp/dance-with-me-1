@@ -7,13 +7,13 @@ const entries: Entry[] = [
   [3,'C-084','اختلاف سعر الفاتورة','Bill discrepancy','دار القمر · زيارة 18 ديسمبر · في انتظار رد المكان','Dar El Qamar · Dec 18 visit · Awaiting venue response'],
   [1,'1000001','مريم عادل','Mariam Adel','VIP · مراجعة الصورة الشخصية قبل التفعيل','VIP · Review photo before activation'],
   [2,'P-026','شرفة النيل','Nile Terrace','الزمالك · طلب شراكة لمدة ٣ شهور','Zamalek · Three-month partnership request'],
-  [4,'R-012','دار القمر','Dar El Qamar','مراجعة ديسمبر · الإدارة 4.8 ★ · الأعضاء 4.6 ★','December review · Club 4.8 ★ · Members 4.6 ★'],
+  [4,'R-012','دار القمر','Dar El Qamar','مراجعة ديسمبر · الإدارة 4.8 ★ · الأعضاء 4.6 ★','December review · Elite 4.8 ★ · Members 4.6 ★'],
   [3,'C-083','اعتراض على تقييم زيارة','Visit rating appeal','ليالي البحر · وصل رد العضو والمكان','Sea Nights · Both parties responded'],
   [5,'S-035','ليالي البحر','Sea Nights','طلب فترة تجريبية لشهر بقرار الإدارة','One-month trial request for owner review'],
   [6,'A-011','دعوة خاصة لأعضاء VIP','Private VIP invitation','القاهرة · ٨٢ مشتركًا وافقوا على الإشعارات · لم تُرسل','Cairo · 82 opted-in recipients · Unsent'],
   [1,'2100246','عمر حسن','Omar Hassan','مميز · مراجعة التجديد الشهري','Premium · Monthly renewal review'],
   [2,'P-027','ليالي البحر','Sea Nights','الإسكندرية · مراجعة بيانات الفرع','Alexandria · Verify branch information'],
-  [4,'R-014','شرفة النيل','Nile Terrace','الإدارة 4.5 ★ · الأعضاء 4.9 ★ · موعد المراجعة الشهرية','Club 4.5 ★ · Members 4.9 ★ · Monthly review due'],
+  [4,'R-014','شرفة النيل','Nile Terrace','الإدارة 4.5 ★ · الأعضاء 4.9 ★ · موعد المراجعة الشهرية','Elite 4.5 ★ · Members 4.9 ★ · Monthly review due'],
   [5,'S-036','دار القمر','Dar El Qamar','اشتراك شريك · تجديد ٦ شهور','Partner subscription · Six-month renewal'],
   [6,'A-012','إعلان شرفة النيل','Nile Terrace listing','إعلان للمميزين فقط · بدون إشعارات','Premium listing only · No notifications'],
 ];
@@ -35,14 +35,14 @@ export default function ClubAdmin({en}:{en:boolean}) {
   const lang = en?'en':'ar';
   return <main lang={lang} dir={en?'ltr':'rtl'} className="min-h-dvh bg-[#f8f5f1] font-sans text-[#341b26] lg:flex">
     <aside className="flex shrink-0 flex-col bg-[linear-gradient(160deg,#551329,#260912)] px-4 py-5 text-[#fff6ed] lg:w-64 lg:px-5 lg:py-9">
-      <div className="flex items-center gap-3 px-2"><ShieldCheck size={34} className="text-[#f2ca82]"/><div><b dir="ltr" className="text-xl text-[#f2ca82]">CityEve Club</b><p className="text-sm">{t('لوحة الإدارة','Administration')}</p></div></div>
+      <div className="flex items-center gap-3 px-2"><ShieldCheck size={34} className="text-[#f2ca82]"/><div><b dir="ltr" className="text-xl text-[#f2ca82]">CityEve Elite</b><p className="text-sm">{t('لوحة الإدارة','Administration')}</p></div></div>
       <nav className="mt-5 flex gap-1 overflow-auto lg:mt-12 lg:flex-col">{labels.map((title,i)=>{
         const Icon=icons[i];
         return <button key={title} aria-pressed={tab===i} onClick={()=>go(i)} className="flex shrink-0 items-center gap-3 whitespace-nowrap rounded-xl px-3 py-3 text-sm font-semibold hover:bg-white/10 aria-pressed:bg-[#f6d69c] aria-pressed:text-[#471225]"><Icon size={18}/>{title}</button>;
       })}</nav>
       <div className="mt-5 flex gap-4 px-2 text-sm lg:mt-auto lg:flex-col lg:pt-10">
-        <a className="flex items-center gap-2 hover:underline" href={'/club?view=home&lang='+lang}><ArrowUpRight size={16}/>{t('موقع النادي','Club home')}</a>
-        <a className="hover:underline" href={'/club?lang='+lang}>{t('إحصائيات زر النادي','Club click report')}</a>
+        <a className="flex items-center gap-2 hover:underline" href={'/club?view=home&lang='+lang}><ArrowUpRight size={16}/>{t('موقع CityEve Elite','Elite home')}</a>
+        <a className="hover:underline" href={'/club?lang='+lang}>{t('إحصائيات زر CityEve Elite','Elite click report')}</a>
       </div>
     </aside>
     <section className="mx-auto min-w-0 max-w-7xl flex-1 px-4 py-6 md:p-9">

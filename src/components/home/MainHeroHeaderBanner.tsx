@@ -305,7 +305,7 @@ export const MainHeroHeaderBanner: React.FC<MainHeroHeaderBannerProps> = ({
                 className="inline-flex min-h-11 w-full max-w-md items-center justify-center gap-1.5 rounded-3xl border border-[#edc56d] bg-[#490d19]/95 px-4 py-2 text-sm font-bold leading-snug text-[#ffe4a8] shadow-lg transition-colors hover:bg-[#751c30] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#edc56d] md:min-h-11 md:text-sm"
               >
                 <ShieldCheck aria-hidden="true" className="size-5 shrink-0" />
-                <span className="text-white">{isAr ? 'انضم إلى CityEve Club واكتشف مزايا العضوية' : 'Join CityEve Club & Discover Membership Benefits'}</span>
+                <span className="text-white">{isAr ? 'انضم إلى CityEve Elite واكتشف مزايا العضوية' : 'Join CityEve Elite & Discover Membership Benefits'}</span>
               </a>
           </div>
 

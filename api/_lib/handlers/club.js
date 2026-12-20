@@ -24,7 +24,7 @@ export async function handleClub(req, res, auth, db) {
     if (!profile.exists || profile.data()?.isSuspended) return res.status(403).end();
     if (req.query?.range !== undefined) return reportClicks(req.query.range, res, db);
     return res.status(200).json({
-      title: 'CityEve Club',
+      title: 'CityEve Elite',
       ar: 'شبكة ثقة متبادلة بين الأشخاص والأماكن، تقوم على الهوية الموثّقة والمسؤولية المشتركة.',
       en: 'A network of trust between people and places, built on verified identity and shared accountability.',
     });
