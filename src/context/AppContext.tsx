@@ -514,11 +514,6 @@ const SessionProvider: React.FC<{ children: React.ReactNode; session: ReturnType
       if (cached) {
         const parsed = JSON.parse(cached);
         if (parsed && typeof parsed === 'object') {
-          // Preload banner image if present in cache
-          if (parsed.app_hero_banner_url) {
-            const preloadImg = new Image();
-            preloadImg.src = parsed.app_hero_banner_url;
-          }
           return parsed;
         }
       }
@@ -704,10 +699,6 @@ const SessionProvider: React.FC<{ children: React.ReactNode; session: ReturnType
         setAppAssets(liveAssets);
         try {
           localStorage.setItem('cityeve_app_assets', JSON.stringify(liveAssets));
-          if (liveAssets.app_hero_banner_url) {
-            const preloadImg = new Image();
-            preloadImg.src = liveAssets.app_hero_banner_url;
-          }
         } catch (e) {}
       }
     });
