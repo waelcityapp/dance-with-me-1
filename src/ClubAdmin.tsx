@@ -1,3 +1,5 @@
+import ClubStats from './ClubStats';
+import ShareElite from './ShareElite';
 import { useState } from 'react';
 import { LayoutDashboard, Users, Store, ShieldCheck, MessagesSquare, Star, Wallet, Megaphone, Search, ArrowUpRight, RotateCcw, ChevronDown } from 'lucide-react';
 
@@ -21,7 +23,7 @@ export default function ClubAdmin({en}:{en:boolean}) {
   const t = (ar:string,eng:string) => en ? eng : ar;
   const labels = en ? ['Overview','Members','Venues','Complaints & appeals','Monthly reviews','Subscriptions','Ads & alerts'] :
     ['نظرة عامة','الأعضاء','الأماكن الشريكة','الشكاوى والاعتراضات','التقييمات الشهرية','الاشتراكات','الإعلانات والإشعارات'];
-  const [tab,select] = useState(0);
+  const [tab,select] = useState(-1);
   const [filter,setFilter] = useState(0);
   const [query,search] = useState('');
   const [states,update] = useState<Record<string,number>>({});
@@ -36,16 +38,29 @@ export default function ClubAdmin({en}:{en:boolean}) {
   return <main lang={lang} dir={en?'ltr':'rtl'} className="min-h-dvh bg-[#f8f5f1] font-sans text-[#341b26] lg:flex">
     <aside className="flex shrink-0 flex-col bg-[linear-gradient(160deg,#551329,#260912)] px-4 py-5 text-[#fff6ed] lg:w-64 lg:px-5 lg:py-9">
       <div className="flex items-center gap-3 px-2"><ShieldCheck size={34} className="text-[#f2ca82]"/><div><b dir="ltr" className="text-xl text-[#f2ca82]">CityEve Elite</b><p className="text-sm">{t('لوحة الإدارة','Administration')}</p></div></div>
-      <nav className="mt-5 flex gap-1 overflow-auto lg:mt-12 lg:flex-col">{labels.map((title,i)=>{
+      <nav className="mt-5 flex gap-1 overflow-auto lg:mt-12 lg:flex-col">
+        <button aria-pressed={tab===-1} onClick={()=>go(-1)} className="shrink-0 whitespace-nowrap rounded-xl px-3 py-3 text-start text-sm font-bold aria-pressed:bg-[#f6d69c] aria-pressed:text-[#471225]">{t('إحصائيات زر العضوية','Membership clicks')}</button>
+        {labels.map((title,i)=>{
         const Icon=icons[i];
         return <button key={title} aria-pressed={tab===i} onClick={()=>go(i)} className="flex shrink-0 items-center gap-3 whitespace-nowrap rounded-xl px-3 py-3 text-sm font-semibold hover:bg-white/10 aria-pressed:bg-[#f6d69c] aria-pressed:text-[#471225]"><Icon size={18}/>{title}</button>;
       })}</nav>
       <div className="mt-5 flex gap-4 px-2 text-sm lg:mt-auto lg:flex-col lg:pt-10">
-        <a className="flex items-center gap-2 hover:underline" href={'/club?view=home&lang='+lang}><ArrowUpRight size={16}/>{t('موقع CityEve Elite','Elite home')}</a>
-        <a className="hover:underline" href={'/club?lang='+lang}>{t('إحصائيات زر CityEve Elite','Elite click report')}</a>
+        <a className="flex items-center gap-2 hover:underline" href={'/elite?lang='+lang}><ArrowUpRight size={16}/>{t('موقع CityEve Elite','Elite home')}</a>
+        <a className="hover:underline" href="/">{t('العودة إلى الرئيسية','Back to home')}</a>
       </div>
     </aside>
     <section className="mx-auto min-w-0 max-w-7xl flex-1 px-4 py-6 md:p-9">
+      {tab===-1 ? <div className="mx-auto max-w-2xl rounded-3xl bg-[linear-gradient(145deg,#761e32,#290610)] p-5 text-center text-[#fff8e9] shadow-lg md:p-9">
+        <ShieldCheck className="mx-auto mb-4 size-12 text-[#edc56d]"/>
+        <h1 className="text-3xl font-bold text-[#edc56d]">CityEve Elite</h1>
+        <p className="mx-auto mt-4 max-w-md leading-7">{t('شبكة ثقة متبادلة بين الأشخاص والأماكن، تقوم على الهوية الموثّقة والمسؤولية المشتركة.','A network of trust between people and places, built on verified identity and shared accountability.')}</p>
+        <ClubStats en={en}/>
+        <div className="my-6"><ShareElite en={en}/></div>
+        <nav className="flex flex-wrap justify-center gap-3">
+          <a className="rounded-full border border-[#edc56d] px-4 py-3" href={'/elite?lang='+lang}>{t('الانتقال إلى CityEve Elite','Go to CityEve Elite')}</a>
+          <a className="rounded-full bg-[#ffe4a8] px-4 py-3 font-bold text-[#490d19]" href="/">{t('العودة إلى الرئيسية','Back to home')}</a>
+        </nav>
+      </div> : <>
       <header className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-3xl font-extrabold">{labels[tab]}</h1>
         <button onClick={()=>{update({});go(0)}} className="flex items-center gap-2 rounded-full border border-[#d8c8bf] bg-white px-4 py-2 text-sm"><RotateCcw size={15}/>{t('إعادة التجربة','Reset demo')}</button>
@@ -80,6 +95,7 @@ export default function ClubAdmin({en}:{en:boolean}) {
         })}
         {!rows.length && <p className="p-8 text-center">{t('لا توجد طلبات مطابقة.','No matching requests.')} <button onClick={()=>go(tab)} className="underline">{t('عرض الكل','Show all')}</button></p>}
       </section>
+      </>}
     </section>
   </main>;
 }

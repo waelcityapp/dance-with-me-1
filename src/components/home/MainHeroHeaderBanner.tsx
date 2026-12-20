@@ -295,7 +295,7 @@ export const MainHeroHeaderBanner: React.FC<MainHeroHeaderBannerProps> = ({
               )}
               </div>
               <a
-                href={`/club?lang=${lang}`}
+                href={`/elite?lang=${lang}`}
                 onClick={clubClick} onAuxClick={clubClick}
                 className="inline-flex mt-3 h-[48px] w-full items-center justify-center gap-1.5 rounded-[26px] border border-[#edc56d] bg-[#490d19]/95 px-2 text-xs font-bold leading-snug text-[#ffe4a8] shadow-lg transition-colors hover:bg-[#751c30] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#edc56d] md:h-[52px] lg:text-sm"
               >

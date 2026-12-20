@@ -1,3 +1,5 @@
+import { auth } from '../../lib/firebase';
+import { onAuthStateChanged } from 'firebase/auth';
 import React, { useState, useRef, useEffect } from 'react';
 import { useApp } from '../../context/AppContext';
 import { 
@@ -37,6 +39,23 @@ export const Header: React.FC<HeaderProps> = ({
 
   const [copied, setCopied] = useState(false);
   const [showToolsMenu, setShowToolsMenu] = useState(false);
+  const [eliteOwner, setEliteOwner] = useState('');
+  useEffect(() => {
+    setEliteOwner('');
+    if (!showToolsMenu || !user?.isAdmin) return;
+    let version = 0;
+    const stop = onAuthStateChanged(auth, async actor => {
+      const current = ++version;
+      setEliteOwner('');
+      if (!actor || actor.uid !== user.id || !actor.emailVerified) return;
+      try {
+        const token = await actor.getIdToken();
+        const response = await fetch('/api/club', {cache:'no-store',headers:{Authorization:'Bearer '+token}});
+        if (response.ok && (await response.json()).title && current === version && auth.currentUser === actor) setEliteOwner(actor.uid);
+      } catch { /* Keep private links hidden while offline. */ }
+    });
+    return () => {version++; stop();};
+  }, [showToolsMenu, user?.id, user?.isAdmin]);
   const toolsMenuRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
@@ -434,7 +453,7 @@ export const Header: React.FC<HeaderProps> = ({
                             </div>
                             <div>
                               <div className="text-xs font-black text-amber-300 group-hover:text-amber-200 transition-colors">
-                                {lang === 'ar' ? 'لوحة تحكم الإدارة' : 'Admin Control Panel'}
+                                {lang === 'ar' ? 'لوحة إدارة CityEve' : 'CityEve Administration'}
                               </div>
                               <div className="text-[10px] text-[#E8D3C0]/80">
                                 {lang === 'ar' ? 'إدارة الإعلانات والمستخدمين' : 'Manage platform & users'}
@@ -447,6 +466,10 @@ export const Header: React.FC<HeaderProps> = ({
                             <ChevronRight className="h-3.5 w-3.5 text-amber-300 group-hover:translate-x-0.5 transition-all" />
                           )}
                         </button>
+                        {eliteOwner && eliteOwner === user?.id && <a href={'/club?view=admin&lang='+lang} className="flex w-full items-center gap-2.5 rounded-xl border border-amber-400/30 bg-[#4b1023] p-2 text-xs font-bold text-[#ffe4a8]">
+                          <Crown className="size-8 shrink-0 rounded-lg bg-[#efca81] p-2 text-[#4b1023]"/>
+                          {lang==='ar'?'لوحة إدارة CityEve Elite':'CityEve Elite Administration'}
+                        </a>}
                       </div>
                     )}
                   </div>
@@ -459,4 +482,3 @@ export const Header: React.FC<HeaderProps> = ({
     </header>
   );
 };
-
