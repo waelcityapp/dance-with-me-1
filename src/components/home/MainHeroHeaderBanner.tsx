@@ -230,23 +230,14 @@ export const MainHeroHeaderBanner: React.FC<MainHeroHeaderBannerProps> = ({
           </div>
 
           <div className="contents md:mt-3 md:flex md:w-full md:max-w-4xl md:items-center md:gap-5 md:px-1 lg:gap-6">
-            <div className="order-1 mb-2 flex w-full items-center justify-center gap-2 md:order-none md:mb-0 md:w-auto">
-              <button
-                type="button"
-                onClick={onPostAdClick}
-                className="inline-flex min-h-11 shrink-0 items-center justify-center gap-1 whitespace-nowrap rounded-full border border-[#d4af67] bg-[#fff8e9] px-2 text-xs font-extrabold min-[360px]:text-sm sm:px-3.5 text-[#5b0d18] shadow-lg transition-colors hover:bg-[#ffecc5] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#edc56d] md:min-h-[52px] md:gap-2 md:px-4 lg:px-5 lg:text-base"
-              >
-                <Plus aria-hidden="true" className="h-4 w-4 shrink-0 md:h-5 md:w-5" />
-                <span>{isAr ? 'أضف فعاليتك' : 'Post your event'}</span>
-              </button>
-              <a
-                href={`/club?lang=${lang}`}
-                className="inline-flex min-h-11 min-w-0 max-w-64 items-center justify-center gap-1.5 rounded-3xl border border-[#edc56d] bg-[#490d19]/95 px-2 py-1.5 text-xs font-bold leading-snug text-[#ffe4a8] shadow-lg transition-colors hover:bg-[#751c30] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#edc56d] md:min-h-[52px] md:w-48 lg:w-60 lg:text-sm"
-              >
-                <ShieldCheck aria-hidden="true" className="size-5 shrink-0" />
-                <span>{isAr ? 'انضم إلى CityEve Club واكتشف مزايا العضوية' : 'Join CityEve Club & Discover Membership Benefits'}</span>
-              </a>
-            </div>
+            <button
+              type="button"
+              onClick={onPostAdClick}
+              className="order-1 inline-flex min-h-11 self-start md:order-none md:self-center shrink-0 items-center justify-center gap-1 whitespace-nowrap rounded-full border border-[#d4af67] bg-[#fff8e9] px-2 text-xs font-extrabold min-[360px]:text-sm sm:px-3.5 text-[#5b0d18] shadow-lg transition-colors hover:bg-[#ffecc5] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#edc56d] md:min-h-[52px] md:gap-2 md:px-4 lg:px-5 lg:text-base"
+            >
+              <Plus aria-hidden="true" className="h-4 w-4 shrink-0 md:h-5 md:w-5" />
+              <span>{isAr ? 'أضف فعاليتك' : 'Post your event'}</span>
+            </button>
             <div className="relative order-4 mt-[clamp(8px,2.2vw,16px)] mx-auto w-full min-w-0 max-w-[min(640px,calc(100vw-32px))] md:order-none md:mx-0 md:mt-0 md:max-w-none md:flex-1">
               <div className="group flex w-full items-center gap-1.5 rounded-[26px] border-2 border-[#9a672d]/90 bg-[#351b19]/90 px-2 py-1.5 text-right text-[#fff0c8] shadow-[inset_0_1px_0_rgba(255,225,160,0.16),0_10px_26px_rgba(30,0,6,0.24)] backdrop-blur-md transition focus-within:border-[#e0b45e] focus-within:bg-[#3d201d]/95 md:gap-2 md:px-3 md:py-2">
                 <input
@@ -291,7 +282,7 @@ export const MainHeroHeaderBanner: React.FC<MainHeroHeaderBannerProps> = ({
                 </div>
               )}
             </div>
-            <div className={`order-1 mx-auto flex flex-col items-center gap-1 md:mx-0 md:order-none ${installed ? 'self-center md:hidden' : 'self-start md:self-center'}`}>
+            <div className={`order-1 flex flex-col items-center gap-1 md:order-none ${installed ? 'self-center md:hidden' : 'self-start md:self-center'}`}>
               {!installed && (
                 <button
                   type="button"
@@ -306,7 +297,17 @@ export const MainHeroHeaderBanner: React.FC<MainHeroHeaderBannerProps> = ({
             </div>
           </div>
 
-          <div className="relative order-5 mx-auto mt-[clamp(8px,2vw,12px)] w-full max-w-[min(640px,calc(100vw-32px))] md:mt-3 md:max-w-4xl md:px-1">
+          <div className="order-5 mx-auto mt-3 flex w-full justify-center px-2 md:order-none">
+              <a
+                href={`/club?lang=${lang}`}
+                className="inline-flex min-h-11 w-full max-w-md items-center justify-center gap-1.5 rounded-3xl border border-[#edc56d] bg-[#490d19]/95 px-4 py-2 text-sm font-bold leading-snug text-[#ffe4a8] shadow-lg transition-colors hover:bg-[#751c30] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#edc56d] md:min-h-11 md:text-sm"
+              >
+                <ShieldCheck aria-hidden="true" className="size-5 shrink-0" />
+                <span>{isAr ? 'انضم إلى CityEve Club واكتشف مزايا العضوية' : 'Join CityEve Club & Discover Membership Benefits'}</span>
+              </a>
+          </div>
+
+          <div className="relative order-6 mx-auto mt-[clamp(8px,2vw,12px)] w-full max-w-[min(640px,calc(100vw-32px))] md:mt-3 md:max-w-4xl md:px-1">
             <button
               type="button"
               onClick={() => setIsCategoryMenuOpen(open => !open)}
