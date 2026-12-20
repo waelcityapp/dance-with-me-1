@@ -1,3 +1,4 @@
+import club from './_lib/handlers/club.js';
 import adViews from './_lib/handlers/ad-views.js';
 import installations from './_lib/handlers/installations.js';
 import eventSocial from './_lib/handlers/event-social.js';
@@ -25,6 +26,7 @@ import validateMarketerCode from './_lib/handlers/validate-marketer-code.js';
 import analyticsReport from './_lib/handlers/analytics-report.js';
 
 const handlers = new Map([
+  ['/club', club],
   ['/installations', installations],
   ['/event-social', eventSocial],
   ['/analytics-report', analyticsReport],

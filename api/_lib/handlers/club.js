@@ -1,0 +1,34 @@
+import { recordClick, reportClicks } from '../clubClicks.js';
+import { admin, getAdminApp, getAdminDb } from '../firebaseAdmin.js';
+
+export default function club(req, res) {
+  return handleClub(req, res, () => admin.auth(getAdminApp()), getAdminDb);
+}
+
+export async function handleClub(req, res, auth, db) {
+  res.setHeader('Cache-Control', 'private, no-store');
+  if (req.method === 'POST') return recordClick(req, res, auth, db);
+  if (req.method !== 'GET') return res.status(405).end();
+  const token = /^Bearer (\S+)$/i.exec(req.headers.authorization || '')?.[1];
+  if (!token) return res.status(401).end();
+  try {
+    const service = auth();
+    const actor = await service.verifyIdToken(token, true);
+    const email = (process.env.ADMIN_EMAIL || 'waelvts@gmail.com').trim().toLowerCase();
+    if (!email || !actor.uid || actor.email_verified !== true || actor.email?.toLowerCase() !== email) {
+      return res.status(403).end();
+    }
+    const owner = await service.getUserByEmail(email);
+    if (owner.uid !== actor.uid || !owner.emailVerified || owner.disabled) return res.status(403).end();
+    const profile = await db().collection('users').doc(actor.uid).get();
+    if (!profile.exists || profile.data()?.isSuspended) return res.status(403).end();
+    if (req.query?.range !== undefined) return reportClicks(req.query.range, res, db);
+    return res.status(200).json({
+      title: 'CityEve Club',
+      ar: 'شبكة ثقة متبادلة بين الأشخاص والأماكن، تقوم على الهوية الموثّقة والمسؤولية المشتركة.',
+      en: 'A network of trust between people and places, built on verified identity and shared accountability.',
+    });
+  } catch {
+    return res.status(403).end();
+  }
+}

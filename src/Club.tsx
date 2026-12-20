@@ -1,0 +1,57 @@
+import ClubStats from './ClubStats';
+import React, { useEffect, useState } from 'react';
+import { ShieldCheck } from 'lucide-react';
+import { onIdTokenChanged } from 'firebase/auth';
+import { auth } from './lib/firebase';
+
+type Content = { title: string; ar: string; en: string };
+
+export default function Club() {
+  const en = new URLSearchParams(location.search).get('lang') === 'en';
+  const [content, setContent] = useState<Content | null>();
+  useEffect(() => {
+    let version = 0;
+    const stop = onIdTokenChanged(auth, async user => {
+      const request = ++version;
+      setContent(undefined);
+      if (!user) return setContent(null);
+      const current = () => request === version && auth.currentUser === user;
+      try {
+        const token = await user.getIdToken();
+        if (!current()) return;
+        const response = await fetch('/api/club', {
+          cache: 'no-store', headers: { Authorization: 'Bearer ' + token },
+        });
+        const data = response.ok ? await response.json() : null;
+        if (current()) setContent(data);
+      } catch {
+        if (current()) setContent(null);
+      }
+    });
+    const restore = (event: PageTransitionEvent) => {
+      if (event.persisted) location.reload();
+    };
+    window.addEventListener('pageshow', restore);
+    return () => {
+      version++;
+      stop();
+      window.removeEventListener('pageshow', restore);
+    };
+  }, []);
+
+  return (
+    <main dir={en ? 'ltr' : 'rtl'} lang={en ? 'en' : 'ar'} className="grid min-h-dvh place-items-center bg-[radial-gradient(ellipse_at_top,#761e32,#290610_75%)] p-5 text-center text-[#fff8e9]">
+      <section className="w-full max-w-xl rounded-3xl border border-[#edc56d]/45 bg-black/10 px-6 py-12 shadow-xl" aria-live="polite">
+        <ShieldCheck className="mx-auto mb-6 size-16 text-[#edc56d]" strokeWidth={1.4} aria-hidden="true" />
+        {content ? <>
+          <h1 className="text-4xl font-extrabold text-[#edc56d]">{content.title}</h1>
+          <p className="mx-auto mt-5 max-w-sm text-lg leading-relaxed">{en ? content.en : content.ar}</p>
+          <ClubStats en={en} />
+        </> : <p className="text-xl font-bold leading-relaxed">{content === undefined
+          ? (en ? 'Checking access…' : 'جارٍ التحقق…')
+          : (en ? 'This section is under construction and will open soon.' : 'هذا القسم لا يزال تحت التأسيس وسوف يتم فتحه قريبًا')}</p>}
+        <a className="mt-8 inline-block rounded-full bg-[#ffe4a8] px-6 py-3 font-bold text-[#490d19] hover:bg-white" href="/">{en ? 'Back to home' : 'العودة إلى الرئيسية'}</a>
+      </section>
+    </main>
+  );
+}

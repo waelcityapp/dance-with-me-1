@@ -1,8 +1,8 @@
 import {StrictMode} from 'react';
 import {createRoot} from 'react-dom/client';
-import App from './App.tsx';
+import Club from './Club';
 import './index.css';
-import './lib/accountReferenceBootstrap';
+
 
 // Register Service Worker for PWA and Web Push
 if ('serviceWorker' in navigator) {
@@ -18,8 +18,14 @@ if ('serviceWorker' in navigator) {
   });
 }
 
-createRoot(document.getElementById('root')!).render(
-  <StrictMode>
-    <App />
-  </StrictMode>,
-);
+async function start() {
+  const isClub = /^\/club\/?$/.test(location.pathname);
+  const Page = isClub ? Club : (await import('./App.tsx')).default;
+  if (!isClub) await import('./lib/accountReferenceBootstrap');
+  createRoot(document.getElementById('root')!).render(
+    <StrictMode>
+      <Page />
+    </StrictMode>,
+  );
+}
+void start();
