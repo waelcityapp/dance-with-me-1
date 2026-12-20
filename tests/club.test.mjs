@@ -2,8 +2,9 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { handleClub } from '../api/_lib/handlers/club.js';
 
-process.env.ADMIN_EMAIL = 'owner@example.invalid';
-const owner = { uid: 'one', email: process.env.ADMIN_EMAIL, email_verified: true };
+process.env.ADMIN_EMAIL = 'legacy@example.invalid';
+process.env.VITE_ADMIN_EMAIL = 'owner@example.invalid';
+const owner = { uid: 'one', email: process.env.VITE_ADMIN_EMAIL, email_verified: true };
 for (const [label, actor, status] of [
   ['guest', null, 401],
   ['ordinary user', { ...owner, email: 'member@example.invalid', uid: 'two' }, 403],
@@ -11,7 +12,9 @@ for (const [label, actor, status] of [
   ['unverified', { ...owner, email_verified: false }, 403],
   ['different UID', { ...owner, uid: 'other' }, 403],
   ['suspended', owner, 403],
-  ['revoked', owner, 403],
+  ['legacy address', { ...owner, email: process.env.ADMIN_EMAIL }, 403],
+  ['revoked', owner, 401],
+  ['service unavailable', owner, 503],
   ['owner', owner, 200],
 ]) {
   test('club access: ' + label, async () => {
@@ -25,7 +28,8 @@ for (const [label, actor, status] of [
       verifyIdToken(token, checkRevoked) {
         assert.equal(token, 'test');
         assert.equal(checkRevoked, true);
-        if (label === 'revoked') throw Error();
+        if (label === 'revoked') throw Object.assign(Error(), {code:'auth/id-token-revoked'});
+        if (label === 'service unavailable') throw Error();
         return actor;
       },
       getUserByEmail: () => ({ uid: owner.uid, emailVerified: true }),

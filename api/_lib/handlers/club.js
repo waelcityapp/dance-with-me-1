@@ -1,4 +1,4 @@
-import { recordClick, reportClicks } from '../clubClicks.js';
+import { clubOwnerEmail, recordClick, reportClicks } from '../clubClicks.js';
 import { admin, getAdminApp, getAdminDb } from '../firebaseAdmin.js';
 
 export default function club(req, res) {
@@ -14,8 +14,8 @@ export async function handleClub(req, res, auth, db) {
   try {
     const service = auth();
     const actor = await service.verifyIdToken(token, true);
-    const email = (process.env.ADMIN_EMAIL || 'waelvts@gmail.com').trim().toLowerCase();
-    if (!email || !actor.uid || actor.email_verified !== true || actor.email?.toLowerCase() !== email) {
+    const email = clubOwnerEmail();
+    if (!email || !actor.uid || actor.email_verified !== true || actor.email?.trim().toLowerCase() !== email) {
       return res.status(403).end();
     }
     const owner = await service.getUserByEmail(email);
@@ -28,7 +28,11 @@ export async function handleClub(req, res, auth, db) {
       ar: 'شبكة ثقة متبادلة بين الأشخاص والأماكن، تقوم على الهوية الموثّقة والمسؤولية المشتركة.',
       en: 'A network of trust between people and places, built on verified identity and shared accountability.',
     });
-  } catch {
-    return res.status(403).end();
+  } catch (error) {
+    const code = error?.code;
+    if (['auth/id-token-expired', 'auth/id-token-revoked', 'auth/invalid-id-token', 'auth/argument-error'].includes(code)) return res.status(401).end();
+    if (['auth/user-disabled','auth/user-not-found'].includes(code)) return res.status(403).end();
+    console.warn('Club verification failed', typeof code === 'string' && /^auth\/[a-z-]+$/.test(code) ? code : 'unavailable');
+    return res.status(503).end();
   }
 }
