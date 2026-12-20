@@ -37,7 +37,6 @@ import {
   connectAuthEmulator,
   signInWithPopup, 
   GoogleAuthProvider, 
-  createUserWithEmailAndPassword, 
   signInWithEmailAndPassword, 
   signOut as firebaseSignOut,
   sendPasswordResetEmail
@@ -113,19 +112,6 @@ export async function loginWithFirebaseGoogle(): Promise<{ id: string; name: str
     };
   } catch (err: any) {
     // We throw the error so the UI can provide specific guidance based on error code
-    throw err;
-  }
-}
-
-/**
- * Helper to Register with Email and Password
- */
-export async function registerWithFirebaseEmail(email: string, pass: string): Promise<any> {
-  try {
-    const res = await createUserWithEmailAndPassword(auth, email, pass);
-    return res.user;
-  } catch (err: any) {
-    console.error('Firebase email registration error:', err);
     throw err;
   }
 }
