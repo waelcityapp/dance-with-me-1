@@ -1,6 +1,12 @@
 import { createHash } from 'node:crypto';
 import { isAdminProfile } from './firebaseAdmin.js';
 
+// Match the dashboard's configured owner, never the general admin role.
+export function clubOwnerEmail() {
+  return process.env.VITE_ADMIN_EMAIL?.trim().toLowerCase() ||
+    process.env.ADMIN_EMAIL?.trim().toLowerCase() || 'waelvts@gmail.com';
+}
+
 const cairo = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Africa/Cairo' });
 export function startDay(range, now) {
   const day = cairo.format(now);
@@ -34,6 +40,7 @@ export async function recordClick(req, res, auth, db) {
       try { actor = await auth().verifyIdToken(token, true); }
       catch { return res.status(401).end(); }
       const profile = (await db().collection('users').doc(actor.uid).get()).data();
+      if (actor.email_verified === true && actor.email?.trim().toLowerCase() === clubOwnerEmail()) return res.status(204).end();
       if (!profile || profile.isSuspended || isAdminProfile(actor, profile)) return res.status(204).end();
       identity = 'user:' + actor.uid;
       name = String(profile.name || actor.name || '').trim().slice(0, 100);

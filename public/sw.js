@@ -1,4 +1,4 @@
-const CACHE_VERSION = 'v=20261217-receipts';
+const CACHE_VERSION = 'v=20261220-club-private';
 const CACHE_NAME = `dwm-luxury-cache-${CACHE_VERSION}`;
 
 const isTrackedAdLink = (requestUrl) => {
@@ -94,6 +94,9 @@ self.addEventListener('fetch', (event) => {
   
   // Skip cross-origin or extension requests
   if (!event.request.url.startsWith(self.location.origin)) return;
+
+  // Never replay a private Club response after sign-out or offline.
+  if (new URL(event.request.url).pathname.startsWith('/api/club')) return;
 
   // Tracked links must check for revocation on the network.
   if (isTrackedAdLink(event.request.url)) return;
