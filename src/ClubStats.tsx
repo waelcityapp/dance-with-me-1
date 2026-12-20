@@ -29,7 +29,7 @@ export default function ClubStats({ en }: { en: boolean }) {
   }, [range, refresh]);
   return <section className="mt-7 border-t border-[#edc56d]/40 pt-5 text-start">
     <div className="flex flex-wrap items-center justify-between gap-2">
-      <h2 className="text-lg font-bold">{en ? 'Club button clicks' : 'ضغطات زر النادي'}</h2>
+      <h2 className="text-lg font-bold">{en ? 'Elite button clicks' : 'ضغطات زر CityEve Elite'}</h2>
       <button className="px-2 py-2 text-sm text-[#ffe4a8] underline" onClick={() => reload(v => v + 1)}>{en ? 'Refresh' : 'تحديث'}</button>
     </div>
     <div className="my-4 grid grid-cols-4 gap-1 text-sm">

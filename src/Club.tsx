@@ -11,6 +11,7 @@ export default function Club() {
   const [content, setContent] = useState<Content | null>();
   const [failed, setFailed] = useState(false);
   useEffect(() => {
+    document.title = 'CityEve Elite';
     let version = 0;
     const stop = onAuthStateChanged(auth, async user => {
       const request = ++version;

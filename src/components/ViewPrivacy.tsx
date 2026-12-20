@@ -4,6 +4,6 @@ export function ViewPrivacy({ ar }: { ar: boolean }) {
     <p className="mt-2">{ar
       ? 'لقياس وصول الإعلانات، نربط مشاهداتك أثناء تسجيل الدخول بحسابك. يمكن للإدارة فقط مراجعة اسمك ورقم عضويتك وعدد المشاهدات ووقت آخر مشاهدة وسجل تثبيت التطبيق. لا نعرض هويتك للمعلنين. نحتفظ بسجل المشاهدات حتى حذف الإعلان أو نسخته. نعدّ مشاهدات الزوار دون ربطها بأسماء، ونستخدم تخزين الجلسة لمنع تكرار العدّ.'
       : 'To measure ad reach, we link signed-in views to your account. Only administrators can review your name, membership reference, view count, last view time and recorded install status. Advertisers do not receive your identity. View records are retained until the ad or edition is deleted. Guest views are counted without names. Session storage prevents duplicate counts.'}</p>
-    <p className="mt-2">{ar ? "نحسب ضغطات زر النادي حسب المتصفح للزوار، وبالاسم للحسابات المسجّلة. يطّلع مالك المنصة فقط على تقرير الأسماء وعدد الضغطات وتوقيتها." : "Club clicks are counted by browser for guests and by name for signed-in accounts. Only the platform owner can view the report with names, counts and times."}</p>
+    <p className="mt-2">{ar ? "نحسب ضغطات زر CityEve Elite حسب المتصفح للزوار، وبالاسم للحسابات المسجّلة. يطّلع مالك المنصة فقط على تقرير الأسماء وعدد الضغطات وتوقيتها." : "Elite clicks are counted by browser for guests and by name for signed-in accounts. Only the platform owner can view the report with names, counts and times."}</p>
   </details>;
 }
