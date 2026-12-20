@@ -18,6 +18,7 @@ export default defineConfig(() => {
       rollupOptions: {
         input: {
           main: path.resolve(__dirname, 'index.html'),
+          elite: path.resolve(__dirname, 'elite.html'),
           login: path.resolve(__dirname, 'login.html'),
           register: path.resolve(__dirname, 'register.html'),
         },

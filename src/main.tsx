@@ -19,7 +19,7 @@ if ('serviceWorker' in navigator) {
 }
 
 async function start() {
-  const isClub = /^\/club\/?$/.test(location.pathname);
+  const isClub = /^\/(?:club|elite(?:\.html)?)\/?$/.test(location.pathname);
   const Page = isClub ? Club : (await import('./App.tsx')).default;
   if (!isClub) await import('./lib/accountReferenceBootstrap');
   createRoot(document.getElementById('root')!).render(

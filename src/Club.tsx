@@ -1,8 +1,11 @@
+import ShareElite from './ShareElite';
 import ClubStats from './ClubStats';
 import React, { useEffect, useState } from 'react';
 import { ShieldCheck } from 'lucide-react';
 import { onAuthStateChanged } from 'firebase/auth';
 import { auth } from './lib/firebase';
+
+const ClubHome = React.lazy(() => import('./ClubHome'));
 
 type Content = { title: string; ar: string; en: string };
 
@@ -43,10 +46,19 @@ export default function Club() {
     };
   }, []);
 
+  const lang = en ? 'en' : 'ar';
+  const direct = /^\/elite(?:\.html)?\/?$/.test(location.pathname);
+  if (content && !failed && direct) {
+    return <React.Suspense fallback={<main className="min-h-dvh bg-[#290610]" />}>
+      <ClubHome en={en} />
+    </React.Suspense>;
+  }
+
   return (
     <main dir={en ? 'ltr' : 'rtl'} lang={en ? 'en' : 'ar'} className="grid min-h-dvh place-items-center bg-[radial-gradient(ellipse_at_top,#761e32,#290610_75%)] p-5 text-center text-[#fff8e9]">
       <section className="w-full max-w-xl rounded-3xl border border-[#edc56d]/45 bg-black/10 px-6 py-12 shadow-xl" aria-live="polite">
         <ShieldCheck className="mx-auto mb-6 size-16 text-[#edc56d]" strokeWidth={1.4} aria-hidden="true" />
+        {direct && content === null && !failed && <h1 className="mb-5 text-3xl font-bold text-[#edc56d]">CityEve Elite</h1>}
         {failed ? <div role="alert">
           <p>{en ? 'Unable to verify your session.' : 'تعذّر التحقق من جلسة الدخول.'}</p>
           <button className="mt-3 underline" onClick={() => location.reload()}>{en ? 'Retry' : 'حاول تاني'}</button>
@@ -57,7 +69,11 @@ export default function Club() {
         </> : <p className="text-xl font-bold leading-relaxed">{content === undefined
           ? (en ? 'Checking access…' : 'جارٍ التحقق…')
           : (en ? 'This section is under construction and will open soon.' : 'هذا القسم لا يزال تحت التأسيس وسوف يتم فتحه قريبًا')}</p>}
-        <a className="mt-8 inline-block rounded-full bg-[#ffe4a8] px-6 py-3 font-bold text-[#490d19] hover:bg-white" href="/">{en ? 'Back to home' : 'العودة إلى الرئيسية'}</a>
+        {content !== undefined && !failed && <div className="mt-5"><ShareElite en={en} /></div>}
+        <nav className="mt-8 flex flex-wrap items-center justify-center gap-3">
+          {content && !failed && <a className="rounded-full border border-[#edc56d] px-5 py-3 font-bold text-white hover:bg-white/10" href={`/elite?lang=${lang}`}>{en ? 'Go to CityEve Elite' : 'الانتقال إلى CityEve Elite'}</a>}
+          <a className="inline-block rounded-full bg-[#ffe4a8] px-6 py-3 font-bold text-[#490d19] hover:bg-white" href="/">{en ? 'Back to home' : 'العودة إلى الرئيسية'}</a>
+        </nav>
       </section>
     </main>
   );

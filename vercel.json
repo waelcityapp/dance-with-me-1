@@ -16,6 +16,7 @@
     }
   },
   "routes": [
+    { "src": "^/elite/?$", "dest": "/elite.html" },
     { "src": "^/club/?$", "dest": "/index.html" },
     {
       "src": "^/api/(.*)$",
