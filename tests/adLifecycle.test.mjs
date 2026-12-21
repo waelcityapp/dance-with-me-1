@@ -1,3 +1,4 @@
+import { createHash, randomUUID } from 'node:crypto';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { adExpiryDetails, adLifecycleVersion, adRenewalDeadline, advertiserAdAction, dateMillis, dayMs, findLinkedPublishedAd, formatRenewalCountdown, getAdLifecycle, getAdSubmissionState, getPublishedAdState, hasValidSubmissionEnd, hasAdPublicationIdentity, sameAdPublicationIdentity, hourMs, isPublishedAdExpired, legacyEventExpiry, verifiedAdExpiry } from '../shared/eventExpiry.js';
@@ -6,6 +7,12 @@ import { reserveEventReference } from '../api/_lib/adReferences.js';
 import { createAdChangeRequestsHandler } from '../api/_lib/handlers/ad-change-requests.js';
 import { bookingReceiptDueAt, createBookingReceiptHandler, deleteBookingReceipt } from '../api/_lib/handlers/cleanup-booking-receipts.js';
 import { isOwnedAdMedia, isOwnedAsset, loadAssetReferences, makeAdMediaPublicId, makeOwnedPublicId, parseCloudinaryAsset } from '../api/_lib/lifecycleMedia.js';
+
+// The real cleanup path deletes RTDB branches. Never run it against a live project.
+if (process.env.VERCEL_ENV || process.env.GCLOUD_PROJECT !== 'demo-cityeve-ad-reports'
+    || process.env.FIREBASE_DATABASE_EMULATOR_HOST !== '127.0.0.1:9105') {
+  throw new Error('Local RTDB emulator required. Run npm run qa:lifecycle');
+}
 
 const now = Date.parse('2026-12-01T12:00:00Z');
 const iso = n => new Date(n).toISOString();
@@ -1050,3 +1057,77 @@ test('only administrators receive reasons for skipped files after confirmed dele
     else assert.deepEqual(result,{success:true,skipped:result.skipped});
   }
 });
+
+const localRoot = 'http://127.0.0.1:9105/cityeve/';
+function engagementUrl(area, id) {
+  const key = createHash('sha256').update(id).digest('hex');
+  return localRoot + area + '/' + key + '.json?ns=demo-cityeve-ad-reports-default-rtdb';
+}
+
+async function localData(url, method = 'GET', value) {
+  assert.ok(url.startsWith(localRoot));
+  const response = await fetch(url, {
+    method, redirect: 'error', signal: AbortSignal.timeout(4000),
+    headers: { Authorization: 'Bearer owner', 'Content-Type': 'application/json' },
+    body: JSON.stringify(value),
+  });
+  assert.ok(response.ok, 'RTDB emulator returned ' + response.status);
+  return response.json();
+}
+
+for (const interrupted of [false, true]) {
+  test('RTDB purge isolates other ads and removes all editions' + (interrupted ? ' on retry' : ''), async t => {
+    const target = randomUUID();
+    const other = randomUUID();
+    const areas = ['engagement', 'engagementPreview'];
+    const urls = id => areas.map(area => engagementUrl(area, id));
+    const [live, preview] = urls(target);
+    const edition = 'a'.repeat(32);
+    const retired = 'b'.repeat(32);
+    const fixture = {
+      original: { counts: { shares: 3 }, people: { demo: 'fake-member' } },
+      views_original: { demo: true },
+      [edition]: { counts: { joined: 7 }, members: { demo: { joined: true } } },
+      ['views_' + edition]: { demo: true },
+      [retired]: { counts: { likes: 2 } },
+      ['views_' + retired]: { demo: true },
+    };
+    const paths = [...urls(target), ...urls(other)];
+    t.after(async () => { for (const url of paths) await localData(url, 'DELETE'); });
+    for (const url of paths) {
+      await localData(url, 'PUT', fixture);
+      assert.deepEqual(await localData(url), fixture);
+    }
+    const eventPath = 'events/' + target;
+    const db = store({
+      'ad_lifecycle_state/discovery': { version: adLifecycleVersion, done: true },
+      [eventPath]: { createdSource: 'admin', adExpiresAt: iso(now - 16 * dayMs),
+        lifecycleVersion: adLifecycleVersion, lifecycleDueAt: iso(now), edition, previewEdition: edition,
+        retiredEditions: [retired], previewRetiredEditions: [retired] },
+      ['ad_reports/' + target]: { views: 12 },
+    });
+    if (interrupted) {
+      // Drop only the second DELETE. All other requests reach the real local emulator.
+      const realFetch = globalThis.fetch;
+      const fault = t.mock.method(globalThis, 'fetch', (url, options) => {
+        if (String(url) === preview && options?.method === 'DELETE') throw Error('TEST_OFFLINE');
+        return realFetch(url, options);
+      });
+      try { assert.equal((await run(db)).failed, 1); }
+      finally { fault.mock.restore(); }
+      assert.equal(await localData(live), null);
+      assert.deepEqual(await localData(preview), fixture);
+      assert.equal(db.records.get(eventPath).lifecycleIssue, 'TEST_OFFLINE');
+      assert.equal(db.records.get(eventPath).lifecycleDueAt, iso(now + hourMs));
+      assert.ok(db.records.has('ad_reports/' + target));
+      assert.equal((await run(db, { now: now + hourMs - 1 })).checked, 0);
+    }
+    const finished = await run(db, { now: interrupted ? now + hourMs : now });
+    assert.equal(finished.purged, 1);
+    assert.equal(db.records.has(eventPath), false);
+    assert.equal(db.records.has('ad_reports/' + target), false);
+    for (const url of urls(target)) assert.equal(await localData(url), null);
+    for (const url of urls(other)) assert.deepEqual(await localData(url), fixture);
+    assert.equal((await run(db, { now: now + dayMs })).checked, 0);
+  });
+}
