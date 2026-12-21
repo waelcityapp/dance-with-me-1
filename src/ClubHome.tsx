@@ -83,7 +83,7 @@ export default function ClubHome({ en, owner }: { en: boolean; owner: boolean })
           </div>
         </div>
         <a href="#organizations" className={linkStyle+' text-sm leading-7 md:text-base'}>
-          {t('أهمية العضوية للمؤسسات ومنظمي الفعاليات','Membership benefits for organizations and event organizers')}
+          {t('أهمية العضوية لأصحاب المؤسسات والأنشطة ومنظمي الفعاليات','Membership benefits for organization and business owners and event organizers')}
         </a>
       </div>
       </> : <>
