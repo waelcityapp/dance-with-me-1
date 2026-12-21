@@ -1,6 +1,7 @@
+import EliteCards, { GoldSample } from './EliteCards';
 import ShareElite from './ShareElite';
 import { useEffect, useState } from 'react';
-import { ShieldCheck, Search, Star, MapPin, BadgeCheck, ChevronDown, Crown } from 'lucide-react';
+import { ShieldCheck, Search, Star, MapPin, BadgeCheck, ChevronDown } from 'lucide-react';
 
 const sectionIds = ['individuals', 'membership', 'organizations'];
 function currentSection() {
@@ -93,10 +94,9 @@ export default function ClubHome({ en, owner }: { en: boolean; owner: boolean })
           <h1 className="text-3xl font-bold leading-snug md:text-5xl">{t('اعرف المكان قبل ما تروح','Know the venue before you go')}</h1>
           <p className="mt-4 max-w-lg leading-8 text-[#f9e3df]">{t('راجع تقييم الأعضاء وتقييم إدارة CityEve Elite كل واحد لوحده. وعند الدخول، المكان يقدر يتأكد من عضويتك من غير ما تطلب منه يراجع حساباتك الشخصية.','Compare member and Elite reviews. Venues can check your membership at the door without asking for your social profiles.')}</p>
         </div>
-        <button onClick={()=>selectTab(1)} className="mx-auto flex aspect-[1.8] w-full max-w-[340px] flex-col justify-between rounded-2xl border border-[#f6d38d]/70 bg-[linear-gradient(125deg,#130f17,#392635_55%,#181018)] p-3 sm:p-5 text-start shadow-xl transition hover:-translate-y-1">
-          <span className={'flex items-center justify-between font-bold '+gold}><span dir="ltr">CityEve Elite</span><span className="flex items-center gap-2"><Crown size={19}/> VIP</span></span>
-          <span dir="ltr" className="text-2xl tracking-[.2em] text-[#ffe1a8]">1 000 001</span>
-          <span className="flex items-center justify-between gap-2 text-xs sm:text-sm">{t('بطاقة تجريبية','Sample card')}<span className={gold}>{t('عرض العضوية','View membership')}</span></span>
+        <button onClick={()=>selectTab(1)} className="mx-auto w-full max-w-[340px] rounded-2xl transition hover:-translate-y-1">
+          <GoldSample en={en}/>
+          <span className="mt-3 flex justify-between text-sm">{t('بطاقة تجريبية','Sample card')}<span className={gold}>{t('عرض العضوية','View membership')}</span></span>
         </button>
       </section>}
       <nav className="flex justify-between gap-1 border-b border-white/15 sm:justify-start sm:gap-8">
@@ -126,16 +126,12 @@ export default function ClubHome({ en, owner }: { en: boolean; owner: boolean })
           </article>)}
         </div>
         {!places.length && <p className="py-8 text-center">{t('مفيش نتائج في الدليل التجريبي.','No matches in this sample directory.')} <button className="underline" onClick={()=>search('')}>{t('عرض الكل','Show all')}</button></p>}
-      </> : <section className="mt-6 max-w-3xl space-y-4 leading-8">
+      </> : <section className={"mt-6 space-y-4 leading-8 "+(tab===1?"mx-auto max-w-4xl":"max-w-3xl")}>
         <h2 className={'text-2xl font-bold '+gold}>{tab===1?t('عضويتك وسجل الزيارات','Membership and visits'):t('انضم بمكانك إلى CityEve Elite','Bring your venue to CityEve Elite')}</h2>
         {tab===1 ? <>
-        <div className="mx-auto flex aspect-[1.8] w-full max-w-[340px] flex-col justify-between rounded-2xl border border-[#f6d38d]/70 bg-[linear-gradient(125deg,#130f17,#392635_55%,#181018)] p-5 text-start shadow-xl">
-          <span className={'flex items-center justify-between font-bold '+gold}><span dir="ltr">CityEve Elite</span><span className="flex items-center gap-2"><Crown size={19}/> VIP</span></span>
-          <span dir="ltr" className="text-2xl tracking-[.2em] text-[#ffe1a8]">1 000 001</span>
-          <span className="flex items-center justify-between text-sm">{t('بطاقة تجريبية','Sample card')}</span>
-        </div>
+          <EliteCards en={en}/>
           <p>{t('عضوية CityEve Elite منفصلة عن حساب CityEve. الانضمام يتطلب اسمك الحقيقي وصورة شخصية حديثة. عند الدخول، يطابق موظف المكان صورتك برقم العضوية.','Elite membership requires a real name and recent photo, separate from your CityEve account. Staff check your photo against your membership number.')}</p>
-          <p>{t('العضويات مجانية ومميزة وVIP. فئة الاشتراك بتحدد الدعوات المتاحة، ومش بتأثر على مراجعة الشكاوى.','Free, Premium and VIP tiers determine invitations. Every complaint gets the same review regardless of tier.')}</p>
+          <p>{t('فئة عضويتك بتحدد الدعوات المتاحة ليك. تقييم الثقة ومراجعة الشكاوى مستقلين عن قيمة الاشتراك.','Your tier determines invitations. Trust ratings and complaint reviews are independent of your subscription.')}</p>
         </> : <>
           <p>{t('بعد مراجعة المكان وتفعيل اشتراكه، يقدر فريق الاستقبال يتحقق من العضوية ويسجّل الزيارة. العضو يقيّم المكان، والمكان يقدر يرفع بلاغ مرتبط بالزيارة للإدارة.','Once the venue is approved and subscribed, staff can verify memberships and record visits. Members review the venue and staff can submit a visit-specific report.')}</p>
           <p>{t('الإدارة بتراجع البلاغ وبتسمع رد الطرفين قبل اتخاذ قرار.','CityEve Elite reviews reports and hears both sides before deciding.')}</p>
