@@ -55,7 +55,7 @@ export function locked(rules, path) {
 }
 
 let check, checkUntil = 0;
-async function connect(preview) {
+export async function connect(preview) {
   const config = await connection();
   if (!config) throw Error('RTDB_UNAVAILABLE');
   const area = preview ? 'engagementPreview' : 'engagement';

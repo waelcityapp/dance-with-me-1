@@ -1,3 +1,4 @@
+import { eliteStore } from './eliteStore.js';
 import { createHash } from 'node:crypto';
 import { isAdminProfile } from './firebaseAdmin.js';
 
@@ -19,14 +20,6 @@ export function startDay(range, now) {
   return date.toISOString().slice(0, 10);
 }
 
-function records(db, group = 'daily') {
-  const env = process.env.VERCEL_ENV;
-  const scope = env === 'production' ? 'production' :
-    env === 'preview' && process.env.VERCEL_GIT_COMMIT_REF === 'ai-studio-cityeve' ? 'preview' :
-    process.env.FIRESTORE_EMULATOR_HOST ? 'emulator' : null;
-  if (!scope) throw Error('Unknown environment');
-  return db().collection('club_clicks').doc(scope).collection(group);
-}
 
 export async function recordClick(req, res, auth, db) {
   if (!req.headers.host || req.headers.origin !== 'https://' + req.headers.host ||
@@ -55,12 +48,7 @@ export async function recordClick(req, res, auth, db) {
       return await saveVisit(req.body, res, db, key, name, now);
     }
     const day = cairo.format(now);
-    const ref = records(db).doc(day + '_' + key);
-    await db().runTransaction(async tx => {
-      const old = (await tx.get(ref)).data();
-      if (old && now - old.last < 1500) return;
-      tx.set(ref, { day, key, name, first: old?.first ?? now, last: now, clicks: (old?.clicks ?? 0) + 1 });
-    });
+    await (await eliteStore(db)).click(day,key,name,now);
     return res.status(204).end();
   } catch { return res.status(503).end(); }
 }
@@ -71,9 +59,8 @@ export async function reportClicks(range, res, db) {
   try {
     const visitors = new Map();
     let total = 0;
-    const query = records(db).where('day', '>=', from).orderBy('day');
-    for await (const doc of query.stream()) {
-      const row = doc.data();
+    const store = await eliteStore(db);
+    for await (const row of store.rows('daily',from)) {
       total += row.clicks;
       const prior = visitors.get(row.key);
       visitors.set(row.key, {
@@ -94,15 +81,14 @@ async function saveVisit(body, res, db, key, name, now) {
       !['shares','copies','sent','seconds','sections'].every(k => Number.isInteger(body[k]) && body[k]>=0 &&
         body[k] <= (k==='seconds'?86400:k==='sections'?7:1000)) ||
       (body.code && !uuid(body.code)) || (body.ref && !uuid(body.ref))) return res.status(400).end();
-  const visits = records(db,'visits');
-  const doc = visits.doc(createHash('sha256').update(key+body.id).digest('hex'));
-  await db().runTransaction(async tx => {
-    const old = (await tx.get(doc)).data();
-    const row = old || {day:cairo.format(now), key, name, source:body.source, ref:body.ref || null};
+  const store = await eliteStore(db);
+  const id = createHash('sha256').update(key+body.id).digest('hex');
+  await store.visit(id,cairo.format(now),(old,day) => {
+    const row = old ? {...old} : {day, key, name, source:body.source, ref:body.ref || null};
     for (const field of ['shares','copies','sent','seconds']) row[field] = Math.max(row[field] || 0,body[field]);
     row.sections = (row.sections || 0) | body.sections;
     if (name !== null && body.code && row.sent) row.code = row.code || body.code;
-    tx.set(doc,row);
+    return row;
   });
   res.status(204).end();
 }
@@ -121,7 +107,7 @@ export async function marketing(range,res,db,ownerUid) {
   let visitsFromOwner=0;
   const from = startDay(range,Date.now());
   if (from===null) return res.status(400).end();
-  const visits = records(db,'visits');
+  const store = await eliteStore(db);
   const sources = Object.fromEntries(channels.map(k=>[k,0]));
   const sections = [new Set(),new Set(),new Set()];
   const people = new Map(), refs = new Map(), codes = new Map();
@@ -130,8 +116,7 @@ export async function marketing(range,res,db,ownerUid) {
     if (!people.has(row.key)) people.set(row.key,{name:row.name,sent:0,visits:0});
     return people.get(row.key);
   }
-  for await (const doc of visits.where('day','>=',from).orderBy('day').stream()) {
-    const row=doc.data();
+  for await (const row of store.rows('visits',from)) {
     total++;
     sources[row.source]++;
     seconds+=row.seconds;
@@ -159,9 +144,11 @@ export async function marketing(range,res,db,ownerUid) {
   }
   // Resolve links shared before the selected period in batches.
   const missing=[...refs.keys()].filter(code=>!codes.has(code));
-  for(let i=0;i<missing.length;i+=30) {
-    const matches=await visits.where('code','in',missing.slice(i,i+30)).get();
-    for(const doc of matches.docs) codes.set(doc.data().code,doc.data());
+  for(let i=0;i<missing.length;i+=16) {
+    await Promise.all(missing.slice(i,i+16).map(async code=>{
+      const match=await store.code(code);
+      if(match) codes.set(code,match);
+    }));
   }
   for(const [ref,keys] of refs) {
     const row=codes.get(ref);
