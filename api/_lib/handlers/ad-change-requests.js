@@ -339,13 +339,11 @@ async function resubmitRejected(db, targetId, input, actor, clock, getMediaConfi
     const mediaUrl = data.mediaUrl || ad.mediaUrl;
     const mediaType = data.mediaType || ad.mediaType;
     if (!['image', 'video'].includes(mediaType) || (ad.adType === 'free' && mediaType !== 'image') || !mediaUrl) throw new Error('INVALID_AD_MEDIA');
-    if (mediaUrl !== ad.mediaUrl || mediaType !== ad.mediaType) {
-      const config = getMediaConfig();
-      const asset = parseCloudinaryAsset(mediaUrl, config.cloudName);
-      if (asset.type !== mediaType || !isOwnedAdMedia(asset, 'ad', targetId, config)) throw new Error('INVALID_AD_MEDIA');
-    }
+    const config = getMediaConfig();
+    const asset = parseCloudinaryAsset(mediaUrl, config.cloudName);
+    if (asset.type !== mediaType || !isOwnedAdMedia(asset, 'ad', targetId, config)) throw new Error('INVALID_AD_MEDIA');
     const oldMedia = [ad.mediaUrl, ad.thumbnailUrl, ad.eventData?.mediaUrl, ad.eventData?.thumbnailUrl];
-    const thumbnailUrl = mediaType === 'image' ? mediaUrl : mediaUrl === ad.mediaUrl ? ad.thumbnailUrl || '' : mediaUrl.replace(/\\.[^./?#]+(?=[?#]|$)/, '.jpg');
+    const thumbnailUrl = mediaType === 'image' ? mediaUrl : mediaUrl.replace(/\.[^./?#]+(?=[?#]|$)/, '.jpg');
     const retiredMediaUrls = [...new Set([...(ad.retiredMediaUrls || []), ...oldMedia.filter(url => url && url !== mediaUrl && url !== thumbnailUrl)])];
     const updated = { ...data, ...localized, mediaUrl, mediaType, thumbnailUrl, retiredMediaUrls,
       eventData: { ...eventData, mediaUrl, mediaType, thumbnailUrl },

@@ -411,8 +411,19 @@ function renewalApi(db, clock) {
   };
 }
 
+const renewalRecords = (event, submission) => eventRecords({
+  mediaUrl: cloud(makeAdMediaPublicId('ad', 'request', config.ownershipSecret) + '.jpg'), ...event,
+}, submission);
+
+test('renewal refuses a reused non-V3 image even without a policy marker', async () => {
+  const db = store(eventRecords({ adExpiresAt: iso(now), mediaUrl: cloud('cityeve-managed/v2/ad/old.jpg') }));
+  const api = renewalApi(db, () => now);
+  assert.equal((await api.request()).result.error, 'INVALID_RENEWAL_MEDIA');
+  assert.equal(db.records.get('events/example').renewalRequestId, undefined);
+});
+
 test('the server blocks early, late, foreign, and duplicate renewal requests independently of the scheduler', async () => {
-  const db = store(eventRecords({ adExpiresAt: iso(now) }));
+  const db = store(renewalRecords({ adExpiresAt: iso(now) }));
   let clock = now - 1;
   const api = renewalApi(db, () => clock);
   assert.equal((await api.request()).code, 409);
@@ -430,7 +441,7 @@ test('the server blocks early, late, foreign, and duplicate renewal requests ind
 
 test('approval after the cutoff starts the approved term and preserves event and reporting identity', async () => {
   const db = store({
-    ...eventRecords({ adExpiresAt: iso(now), eventDate: iso(now + 40 * dayMs), adDurationDays: 6, viewsCount: 174, likesCount: 5, isPaused: true }),
+    ...renewalRecords({ adExpiresAt: iso(now), eventDate: iso(now + 40 * dayMs), adDurationDays: 6, viewsCount: 174, likesCount: 5, isPaused: true }),
     'users/admin': { isAdmin: true }, 'ad_reports/example': { views: 174 },
     'bookings/existing': { eventId: 'example', status: 'approved' },
   });
@@ -452,7 +463,7 @@ test('approval after the cutoff starts the approved term and preserves event and
 });
 
 test('rejection keeps the original deadline and does not leave either a pending flag or a new grace period', async () => {
-  const db = store({ ...eventRecords({ adExpiresAt: iso(now) }), 'users/admin': { isAdmin: true } });
+  const db = store({ ...renewalRecords({ adExpiresAt: iso(now) }), 'users/admin': { isAdmin: true } });
   let clock = now + dayMs;
   const api = renewalApi(db, () => clock);
   const { result: { id } } = await api.request();
@@ -499,7 +510,7 @@ test('one lifecycle uses the earlier of publication and scheduled ending and dis
 test('an ended event can only renew with a different valid future schedule, and approval preserves its identity', async () => {
   const ended = '2026-11-25T12:00:00Z';
   const db = store({
-    ...eventRecords({ adExpiresAt: iso(now + 20 * dayMs), eventDate: ended, eventEndDate: ended, viewsCount: 51 }),
+    ...renewalRecords({ adExpiresAt: iso(now + 20 * dayMs), eventDate: ended, eventEndDate: ended, viewsCount: 51 }),
     'users/admin': { isAdmin: true }, 'bookings/former': { eventId: 'example', status: 'approved' },
   });
   const api = renewalApi(db, () => now);
@@ -556,7 +567,7 @@ test('unique reference allocation is idempotent, seeds numeric strings, and neve
 test('checkout proposal enforces price and receipt, applies plan, saves only specified languages and guards exclusive ads', async () => {
   const db = store({
     'app_config/pricing': { standard: { basePrice: 500, extraDayPrice: 20, videoSurchargePercentage: 10 } },
-    ...eventRecords({ adExpiresAt: iso(now), adType: 'free', eventDate: '2027-02-02', eventEndDate: '2027-02-02', showBookingButton: true }, { receiptImage: cloud(makeOwnedPublicId('ad-receipt', 'owner', config.ownershipSecret) + '.jpg') }),
+    ...renewalRecords({ adExpiresAt: iso(now), adType: 'free', eventDate: '2027-02-02', eventEndDate: '2027-02-02', showBookingButton: true }, { receiptImage: cloud(makeOwnedPublicId('ad-receipt', 'owner', config.ownershipSecret) + '.jpg') }),
     'users/admin': { isAdmin: true },
   });
   const api = renewalApi(db, () => now);
@@ -588,13 +599,13 @@ test('checkout proposal enforces price and receipt, applies plan, saves only spe
   assert.equal(published.adDurationDays, 9);
   assert.equal(db.records.get('ad_submissions/request').retiredReceiptUrls.length, 1);
 
-  const exclusive = store(eventRecords({ adExpiresAt: iso(now), createdSource: 'admin', isWeeklyPromo: true, position: 1 }));
+  const exclusive = store(renewalRecords({ adExpiresAt: iso(now), createdSource: 'admin', isWeeklyPromo: true, position: 1 }));
   assert.equal((await renewalApi(exclusive, () => now).request()).result.error, 'EXCLUSIVE_AD_ADMIN_ONLY');
 });
 
 test('a bilingual free renewal stays free, removes paid features and cannot exceed one request per week', async () => {
   const db = store({
-    ...eventRecords({ adExpiresAt: iso(now), isFeatured: true, adType: 'vip', price: '700', ticketPrice: 700 }),
+    ...renewalRecords({ adExpiresAt: iso(now), isFeatured: true, adType: 'vip', price: '700', ticketPrice: 700 }),
     'users/admin': { isAdmin: true },
     'app_config/pricing': { free: { basePrice: 999 } },
   });

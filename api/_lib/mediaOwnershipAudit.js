@@ -142,6 +142,6 @@ export async function inspectMediaAudit(db, config, getResource) {
   for (const item of items) if (!item.provider) item.provider = { status: getResource ? 'LOOKUP_LIMIT' : 'CREDENTIALS_UNAVAILABLE' };
   return { readOnly: true, complete: truncated.length === 0, counts, truncated, assetCount: items.length,
     providerStatus: getResource ? 'LOOKUP_ATTEMPTED' : 'CREDENTIALS_UNAVAILABLE',
-    notice: 'Candidate links and timestamps are evidence for review only. No legacy binding is approved or written by this report.',
+    notice: 'Candidate links and timestamps are evidence for review only. Only verified V3 media can establish ownership. This report is read-only.',
     items, unresolved, scannedAt: new Date().toISOString() };
 }
