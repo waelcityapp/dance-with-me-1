@@ -1,6 +1,13 @@
+import EliteCards, { GoldSample } from './EliteCards';
 import ShareElite from './ShareElite';
-import { useState } from 'react';
-import { ShieldCheck, Search, Star, MapPin, BadgeCheck, ChevronDown, Crown } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { ShieldCheck, Search, Star, MapPin, BadgeCheck, ChevronDown } from 'lucide-react';
+
+const sectionIds = ['individuals', 'membership', 'organizations'];
+function currentSection() {
+  const hash = typeof window === 'undefined' ? '' : window.location.hash.slice(1);
+  return hash === 'venues' ? 0 : sectionIds.indexOf(hash);
+}
 
 const examples = [
   ['دار القمر','Dar El Qamar','الهرم، الجيزة','Haram, Giza','مطعم','Restaurant','photo-1517248135467-4c7edcad34c4',4.8,4.6],
@@ -11,11 +18,24 @@ const examples = [
 export default function ClubHome({ en, owner }: { en: boolean; owner: boolean }) {
   const t = (ar:string, english:string) => en ? english : ar;
   const [query, search] = useState('');
-  const [tab, choose] = useState(0);
+  const [tab, choose] = useState(currentSection);
+  useEffect(() => {
+    function openSection() {
+      choose(currentSection());
+      window.scrollTo(0, 0);
+    }
+    window.addEventListener('hashchange', openSection);
+    return () => window.removeEventListener('hashchange', openSection);
+  }, []);
+  function selectTab(index: number) {
+    choose(index);
+    window.history.replaceState(window.history.state, '', '#'+sectionIds[index]);
+  }
   const normalize = (s:string) => s.toLowerCase().replace(/[إأآ]/g,'ا').replace(/ة/g,'ه').trim();
   const places = examples.filter(row => normalize(row.slice(0,6).join(' ')).includes(normalize(query)));
-  const tabs = [t('دليل الأماكن','Venues'),t('عضويتي','Membership'),t('شركاء CityEve Elite','Partners')];
+  const tabs = [t('دليل الأماكن','Venues'),t('عضويتي','Membership')];
   const gold = 'text-[#efca81]';
+  const linkStyle = 'inline-block py-2 font-bold text-[#f6d28a] underline decoration-[#efca81]/60 underline-offset-4 hover:text-white focus-visible:outline focus-visible:outline-offset-4';
   return <main dir={en?'ltr':'rtl'} lang={en?'en':'ar'} className="min-h-dvh bg-[#210912] text-[#fff8ec]">
     <header className="border-b border-white/15">
       <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-4 py-5">
@@ -25,6 +45,7 @@ export default function ClubHome({ en, owner }: { en: boolean; owner: boolean })
       </div>
     </header>
     <div className="mx-auto max-w-6xl px-4 pb-16">
+      {tab < 0 ? <>
       <section className="my-7 grid overflow-hidden rounded-3xl border border-[#efca81]/30 bg-gradient-to-bl from-[#64192c] to-[#300c18] md:grid-cols-2">
         <div className="self-center p-6 lg:p-10">
           <p className={'mb-4 flex items-center gap-3 font-bold '+gold}><span className="h-px w-10 bg-current"/>{t('قريبًا في مصر','Coming soon to Egypt')}</p>
@@ -48,14 +69,39 @@ export default function ClubHome({ en, owner }: { en: boolean; owner: boolean })
           </div>
         </article>)}
       </div>
-      <div className="my-10 text-center">
-        <p dir="ltr" className={'font-serif text-3xl '+gold}>CityEve Elite</p>
-        <p className="my-2 text-lg">{t('مستقبل الثقة بين الأشخاص والأماكن','The future of trust between people and venues')}</p>
-        <strong className={gold}>{t('قريبًا في مصر','Coming soon to Egypt')}</strong>
+      <div className="my-8 grid grid-cols-2 items-center gap-x-4 gap-y-3 text-center md:grid-cols-[1fr_auto_1fr] md:gap-x-6">
+        <a href="#individuals" className={linkStyle+' text-sm leading-7 md:text-base'}>
+          {t('أهمية العضوية الشخصية للأفراد','Membership benefits for individuals')}
+        </a>
+        <div className="order-first col-span-2 md:order-none md:col-span-1">
+          <p dir="ltr" className={'font-serif text-3xl '+gold}>CityEve Elite</p>
+          <p className="mt-2 text-lg">{t('مستقبل الثقة بين الأشخاص والأماكن','The future of trust between people and venues')}</p>
+          <div className="flex flex-wrap items-center justify-center gap-x-2 text-sm sm:text-base">
+            <strong className={gold}>{t('قريبًا في مصر','Coming soon to Egypt')}</strong>
+            <span aria-hidden="true" className={gold}>–</span>
+            <a href="/" className={linkStyle}>{t('العودة إلى CityEve','Back to CityEve')}</a>
+          </div>
+        </div>
+        <a href="#organizations" className={linkStyle+' text-sm leading-7 md:text-base'}>
+          {t('أهمية العضوية للمؤسسات ومنظمي الفعاليات','Membership benefits for organizations and event organizers')}
+        </a>
       </div>
-      <nav className="flex justify-between gap-1 border-b border-white/15 sm:justify-start sm:gap-8">
-        {tabs.map((name,i)=><button key={name} aria-pressed={tab===i} onClick={()=>choose(i)} className="border-b-2 border-transparent px-1 py-4 text-sm font-bold text-white/75 aria-pressed:border-[#efca81] aria-pressed:text-[#efca81] md:text-lg">{name}</button>)}
-      </nav>
+      </> : <>
+      <a href="#overview" className={linkStyle+' mt-4'}>{t('العودة إلى CityEve Elite','Back to CityEve Elite')}</a>
+      {tab===0 && <section className="my-6 grid items-center gap-7 rounded-3xl border border-[#edc56d]/25 bg-[radial-gradient(ellipse_at_top_left,#853349,#4b1023_60%,#350d19)] p-4 sm:p-6 md:grid-cols-[1fr_340px] md:p-10">
+        <div>
+          <p className={'mb-3 text-sm '+gold}>{t('ثقة متبادلة بين الأعضاء والأماكن','Mutual trust between members and venues')}</p>
+          <h1 className="text-3xl font-bold leading-snug md:text-5xl">{t('اعرف المكان قبل ما تروح','Know the venue before you go')}</h1>
+          <p className="mt-4 max-w-lg leading-8 text-[#f9e3df]">{t('راجع تقييم الأعضاء وتقييم إدارة CityEve Elite كل واحد لوحده. وعند الدخول، المكان يقدر يتأكد من عضويتك من غير ما تطلب منه يراجع حساباتك الشخصية.','Compare member and Elite reviews. Venues can check your membership at the door without asking for your social profiles.')}</p>
+        </div>
+        <button onClick={()=>selectTab(1)} className="mx-auto w-full max-w-[340px] rounded-2xl transition hover:-translate-y-1">
+          <GoldSample en={en}/>
+          <span className="mt-3 flex justify-between text-sm">{t('بطاقة تجريبية','Sample card')}<span className={gold}>{t('عرض العضوية','View membership')}</span></span>
+        </button>
+      </section>}
+      {tab!==2 && <nav className="flex justify-center gap-8 border-b border-white/15 sm:justify-start sm:gap-8">
+        {tabs.map((name,i)=><button key={name} aria-pressed={tab===i} onClick={()=>selectTab(i)} className="scroll-mt-6 border-b-2 border-transparent px-1 py-4 text-sm font-bold text-white/75 aria-pressed:border-[#efca81] aria-pressed:text-[#efca81] md:text-lg">{name}</button>)}
+      </nav>}
       {tab===0 && !owner ? <section className="my-7 space-y-3">
         <h2 className="text-xl font-bold text-[#efca81]">{t('دليل الأماكن قريبًا','Venue directory coming soon')}</h2>
         <p>{t('هتقدر تبحث باسم المكان أو المنطقة وتشوف تقييم الأعضاء وتقييم الإدارة قبل الزيارة.','Search by venue or area and compare member and management ratings before visiting.')}</p>
@@ -80,23 +126,20 @@ export default function ClubHome({ en, owner }: { en: boolean; owner: boolean })
           </article>)}
         </div>
         {!places.length && <p className="py-8 text-center">{t('مفيش نتائج في الدليل التجريبي.','No matches in this sample directory.')} <button className="underline" onClick={()=>search('')}>{t('عرض الكل','Show all')}</button></p>}
-      </> : <section className="mt-6 max-w-3xl space-y-4 leading-8">
+      </> : <section className={"mt-6 space-y-4 leading-8 "+(tab===1?"mx-auto max-w-4xl":"max-w-3xl")}>
         <h2 className={'text-2xl font-bold '+gold}>{tab===1?t('عضويتك وسجل الزيارات','Membership and visits'):t('انضم بمكانك إلى CityEve Elite','Bring your venue to CityEve Elite')}</h2>
         {tab===1 ? <>
-        <div className="mx-auto flex aspect-[1.8] w-full max-w-[340px] flex-col justify-between rounded-2xl border border-[#f6d38d]/70 bg-[linear-gradient(125deg,#130f17,#392635_55%,#181018)] p-5 text-start shadow-xl">
-          <span className={'flex items-center justify-between font-bold '+gold}><span dir="ltr">CityEve Elite</span><span className="flex items-center gap-2"><Crown size={19}/> VIP</span></span>
-          <span dir="ltr" className="text-2xl tracking-[.2em] text-[#ffe1a8]">1 000 001</span>
-          <span className="flex items-center justify-between text-sm">{t('بطاقة تجريبية','Sample card')}</span>
-        </div>
+          <EliteCards en={en}/>
           <p>{t('عضوية CityEve Elite منفصلة عن حساب CityEve. الانضمام يتطلب اسمك الحقيقي وصورة شخصية حديثة. عند الدخول، يطابق موظف المكان صورتك برقم العضوية.','Elite membership requires a real name and recent photo, separate from your CityEve account. Staff check your photo against your membership number.')}</p>
-          <p>{t('العضويات مجانية ومميزة وVIP. فئة الاشتراك بتحدد الدعوات المتاحة، ومش بتأثر على مراجعة الشكاوى.','Free, Premium and VIP tiers determine invitations. Every complaint gets the same review regardless of tier.')}</p>
+          <p>{t('فئة عضويتك بتحدد الدعوات المتاحة ليك. تقييم الثقة ومراجعة الشكاوى مستقلين عن قيمة الاشتراك.','Your tier determines invitations. Trust ratings and complaint reviews are independent of your subscription.')}</p>
+          <p className="rounded-2xl border border-[#efca81]/35 bg-[#efca81]/5 px-4 py-3 text-center text-lg font-bold text-[#ffda88]">{t('جميع الامتيازات والأسعار قريبًا','All benefits and prices coming soon')}</p>
         </> : <>
           <p>{t('بعد مراجعة المكان وتفعيل اشتراكه، يقدر فريق الاستقبال يتحقق من العضوية ويسجّل الزيارة. العضو يقيّم المكان، والمكان يقدر يرفع بلاغ مرتبط بالزيارة للإدارة.','Once the venue is approved and subscribed, staff can verify memberships and record visits. Members review the venue and staff can submit a visit-specific report.')}</p>
           <p>{t('الإدارة بتراجع البلاغ وبتسمع رد الطرفين قبل اتخاذ قرار.','CityEve Elite reviews reports and hears both sides before deciding.')}</p>
         </>}
-        <button onClick={()=>choose(0)} className="rounded-full bg-[#ffe4a8] px-5 py-2 font-bold text-[#490d19]">{tabs[0]}</button>
+
       </section>}
-      <a href="/" className="mt-8 inline-block text-[#efca81] underline">{t('العودة إلى CityEve','Back to CityEve')}</a>
+      </>}
     </div>
   </main>;
 }
