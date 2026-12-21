@@ -2,7 +2,11 @@ import ShareElite from './ShareElite';
 import { useEffect, useState } from 'react';
 import { ShieldCheck, Search, Star, MapPin, BadgeCheck, ChevronDown, Crown } from 'lucide-react';
 
-const sectionIds = ['venues', 'individuals', 'organizations'];
+const sectionIds = ['individuals', 'membership', 'organizations'];
+function currentSection() {
+  const hash = typeof window === 'undefined' ? '' : window.location.hash.slice(1);
+  return hash === 'venues' ? 0 : sectionIds.indexOf(hash);
+}
 
 const examples = [
   ['دار القمر','Dar El Qamar','الهرم، الجيزة','Haram, Giza','مطعم','Restaurant','photo-1517248135467-4c7edcad34c4',4.8,4.6],
@@ -13,15 +17,12 @@ const examples = [
 export default function ClubHome({ en, owner }: { en: boolean; owner: boolean }) {
   const t = (ar:string, english:string) => en ? english : ar;
   const [query, search] = useState('');
-  const [tab, choose] = useState(0);
+  const [tab, choose] = useState(currentSection);
   useEffect(() => {
     function openSection() {
-      const index = sectionIds.indexOf(window.location.hash.slice(1));
-      if (index < 0) return;
-      choose(index);
-      document.getElementById(sectionIds[index])?.scrollIntoView({ block: 'start' });
+      choose(currentSection());
+      window.scrollTo(0, 0);
     }
-    openSection();
     window.addEventListener('hashchange', openSection);
     return () => window.removeEventListener('hashchange', openSection);
   }, []);
@@ -43,6 +44,7 @@ export default function ClubHome({ en, owner }: { en: boolean; owner: boolean })
       </div>
     </header>
     <div className="mx-auto max-w-6xl px-4 pb-16">
+      {tab < 0 ? <>
       <section className="my-7 grid overflow-hidden rounded-3xl border border-[#efca81]/30 bg-gradient-to-bl from-[#64192c] to-[#300c18] md:grid-cols-2">
         <div className="self-center p-6 lg:p-10">
           <p className={'mb-4 flex items-center gap-3 font-bold '+gold}><span className="h-px w-10 bg-current"/>{t('قريبًا في مصر','Coming soon to Egypt')}</p>
@@ -67,7 +69,7 @@ export default function ClubHome({ en, owner }: { en: boolean; owner: boolean })
         </article>)}
       </div>
       <div className="my-8 grid grid-cols-2 items-center gap-x-4 gap-y-3 text-center md:grid-cols-[1fr_auto_1fr] md:gap-x-6">
-        <a href="#individuals" onClick={()=>choose(1)} className={linkStyle+' text-sm leading-7 md:text-base'}>
+        <a href="#individuals" className={linkStyle+' text-sm leading-7 md:text-base'}>
           {t('أهمية العضوية الشخصية للأفراد','Membership benefits for individuals')}
         </a>
         <div className="order-first col-span-2 md:order-none md:col-span-1">
@@ -79,12 +81,14 @@ export default function ClubHome({ en, owner }: { en: boolean; owner: boolean })
             <a href="/" className={linkStyle}>{t('العودة إلى CityEve','Back to CityEve')}</a>
           </div>
         </div>
-        <a href="#organizations" onClick={()=>choose(2)} className={linkStyle+' text-sm leading-7 md:text-base'}>
+        <a href="#organizations" className={linkStyle+' text-sm leading-7 md:text-base'}>
           {t('أهمية العضوية للمؤسسات ومنظمي الفعاليات','Membership benefits for organizations and event organizers')}
         </a>
       </div>
+      </> : <>
+      <a href="#overview" className={linkStyle+' mt-4'}>{t('العودة إلى CityEve Elite','Back to CityEve Elite')}</a>
       <nav className="flex justify-between gap-1 border-b border-white/15 sm:justify-start sm:gap-8">
-        {tabs.map((name,i)=><button key={name} id={sectionIds[i]} aria-pressed={tab===i} onClick={()=>selectTab(i)} className="scroll-mt-6 border-b-2 border-transparent px-1 py-4 text-sm font-bold text-white/75 aria-pressed:border-[#efca81] aria-pressed:text-[#efca81] md:text-lg">{name}</button>)}
+        {tabs.map((name,i)=><button key={name} aria-pressed={tab===i} onClick={()=>selectTab(i)} className="scroll-mt-6 border-b-2 border-transparent px-1 py-4 text-sm font-bold text-white/75 aria-pressed:border-[#efca81] aria-pressed:text-[#efca81] md:text-lg">{name}</button>)}
       </nav>
       {tab===0 && !owner ? <section className="my-7 space-y-3">
         <h2 className="text-xl font-bold text-[#efca81]">{t('دليل الأماكن قريبًا','Venue directory coming soon')}</h2>
@@ -126,6 +130,7 @@ export default function ClubHome({ en, owner }: { en: boolean; owner: boolean })
         </>}
         <button onClick={()=>selectTab(0)} className="rounded-full bg-[#ffe4a8] px-5 py-2 font-bold text-[#490d19]">{tabs[0]}</button>
       </section>}
+      </>}
     </div>
   </main>;
 }
