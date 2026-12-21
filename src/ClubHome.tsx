@@ -1,6 +1,8 @@
 import ShareElite from './ShareElite';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { ShieldCheck, Search, Star, MapPin, BadgeCheck, ChevronDown, Crown } from 'lucide-react';
+
+const sectionIds = ['venues', 'individuals', 'organizations'];
 
 const examples = [
   ['دار القمر','Dar El Qamar','الهرم، الجيزة','Haram, Giza','مطعم','Restaurant','photo-1517248135467-4c7edcad34c4',4.8,4.6],
@@ -12,10 +14,26 @@ export default function ClubHome({ en, owner }: { en: boolean; owner: boolean })
   const t = (ar:string, english:string) => en ? english : ar;
   const [query, search] = useState('');
   const [tab, choose] = useState(0);
+  useEffect(() => {
+    function openSection() {
+      const index = sectionIds.indexOf(window.location.hash.slice(1));
+      if (index < 0) return;
+      choose(index);
+      document.getElementById(sectionIds[index])?.scrollIntoView({ block: 'start' });
+    }
+    openSection();
+    window.addEventListener('hashchange', openSection);
+    return () => window.removeEventListener('hashchange', openSection);
+  }, []);
+  function selectTab(index: number) {
+    choose(index);
+    window.history.replaceState(window.history.state, '', '#'+sectionIds[index]);
+  }
   const normalize = (s:string) => s.toLowerCase().replace(/[إأآ]/g,'ا').replace(/ة/g,'ه').trim();
   const places = examples.filter(row => normalize(row.slice(0,6).join(' ')).includes(normalize(query)));
   const tabs = [t('دليل الأماكن','Venues'),t('عضويتي','Membership'),t('شركاء CityEve Elite','Partners')];
   const gold = 'text-[#efca81]';
+  const linkStyle = 'inline-block py-2 font-bold text-[#f6d28a] underline decoration-[#efca81]/60 underline-offset-4 hover:text-white focus-visible:outline focus-visible:outline-offset-4';
   return <main dir={en?'ltr':'rtl'} lang={en?'en':'ar'} className="min-h-dvh bg-[#210912] text-[#fff8ec]">
     <header className="border-b border-white/15">
       <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-4 py-5">
@@ -48,13 +66,25 @@ export default function ClubHome({ en, owner }: { en: boolean; owner: boolean })
           </div>
         </article>)}
       </div>
-      <div className="my-10 text-center">
-        <p dir="ltr" className={'font-serif text-3xl '+gold}>CityEve Elite</p>
-        <p className="my-2 text-lg">{t('مستقبل الثقة بين الأشخاص والأماكن','The future of trust between people and venues')}</p>
-        <strong className={gold}>{t('قريبًا في مصر','Coming soon to Egypt')}</strong>
+      <div className="my-8 grid grid-cols-2 items-center gap-x-4 gap-y-3 text-center md:grid-cols-[1fr_auto_1fr] md:gap-x-6">
+        <a href="#individuals" onClick={()=>choose(1)} className={linkStyle+' text-sm leading-7 md:text-base'}>
+          {t('أهمية العضوية الشخصية للأفراد','Membership benefits for individuals')}
+        </a>
+        <div className="order-first col-span-2 md:order-none md:col-span-1">
+          <p dir="ltr" className={'font-serif text-3xl '+gold}>CityEve Elite</p>
+          <p className="mt-2 text-lg">{t('مستقبل الثقة بين الأشخاص والأماكن','The future of trust between people and venues')}</p>
+          <div className="flex flex-wrap items-center justify-center gap-x-2 text-sm sm:text-base">
+            <strong className={gold}>{t('قريبًا في مصر','Coming soon to Egypt')}</strong>
+            <span aria-hidden="true" className={gold}>–</span>
+            <a href="/" className={linkStyle}>{t('العودة إلى CityEve','Back to CityEve')}</a>
+          </div>
+        </div>
+        <a href="#organizations" onClick={()=>choose(2)} className={linkStyle+' text-sm leading-7 md:text-base'}>
+          {t('أهمية العضوية للمؤسسات ومنظمي الفعاليات','Membership benefits for organizations and event organizers')}
+        </a>
       </div>
       <nav className="flex justify-between gap-1 border-b border-white/15 sm:justify-start sm:gap-8">
-        {tabs.map((name,i)=><button key={name} aria-pressed={tab===i} onClick={()=>choose(i)} className="border-b-2 border-transparent px-1 py-4 text-sm font-bold text-white/75 aria-pressed:border-[#efca81] aria-pressed:text-[#efca81] md:text-lg">{name}</button>)}
+        {tabs.map((name,i)=><button key={name} id={sectionIds[i]} aria-pressed={tab===i} onClick={()=>selectTab(i)} className="scroll-mt-6 border-b-2 border-transparent px-1 py-4 text-sm font-bold text-white/75 aria-pressed:border-[#efca81] aria-pressed:text-[#efca81] md:text-lg">{name}</button>)}
       </nav>
       {tab===0 && !owner ? <section className="my-7 space-y-3">
         <h2 className="text-xl font-bold text-[#efca81]">{t('دليل الأماكن قريبًا','Venue directory coming soon')}</h2>
@@ -94,9 +124,8 @@ export default function ClubHome({ en, owner }: { en: boolean; owner: boolean })
           <p>{t('بعد مراجعة المكان وتفعيل اشتراكه، يقدر فريق الاستقبال يتحقق من العضوية ويسجّل الزيارة. العضو يقيّم المكان، والمكان يقدر يرفع بلاغ مرتبط بالزيارة للإدارة.','Once the venue is approved and subscribed, staff can verify memberships and record visits. Members review the venue and staff can submit a visit-specific report.')}</p>
           <p>{t('الإدارة بتراجع البلاغ وبتسمع رد الطرفين قبل اتخاذ قرار.','CityEve Elite reviews reports and hears both sides before deciding.')}</p>
         </>}
-        <button onClick={()=>choose(0)} className="rounded-full bg-[#ffe4a8] px-5 py-2 font-bold text-[#490d19]">{tabs[0]}</button>
+        <button onClick={()=>selectTab(0)} className="rounded-full bg-[#ffe4a8] px-5 py-2 font-bold text-[#490d19]">{tabs[0]}</button>
       </section>}
-      <a href="/" className="mt-8 inline-block text-[#efca81] underline">{t('العودة إلى CityEve','Back to CityEve')}</a>
     </div>
   </main>;
 }
