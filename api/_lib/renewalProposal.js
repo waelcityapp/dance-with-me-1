@@ -54,11 +54,8 @@ export function validateRenewalProposal(input, event, adId, config, mediaConfig,
   if (!['image', 'video'].includes(mediaType) || (free && mediaType !== 'image')) throw new Error('INVALID_RENEWAL_MEDIA');
   const mediaUrl = text(draft.mediaUrl, 1500);
   const asset = parseCloudinaryAsset(mediaUrl, mediaConfig.cloudName);
-  const reused = mediaUrl && mediaUrl === event.mediaUrl && event.mediaType === mediaType;
-  if ((!reused || event.adMediaPolicyVersion === 2)
-    && (asset.type !== mediaType || !isOwnedAdMedia(asset, 'ad', adId, mediaConfig))) throw new Error('INVALID_RENEWAL_MEDIA');
-  const thumbnailUrl = mediaType === 'image' ? mediaUrl : reused ? event.thumbnailUrl || ''
-    : mediaUrl.replace(/\.[^./?#]+(?=[?#]|$)/, '.jpg');
+  if (asset.type !== mediaType || !isOwnedAdMedia(asset, 'ad', adId, mediaConfig)) throw new Error('INVALID_RENEWAL_MEDIA');
+  const thumbnailUrl = mediaType === 'image' ? mediaUrl : mediaUrl.replace(/\.[^./?#]+(?=[?#]|$)/, '.jpg');
 
   const pricing = quoteAd(config, adType, input.pricing?.days, mediaType);
   if (!pricing) throw new Error('INVALID_RENEWAL_DURATION');

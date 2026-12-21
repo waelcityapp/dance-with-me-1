@@ -2,7 +2,7 @@ import { normalizeAdContent, eventSupportsLanguage } from '../shared/adLanguage.
 import assert from 'node:assert/strict';
 import test, { before, after } from 'node:test';
 import express from 'express';
-import { generateKeyPairSync, sign, createHmac, createHash } from 'node:crypto';
+import { generateKeyPairSync, sign } from 'node:crypto';
 import { v2 as cloudinary } from 'cloudinary';
 import { createServer } from 'vite';
 import { admin } from '../api/_lib/firebaseAdmin.js';
@@ -74,7 +74,6 @@ before(async () => {
   process.env.CLOUDINARY_API_KEY = 'qa-provider-key';
   process.env.CLOUDINARY_API_SECRET = mediaConfig.secret;
   process.env.MEDIA_OWNERSHIP_SECRET = mediaConfig.ownershipSecret;
-  process.env.MEDIA_OWNERSHIP_LEGACY_BINDINGS = '[]';
   adminApp = admin.initializeApp({ projectId });
   database = admin.firestore(adminApp);
   for (const role of ['admin', 'owner', 'other']) {
@@ -367,34 +366,18 @@ test('the actual upload endpoint signs with separate keys and verifies video own
   } finally { process.env.CLOUDINARY_API_SECRET = mediaConfig.secret; }
 });
 
-test('new image uploads do not depend on historical media bindings', async () => {
-  process.env.MEDIA_OWNERSHIP_LEGACY_BINDINGS = 'invalid historical configuration';
-  try {
-    const adId = 'qa-new-image-with-invalid-legacy-settings';
-    const response = await realMedia({ action: 'sign-lifecycle-upload', scope: 'ad', adId, resourceType: 'image' });
-    assert.equal(response.status, 200, await response.clone().text());
-    const { fields } = await response.json();
-    const url = `https://res.cloudinary.com/${mediaConfig.cloudName}/image/upload/v123/${fields.public_id}.jpg`;
-    assert.equal((await realMedia({ action: 'validate-ad-media', adId, assets: [{ url, scope: 'ad' }] })).status, 200);
-  } finally {
-    process.env.MEDIA_OWNERSHIP_LEGACY_BINDINGS = '[]';
-  }
-});
-
-test('the actual legacy validator accepts only the approved exact historical binding', async () => {
-  const adId = 'qa-historical-ad';
-  const nonce = '12bd795f-df77-48fe-b11b-001122334455';
-  const hash = createHash('sha256').update(adId).digest('hex').slice(0, 24);
-  const mac = createHmac('sha256', mediaConfig.secret).update(JSON.stringify(['ad', adId, nonce])).digest('hex').slice(0, 32);
-  const publicId = `cityeve-managed/v2/ad/${hash}/${nonce}-${mac}`;
-  const url = `https://res.cloudinary.com/${mediaConfig.cloudName}/image/upload/v123/${publicId}.jpg`;
-  const body = { action: 'validate-ad-media', adId, assets: [{ url, scope: 'ad' }] };
-  assert.equal((await realMedia(body)).status, 422);
-  process.env.MEDIA_OWNERSHIP_LEGACY_BINDINGS = JSON.stringify([{ cloudName: mediaConfig.cloudName, type: 'image', publicId, scope: 'ad', ownerId: adId }]);
-  try {
-    assert.equal((await realMedia(body)).status, 200);
-    assert.equal((await realMedia({ ...body, adId: 'forged-owner' })).status, 422);
-  } finally { process.env.MEDIA_OWNERSHIP_LEGACY_BINDINGS = '[]'; }
+test('new uploads use V3 and non-V3 media is rejected', async () => {
+  const adId = 'qa-new-image';
+  const response = await realMedia({ action: 'sign-lifecycle-upload', scope: 'ad', adId, resourceType: 'image' });
+  assert.equal(response.status, 200, await response.clone().text());
+  const { fields } = await response.json();
+  assert.ok(fields.public_id.startsWith('cityeve-managed/v3/ad/'));
+  const validate = (id, publicId) => realMedia({ action: 'validate-ad-media', adId: id, assets: [{
+    url: 'https://res.cloudinary.com/' + mediaConfig.cloudName + '/image/upload/v123/' + publicId + '.jpg', scope: 'ad'
+  }] });
+  assert.equal((await validate(adId, fields.public_id)).status, 200);
+  assert.equal((await validate('different-ad', fields.public_id)).status, 422);
+  assert.equal((await validate(adId, 'cityeve-managed/v2/ad/old')).status, 422);
 });
 
 test('the actual media endpoint rejects uploads without an ownership key and unverified administrator deletion', async () => {
@@ -408,11 +391,10 @@ test('the actual media endpoint rejects uploads without an ownership key and unv
   assert.equal((await realMedia({ url: forgedUrl }, 'admin')).status, 403);
 });
 
-test('verified legacy deletion uses rotated Cloudinary credentials through the shared provider adapter', async () => {
-  const adId = 'qa-approved-historical-delete';
-  const publicId = 'cityeve-managed/ad/12bd795f-df77-48fe-b11b-001122334455-00112233445566778899aabbccddeeff';
-  const url = `https://res.cloudinary.com/${mediaConfig.cloudName}/image/upload/v123/${publicId}.jpg`;
-  process.env.MEDIA_OWNERSHIP_LEGACY_BINDINGS = JSON.stringify([{ cloudName: mediaConfig.cloudName, type: 'image', publicId, scope: 'ad', ownerId: adId }]);
+test('V3 deletion uses rotated Cloudinary credentials through the shared provider adapter', async () => {
+  const adId = 'qa-v3-delete';
+  const url = mediaFor(adId);
+  const publicId = parseCloudinaryAsset(url, mediaConfig.cloudName).publicId;
   process.env.CLOUDINARY_API_SECRET = 'qa-rotated-provider-secret';
   const originalDestroy = cloudinary.uploader.destroy;
   let calls = 0;
@@ -430,7 +412,6 @@ test('verified legacy deletion uses rotated Cloudinary credentials through the s
   } finally {
     cloudinary.uploader.destroy = originalDestroy;
     process.env.CLOUDINARY_API_SECRET = mediaConfig.secret;
-    process.env.MEDIA_OWNERSHIP_LEGACY_BINDINGS = '[]';
   }
 });
 

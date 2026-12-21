@@ -1,10 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { collectMediaAudit, inspectMediaAudit, canAuditMediaOwnership } from '../api/_lib/mediaOwnershipAudit.js';
+import { makeAdMediaPublicId } from '../api/_lib/lifecycleMedia.js';
 const doc = (id, data) => ({ id, data: () => data });
 const url = 'https://res.cloudinary.com/demo/video/upload/v1795360168/old.mp4';
 const thumb = url.replace('.mp4', '.jpg');
-const config = { cloudName: 'demo', legacyBindings: [] };
+const config = { cloudName: 'demo', ownershipSecret: 'qa-independent-media-test-key-0123456789' };
 const records = () => ({ events: [doc('ev-1', { adSubmissionId: 'sub-1', creatorId: 'owner', mediaUrl: url, thumbnailUrl: thumb })],
   ad_submissions: [doc('sub-1', { advertiserId: 'owner', mediaUrl: url, eventData: { id: 'ev-1', thumbnailUrl: thumb } })], ad_change_requests: [], bookings: [] });
 test('inventory deduplicates the video and thumbnail and does not approve a legacy candidate', () => {
@@ -47,8 +48,12 @@ test('only the verified configured owner can audit on preview or production', ()
   assert.equal(canAuditMediaOwnership({ email: 'other@example.test', email_verified: true, isAdmin: true }, 'owner@example.test', 'production'), false);
   assert.equal(canAuditMediaOwnership(actor, '', 'production'), false);
 });
-test('existing legacy binding is reported without writing anything', () => {
-  const binding = { cloudName: 'demo', type: 'video', publicId: 'old', scope: 'ad', ownerId: 'sub-1' };
-  const result = collectMediaAudit(records(), { ...config, legacyBindings: [binding] });
+test('V3 video and thumbnail are verified together without writes', () => {
+  const id = makeAdMediaPublicId('ad', 'sub-1', config.ownershipSecret, undefined, 'video');
+  const video = url.replace('old.mp4', id + '.mp4');
+  const result = collectMediaAudit({ ...records(), events: [], ad_submissions: [
+    doc('sub-1', { advertiserId: 'owner', mediaUrl: video, thumbnailUrl: video.replace('.mp4', '.jpg') })
+  ] }, config);
+  assert.equal(result.items.length, 1);
   assert.equal(result.items[0].status, 'ALREADY_VERIFIED');
 });

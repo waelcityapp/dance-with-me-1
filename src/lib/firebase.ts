@@ -236,12 +236,11 @@ export function subscribeToEvents(
  */
 type AdMediaFields = Partial<Pick<AdSubmission, 'mediaUrl' | 'thumbnailUrl' | 'receiptImage' | 'receiptUrl'>>;
 
-export async function validateAdMedia(adId: string, records: AdMediaFields[], skip: string[] = []) {
-  const trusted = new Set(skip);
+export async function validateAdMedia(adId: string, records: AdMediaFields[]) {
   const assets = records.flatMap(record => [
     ...[record.mediaUrl, record.thumbnailUrl].filter(Boolean).map(url => ({ url, scope: 'ad' })),
     ...[record.receiptImage, record.receiptUrl].filter(Boolean).map(url => ({ url, scope: 'ad-receipt' })),
-  ]).filter(item => !trusted.has(item.url || ''));
+  ]);
   if (!assets.length) return;
   const user = auth.currentUser;
   if (!user) throw new Error('UNAUTHENTICATED');
@@ -314,8 +313,7 @@ export async function saveEventToFirestore(event: DanceEvent, options: {
         if (expectedEvent && (expectedEvent.edition !== (previewEditionMode ? current.previewEdition || current.edition : current.edition)
           || adContentChanged(expectedEvent, current))) throw new Error('AD_CONTENT_CHANGED');
         if (event.mediaUrl !== current.mediaUrl || event.thumbnailUrl !== current.thumbnailUrl) {
-          await validateAdMedia(current.adSubmissionId || current.archiveSubmissionId || eventId, [event],
-            [current.mediaUrl, current.thumbnailUrl].filter(Boolean));
+          await validateAdMedia(current.adSubmissionId || current.archiveSubmissionId || eventId, [event]);
         }
         const schedule = editSchedule ? sanitizeForFirestore({ eventDate, eventStartTime, eventEndDate, eventEndTime, endDate }) : {};
         const changed = Object.entries(schedule).some(([key, value]) => current[key] !== value);
@@ -642,11 +640,8 @@ export async function saveAdSubmissionToFirestore(submission: AdSubmission, expe
         throw new Error('INVALID_AD_END_DATE');
       }
       const records = [submission, ...(submission.eventData ? [submission.eventData] : [])];
-      const previous = [current?.mediaUrl, current?.thumbnailUrl, current?.receiptImage, current?.receiptUrl,
-        current?.eventData?.mediaUrl, current?.eventData?.thumbnailUrl].filter((url): url is string => Boolean(url));
       if (submission.adMediaPolicyVersion === 2 && !submission.mediaUrl) throw new Error('AD_MEDIA_REQUIRED');
-      // Historic links can stay on the same ad. Any newly supplied asset is checked against this ID.
-      if (current || submission.adMediaPolicyVersion === 2) await validateAdMedia(subId, records, previous);
+      await validateAdMedia(subId, records);
       const changesContent = !current || adContentChanged(current, submission) || adContentChanged(current.eventData, submission.eventData);
       const content = changesContent ? submissionAdContent(submission, submission.contentLangMode ?? null) : {};
       tx.set(docRef, sanitizeForFirestore({

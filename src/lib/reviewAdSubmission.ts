@@ -151,12 +151,7 @@ export async function reviewAdSubmission(
     const content = submissionAdContent(request);
     if (expected.kind === 'new' && (hasAdPublicationIdentity(request) || options.linkedEventId)) throw new Error('AD_PUBLICATION_LINK_REVIEW_REQUIRED');
     const assets = [request, ...(request.eventData ? [request.eventData] : [])];
-    if (request.adMediaPolicyVersion === 2) await validateAdMedia(request.id, assets);
-    else {
-      const bound = (url?: string) => url && /\/cityeve-managed\/v[23]\//.test(url) ? url : undefined;
-      await validateAdMedia(request.id, assets.map(asset => ({ mediaUrl: bound(asset.mediaUrl), thumbnailUrl: bound(asset.thumbnailUrl),
-        receiptImage: 'receiptImage' in asset ? bound(asset.receiptImage) : undefined })));
-    }
+    await validateAdMedia(request.id, assets);
 
     const existingId = options.linkedEventId || (expected.kind === 'media-edit' ? request.eventData?.id : undefined);
     const eventId = existingId || newEventId;

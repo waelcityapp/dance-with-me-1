@@ -58,20 +58,9 @@ export function makeAdMediaPublicId(scope, adId, ownershipSecret, nonce = random
   return makeMediaPublicId('ad', scope, adId, ownershipSecret, nonce, resourceType);
 }
 
-export const isAdBoundMedia = asset => asset?.kind === 'cloudinary' &&
-  (asset.publicId.startsWith('cityeve-managed/v2/') || asset.publicId.startsWith(`${mediaVersion}ad/`));
-
-// The server-controlled list must come from independently verified historical evidence.
-// An old Cloudinary HMAC, an incoming URL, or an editable document cannot add an entry.
-function trustedLegacyBinding(asset, scope, owner, config) {
-  return Array.isArray(config?.legacyBindings) && config.legacyBindings.some(entry =>
-    entry.cloudName === asset.cloudName && entry.type === asset.type && entry.publicId === asset.publicId
-    && entry.scope === scope && entry.ownerId === owner);
-}
-
 function ownsMedia(asset, binding, scope, owner, config) {
   if (asset?.kind !== 'cloudinary' || !scopes.has(scope) || !owner || asset.cloudName !== config?.cloudName) return false;
-  if (!asset.publicId.startsWith(mediaVersion)) return trustedLegacyBinding(asset, scope, owner, config);
+  if (!asset.publicId.startsWith(mediaVersion)) return false;
   const secret = config.ownershipSecret;
   if (typeof secret !== 'string' || secret.length < 32 || secret === config.secret) return false;
   const nonce = asset.publicId.match(/\/([a-f0-9-]{36})-[a-f0-9]{32}$/)?.[1];
@@ -86,29 +75,12 @@ export function isOwnedAsset(asset, scope, owner, config) {
   return ownsMedia(asset, 'owner', scope, owner, config);
 }
 
-let cachedLegacyJson;
-let cachedLegacyBindings;
-function legacyBindingsFromEnvironment() {
-  const raw = process.env.MEDIA_OWNERSHIP_LEGACY_BINDINGS || '[]';
-  if (raw === cachedLegacyJson) return cachedLegacyBindings;
-  let entries;
-  try { entries = JSON.parse(raw); } catch { throw new Error('MEDIA_LEGACY_BINDINGS_INVALID'); }
-  if (!Array.isArray(entries) || entries.some(entry => !entry || !scopes.has(entry.scope)
-    || !['image', 'video'].includes(entry.type)
-    || ['cloudName', 'publicId', 'ownerId'].some(key => typeof entry[key] !== 'string' || !entry[key].trim())
-    || entry.publicId.startsWith(mediaVersion))) throw new Error('MEDIA_LEGACY_BINDINGS_INVALID');
-  cachedLegacyJson = raw;
-  cachedLegacyBindings = entries;
-  return entries;
-}
-
 export function cloudinarySettings() {
   const config = {
     cloudName: process.env.CLOUDINARY_CLOUD_NAME || process.env.VITE_CLOUDINARY_CLOUD_NAME,
     apiKey: process.env.CLOUDINARY_API_KEY || process.env.VITE_CLOUDINARY_API_KEY,
     secret: process.env.CLOUDINARY_API_SECRET || process.env.VITE_CLOUDINARY_API_SECRET,
     ownershipSecret: process.env.MEDIA_OWNERSHIP_SECRET,
-    get legacyBindings() { return legacyBindingsFromEnvironment(); },
   };
   if (config.ownershipSecret && (config.ownershipSecret.length < 32 || config.ownershipSecret === config.secret)) {
     throw new Error('MEDIA_OWNERSHIP_CONFIG_INVALID');

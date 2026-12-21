@@ -138,7 +138,7 @@ export async function resolvePurgeMedia(files, allowedPaths, getReferences, conf
   };
   for (const file of files) {
     const asset = parseCloudinaryAsset(file.url, config.cloudName);
-    const strict = file.strict === true || asset.kind === 'cloudinary' || /\/cityeve-managed\/v[23]\//.test(String(file.url));
+    const strict = file.strict === true || asset.kind === 'cloudinary' || /\/cityeve-managed\/v[0-9]+\//.test(String(file.url));
     if (asset.kind === 'none' || (asset.kind === 'inline' && !strict)) continue;
     if (asset.kind !== 'cloudinary') {
       const reason = asset.kind === 'protected' ? 'AD_ASSET_PROTECTED'
