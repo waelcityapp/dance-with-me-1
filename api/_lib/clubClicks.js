@@ -39,8 +39,8 @@ export async function recordClick(req, res, auth, db) {
       let actor;
       try { actor = await auth().verifyIdToken(token, true); }
       catch { return res.status(401).end(); }
-      const profile = (await db().collection('users').doc(actor.uid).get()).data();
       if (actor.email_verified === true && actor.email?.trim().toLowerCase() === clubOwnerEmail()) return res.status(204).end();
+      const profile = (await db().collection('users').doc(actor.uid).get()).data();
       if (!profile || profile.isSuspended || isAdminProfile(actor, profile)) return res.status(204).end();
       identity = 'user:' + actor.uid;
       name = String(profile.name || actor.name || '').trim().slice(0, 100);
@@ -107,7 +107,18 @@ async function saveVisit(body, res, db, key, name, now) {
   res.status(204).end();
 }
 
-export async function marketing(range,res,db) {
+// Public attribution only. This value never authorizes access.
+export function ownerLink(uid) {
+  const hex=createHash('sha256').update('elite:referral:v1:'+uid).digest('hex');
+  return [hex.slice(0,8),hex.slice(8,12),hex.slice(12,16),hex.slice(16,20),hex.slice(20,32)].join('-');
+}
+
+export async function marketing(range,res,db,ownerUid) {
+  const ownerRef=ownerLink(ownerUid);
+  const unique=new Set(), accounts=new Map();
+  const channelsForOwner=channels.slice(1,6);
+  const breakdown=new Map(channelsForOwner.map(channel=>[channel,{visits:0,keys:new Set()}]));
+  let visitsFromOwner=0;
   const from = startDay(range,Date.now());
   if (from===null) return res.status(400).end();
   const visits = records(db,'visits');
@@ -132,7 +143,16 @@ export async function marketing(range,res,db) {
       codes.set(row.code,row);
       person(row).sent+=row.sent;
     }
-    if (row.ref) {
+    if (row.ref === ownerRef) {
+      const group=breakdown.get(row.source);
+      if(group){
+        group.visits++;
+        group.keys.add(row.key);
+        visitsFromOwner++;
+        unique.add(row.key);
+        if(row.name!==null) accounts.set(row.key,{name:row.name,visits:(accounts.get(row.key)?.visits||0)+1});
+      }
+    } else if (row.ref) {
       if(!refs.has(row.ref)) refs.set(row.ref,[]);
       refs.get(row.ref).push(row.key);
     }
@@ -149,6 +169,7 @@ export async function marketing(range,res,db) {
     const count=keys.filter(key=>key!==row.key).length;
     if(count) person(row).visits+=count;
   }
-  return res.status(200).json({total,sources,shares,copies,sent,seconds:total?Math.round(seconds/total):0,
+  return res.status(200).json({ownerShares:{visits:visitsFromOwner,unique:unique.size,accounts:[...accounts.values()].sort((a,b)=>b.visits-a.visits),
+    channels:[...breakdown].map(([channel,g])=>({channel,visits:g.visits,unique:g.keys.size}))},total,sources,shares,copies,sent,seconds:total?Math.round(seconds/total):0,
     sections:sections.map(set=>set.size),people:[...people.values()].sort((a,b)=>b.visits-a.visits)});
 }

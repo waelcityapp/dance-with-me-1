@@ -64,7 +64,7 @@ export default function ClubStats({ en }: { en: boolean }) {
   </section>;
 }
 
-type Report={total:number;sources:Record<string,number>;sections:number[];shares:number;copies:number;sent:number;seconds:number;people:{name:string;sent:number;visits:number}[]};
+type Report={ownerShares:{visits:number;unique:number;accounts:{name:string;visits:number}[];channels:{channel:string;visits:number;unique:number}[]};total:number;sources:Record<string,number>;sections:number[];shares:number;copies:number;sent:number;seconds:number;people:{name:string;sent:number;visits:number}[]};
 function Marketing({en,data:d}:{en:boolean;data:Report}){
   const t=(ar:string,eng:string)=>en?eng:ar;
   const channels:Record<string,string>={cityeve:'CityEve',whatsapp:'WhatsApp',facebook:'Facebook',instagram:'Instagram',copy:t('نسخ الرابط','Copied link'),share:t('مشاركة عامة','Other apps'),search:t('محركات البحث','Search engines'),direct:t('مباشر أو غير معروف','Direct or unknown')};
@@ -78,6 +78,20 @@ function Marketing({en,data:d}:{en:boolean;data:Report}){
   return <>
     <div className="grid grid-cols-2 gap-2 text-center">{[t('الزيارات','Visits'),t('متوسط التصفح بالثواني','Mean visible seconds')].map((label,i)=>
       <div key={label} className="rounded-xl bg-black/20 p-3 text-sm">{label}<strong className="block text-2xl text-[#efca81]">{i?d.seconds:d.total}</strong></div>)}</div>
+    <section className="my-5 rounded-2xl border border-[#efca81]/50 bg-black/20 p-4">
+      <h3 className="mb-3 font-bold text-[#ffe4a8]">{t('نتائج مشاركات الإدارة','Admin referrals')}</h3>
+      <table className="w-full text-center text-sm">
+        <thead><tr><th className="text-start">{t('القناة','Channel')}</th><th>{t('الزيارات','Visits')}</th><th>{t('زوار فريدون','Unique visitors')}</th></tr></thead>
+        <tbody>{d.ownerShares.channels.map(row=><tr key={row.channel} className="border-t border-white/10">
+          <td className="py-2 text-start">{channels[row.channel]}</td><td>{row.visits}</td><td>{row.unique}</td>
+        </tr>)}</tbody>
+        <tfoot className="border-t border-[#efca81]/40 font-bold text-[#ffe4a8]"><tr><td className="pt-2 text-start">{t('الإجمالي','Total')}</td><td>{d.ownerShares.visits}</td><td>{d.ownerShares.unique}</td></tr></tfoot>
+      </table>
+      <p className="my-3 text-xs leading-5 text-white/80">{t('ضمن إجمالي زيارات الموقع. بنحسب كل حساب أو متصفح مرة واحدة في الإجمالي حتى لو دخل من أكتر من قناة.','Included in site visits. Each account or guest browser counts once across all channels.')}</p>
+      <details><summary className="cursor-pointer text-sm">{t('الحسابات المسجّلة التي زارت من روابطك','Signed-in visitors from your links')} ({d.ownerShares.accounts.length})</summary>
+        <div className="max-h-52 overflow-auto">{d.ownerShares.accounts.map((a,i)=><div key={i} className="flex justify-between gap-2 py-2 text-sm"><bdi className="break-all">{a.name||t('بدون اسم','Unnamed')}</bdi><span>{a.visits} {t('زيارة','visits')}</span></div>)}</div>
+      </details>
+    </section>
     {group(t('مصادر الزيارات','Visit sources'),Object.entries(channels).map(([k,v])=>[v,d.sources[k]]))}
     {group(t('المشاركة','Sharing'),[[t('فتح قائمة المشاركة','Share menu opens'),d.shares],[t('إجراءات المشاركة والنسخ','Share and copy actions'),d.sent],[t('منها نسخ ناجح','Successful copies'),d.copies],[t('زيارات من قنوات المشاركة','Visits via sharing channels'),referred]])}
     {group(t('المهتمون بكل قسم','Visitors by interest'),[[t('عضوية الأفراد','Individuals'),d.sections[0]],[t('المؤسسات ومنظمو الفعاليات','Organizations and events'),d.sections[2]],[t('عرض بطاقات العضوية','Membership cards'),d.sections[1]]])}

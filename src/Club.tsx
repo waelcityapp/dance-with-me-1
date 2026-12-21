@@ -1,3 +1,4 @@
+import { OwnerShare } from './ShareElite';
 import { AppProvider, useApp } from './context/AppContext';
 import { Header } from './components/navbar/Header';
 import { NotificationsModal } from './components/modals/NotificationsModal';
@@ -26,7 +27,7 @@ function EliteLayout() {
   const login=()=>window.location.assign('/login?lang='+lang);
   return <div dir={lang==='ar'?'rtl':'ltr'} lang={lang}>
     <Header elite verifiedOwner={access.owner} onOpenNotifications={()=>setBell(true)} onOpenAuth={login} onOpenInstallModal={()=>setInstall(true)}/>
-    <ClubContent en={lang==='en'} {...access}/>
+    <OwnerShare.Provider value={access.pending && !access.failed ? null : access.referral}><ClubContent en={lang==='en'} {...access}/></OwnerShare.Provider>
     <NotificationsModal isOpen={bell} onClose={()=>setBell(false)}/>
     <PwaInstallModal isOpen={install} onClose={()=>setInstall(false)}/>
     <GuestAlertModal isOpen={guestAlertState.isOpen} reason={guestAlertState.reason} onClose={closeGuestAlert} onOpenAuth={login}/>
@@ -37,7 +38,7 @@ function EliteLayout() {
 }
 
 function useEliteAccess() {
-  const [ownerUid, setOwnerUid] = useState<string | null>();
+  const [verified, setVerified] = useState<{uid:string; referral:string} | null>();
   const [failed, setFailed] = useState(false);
   useEffect(() => {
     document.title = 'CityEve Elite';
@@ -45,8 +46,8 @@ function useEliteAccess() {
     const stop = onAuthStateChanged(auth, async user => {
       const request = ++version;
       setFailed(false);
-      setOwnerUid(undefined);
-      if (!user) return setOwnerUid(null);
+      setVerified(undefined);
+      if (!user) return setVerified(null);
       const current = () => request === version && auth.currentUser === user;
       try {
         const token = await user.getIdToken(true);
@@ -56,7 +57,7 @@ function useEliteAccess() {
         });
         if (!response.ok && response.status !== 403) throw Error();
         const data = response.ok ? await response.json() : null;
-        if (current()) setOwnerUid(data?.title ? user.uid : null);
+        if (current()) setVerified(data?.title ? {uid:user.uid,referral:data.referral} : null);
       } catch {
         if (current()) setFailed(true);
       }
@@ -72,8 +73,8 @@ function useEliteAccess() {
     };
   }, []);
 
-  const owner = !failed && ownerUid && ownerUid === auth.currentUser?.uid ? ownerUid : undefined;
-  return {owner, failed, pending:ownerUid === undefined};
+  const owner = !failed && verified && verified.uid === auth.currentUser?.uid ? verified.uid : undefined;
+  return {owner, failed, pending:verified === undefined, referral:owner ? verified?.referral : undefined};
 }
 
 function ClubContent({en,owner,failed,pending}:{en:boolean} & ReturnType<typeof useEliteAccess>) {

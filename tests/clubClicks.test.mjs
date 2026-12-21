@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { handleClub } from '../api/_lib/handlers/club.js';
-import { startDay } from '../api/_lib/clubClicks.js';
+import { ownerLink, startDay } from '../api/_lib/clubClicks.js';
 
 test('Cairo calendar rolls over on Saturday and the first of the month', () => {
   const time = Date.parse('2026-12-18T22:05:00Z');
@@ -67,4 +67,15 @@ test('club counts separate browsers and accounts and restricts reports to owner'
   assert.equal(report.sources.copy,1);
   assert.deepEqual(report.sections,[1,1,1]);
   assert.deepEqual(report.people,[{name:'member',sent:1,visits:1}]);
+  const incoming={...visit,ref:ownerLink('owner'),source:'whatsapp',code:null,sent:0,shares:0,copies:0};
+  for(const uid of ['owner','admin','visitor','visitor'])await call(uid,null,incoming);
+  await call('visitor',null,{...incoming,id:crypto.randomUUID(),source:'facebook'});
+  await call(null,null,{...incoming,id:crypto.randomUUID()});
+  const after=(await call('owner',null,null,'all')).data;
+  assert.equal(after.total,5);
+  assert.deepEqual(after.people,report.people);
+  assert.equal(after.ownerShares.visits,3);
+  assert.equal(after.ownerShares.unique,2);
+  assert.deepEqual(after.ownerShares.accounts,[{name:'visitor',visits:2}]);
+  assert.deepEqual(after.ownerShares.channels[0],{channel:'whatsapp',visits:2,unique:2});
 });

@@ -1,4 +1,4 @@
-import { clubOwnerEmail, recordClick, reportClicks, marketing } from '../clubClicks.js';
+import { ownerLink, clubOwnerEmail, recordClick, reportClicks, marketing } from '../clubClicks.js';
 import { admin, getAdminApp, getAdminDb } from '../firebaseAdmin.js';
 
 export default function club(req, res) {
@@ -22,10 +22,10 @@ export async function handleClub(req, res, auth, db) {
     if (owner.uid !== actor.uid || !owner.emailVerified || owner.disabled) return res.status(403).end();
     const profile = await db().collection('users').doc(actor.uid).get();
     if (!profile.exists || profile.data()?.isSuspended) return res.status(403).end();
-    if (req.query?.marketing !== undefined) return await marketing(req.query.marketing,res,db);
+    if (req.query?.marketing !== undefined) return await marketing(req.query.marketing,res,db,actor.uid);
     if (req.query?.range !== undefined) return reportClicks(req.query.range, res, db);
     return res.status(200).json({
-      title: 'CityEve Elite',
+      title: 'CityEve Elite', referral: ownerLink(actor.uid),
       ar: 'شبكة ثقة متبادلة بين الأشخاص والأماكن، تقوم على الهوية الموثّقة والمسؤولية المشتركة.',
       en: 'A network of trust between people and places, built on verified identity and shared accountability.',
     });
