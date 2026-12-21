@@ -1,6 +1,7 @@
 import React from 'react';
+import { createPortal } from 'react-dom';
 import { motion, AnimatePresence } from 'motion/react';
-import { X, ZoomIn, Download, Share2 } from 'lucide-react';
+import { X, ZoomIn } from 'lucide-react';
 import { useApp } from '../../context/AppContext';
 
 interface EventImageLightboxModalProps {
@@ -24,10 +25,11 @@ export const EventImageLightboxModal: React.FC<EventImageLightboxModalProps> = (
 
   const title = lang === 'ar' ? titleAr || 'عرض الصورة' : titleEn || 'Image Preview';
 
-  return (
+  // Escape the card's transforms and clipping so the overlay uses the viewport.
+  return createPortal(
     <AnimatePresence>
       <div 
-        className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6 bg-black/95 backdrop-blur-xl animate-fade-in select-none"
+        className="fixed inset-0 z-[200] flex items-center justify-center sm:p-6 bg-black/95 backdrop-blur-xl animate-fade-in select-none"
         onClick={onClose}
       >
         {/* Top Control Bar */}
@@ -57,7 +59,7 @@ export const EventImageLightboxModal: React.FC<EventImageLightboxModalProps> = (
           animate={{ opacity: 1, scale: 1 }}
           exit={{ opacity: 0, scale: 0.92 }}
           transition={{ type: 'spring', damping: 25, stiffness: 300 }}
-          className="relative max-w-5xl max-h-[88vh] w-full h-full flex items-center justify-center p-2"
+          className="relative max-w-5xl max-h-[88vh] w-full h-full flex items-center justify-center sm:p-2"
           onClick={(e) => e.stopPropagation()}
         >
           <img
@@ -67,6 +69,7 @@ export const EventImageLightboxModal: React.FC<EventImageLightboxModalProps> = (
           />
         </motion.div>
       </div>
-    </AnimatePresence>
+    </AnimatePresence>,
+    document.body
   );
 };
