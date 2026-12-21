@@ -1,7 +1,7 @@
 import EliteCards, { GoldSample } from './EliteCards';
 import ShareElite from './ShareElite';
 import { useEffect, useState } from 'react';
-import { ShieldCheck, Search, Star, MapPin, BadgeCheck, ChevronDown } from 'lucide-react';
+import { ShieldCheck, Search, Star, MapPin, BadgeCheck, ChevronDown, Users } from 'lucide-react';
 
 const sectionIds = ['individuals', 'membership', 'organizations'];
 function currentSection() {
@@ -126,18 +126,40 @@ export default function ClubHome({ en, owner }: { en: boolean; owner: boolean })
           </article>)}
         </div>
         {!places.length && <p className="py-8 text-center">{t('مفيش نتائج في الدليل التجريبي.','No matches in this sample directory.')} <button className="underline" onClick={()=>search('')}>{t('عرض الكل','Show all')}</button></p>}
-      </> : <section className={"mt-6 space-y-4 leading-8 "+(tab===1?"mx-auto max-w-4xl":"max-w-3xl")}>
-        <h2 className={'text-2xl font-bold '+gold}>{tab===1?t('عضويتك وسجل الزيارات','Membership and visits'):t('انضم بمكانك إلى CityEve Elite','Bring your venue to CityEve Elite')}</h2>
-        {tab===1 ? <>
+      </> : tab===1 ? <section className="mx-auto mt-6 max-w-4xl space-y-4 leading-8">
+          <h2 className={'text-2xl font-bold '+gold}>{t('عضويتك وسجل الزيارات','Membership and visits')}</h2>
           <EliteCards en={en}/>
           <p>{t('عضوية CityEve Elite منفصلة عن حساب CityEve. الانضمام يتطلب اسمك الحقيقي وصورة شخصية حديثة. عند الدخول، يطابق موظف المكان صورتك برقم العضوية.','Elite membership requires a real name and recent photo, separate from your CityEve account. Staff check your photo against your membership number.')}</p>
           <p>{t('فئة عضويتك بتحدد الدعوات المتاحة ليك. تقييم الثقة ومراجعة الشكاوى مستقلين عن قيمة الاشتراك.','Your tier determines invitations. Trust ratings and complaint reviews are independent of your subscription.')}</p>
           <p className="rounded-2xl border border-[#efca81]/35 bg-[#efca81]/5 px-4 py-3 text-center text-lg font-bold text-[#ffda88]">{t('جميع الامتيازات والأسعار قريبًا','All benefits and prices coming soon')}</p>
-        </> : <>
-          <p>{t('بعد مراجعة المكان وتفعيل اشتراكه، يقدر فريق الاستقبال يتحقق من العضوية ويسجّل الزيارة. العضو يقيّم المكان، والمكان يقدر يرفع بلاغ مرتبط بالزيارة للإدارة.','Once the venue is approved and subscribed, staff can verify memberships and record visits. Members review the venue and staff can submit a visit-specific report.')}</p>
-          <p>{t('الإدارة بتراجع البلاغ وبتسمع رد الطرفين قبل اتخاذ قرار.','CityEve Elite reviews reports and hears both sides before deciding.')}</p>
-        </>}
-
+      </section> : <section className="mt-6 space-y-5">
+        <div className="grid overflow-hidden rounded-3xl border border-[#efca81]/30 bg-gradient-to-bl from-[#702238] to-[#2e0b18] md:grid-cols-2">
+          <div className="self-center p-6 lg:p-10">
+            <p className={'mb-3 font-bold '+gold}>{t('عضوية المؤسسات ومنظّمي الفعاليات','Membership for venues and event organizers')}</p>
+            <h1 className="text-3xl font-bold leading-relaxed lg:text-4xl lg:leading-relaxed">{t('ثقة ضيوفك بتبدأ قبل ما يوصلوا','Guest trust starts before arrival')}</h1>
+            <p className="mt-4 leading-8 text-[#f9e3df]">{t('سواء بتدير مطعم أو بتنظّم حفلة، ضيوفك هيقدروا يتعرّفوا على نشاطك برقم عضويتك ويشوفوا تجارب اللي سبقوهم. وعند الدخول، فريقك هيقدر يتأكد من عضوية كل ضيف مع احترام خصوصيته.','Whether you run a restaurant or organize concerts, guests will be able to look you up by membership number and read about past visits. At the door, your team will be able to check each guest’s membership while respecting their privacy.')}</p>
+          </div>
+          <img src="/elite-jazz.webp" alt={t('فرقة جاز في حفل خاص','A jazz band at a private event')} className="aspect-video w-full object-cover md:h-full md:aspect-auto"/>
+        </div>
+        <div className="grid gap-4 sm:grid-cols-2">
+            {([
+              [Star,t('سمعة مكانك من تجربة ضيوفك','Your venue through your guests’ eyes'),t('هيظهر تقييم الزوّار جنب مراجعة إدارة Elite المستقلة، عشان الضيف يقدر يقارن جودة الخدمة والنظافة والالتزام بالأسعار المعلنة.','Guest ratings will appear alongside an independent Elite review covering service, cleanliness and whether prices match what you advertise.')],
+              [Users,t('اسمك كمنظّم يفضل معاك','Your reputation follows your events'),t('حتى لو كل حفلة في مكان مختلف، الجمهور هيقدر يبحث برقم عضويتك كمنظّم ويعرف مدى التزامك بالمواعيد والتفاصيل المعلنة.','Even when the venue changes, guests will be able to look up your organizer number and see how closely past events matched advertised times and details.')],
+              [BadgeCheck,t('استقبال يحترم الخصوصية','Private check-in'),t('فريق الاستقبال هيطابق صورة الضيف برقم عضويته ويسجّل الزيارة من غير ما يطلب حساباته على مواقع التواصل.','Staff will match the guest’s photo to their membership number and record the visit without asking for social media profiles.')],
+              [ShieldCheck,t('حق الرد للطرفين','Both sides get a say'),t('لو حصل خلاف، هتقدر ترفع بلاغ مرتبط بالزيارة. إدارة Elite هتراجع التفاصيل وتسمع منك ومن الضيف قبل ما تاخد قرار.','If a dispute arises, you’ll be able to report it against the visit. Elite will hear from you and the guest before making a decision.')],
+            ] as const).map(([Icon,title,body],i)=><article key={i} className="rounded-2xl border border-white/10 bg-[#371320] p-5 sm:p-6">
+              <span className={'mb-3 inline-flex rounded-xl bg-[#efca81]/10 p-3 '+gold}><Icon size={22}/></span>
+              <h2 className={'text-lg font-bold '+gold}>{title}</h2>
+              <p className="mt-2 text-sm leading-7 text-[#f9e3df]">{body}</p>
+            </article>)}
+          </div>
+          <div className="grid gap-4 rounded-2xl border border-[#efca81]/25 bg-[#efca81]/5 p-5 sm:grid-cols-[1fr_auto] sm:items-center sm:p-6">
+            <div>
+              <h2 className={'text-lg font-bold '+gold}>{t('شراكة تبدأ بالمراجعة','A partnership starts with a review')}</h2>
+              <p className="mt-1 text-sm leading-7 text-[#f9e3df]">{t('تخضع المؤسسات والمنظمون لمراجعة قبل الانضمام. تفاصيل الاشتراك والمزايا وآلية التقديم ستُعلن عند اكتمال التأسيس.','Organizations and event organizers are reviewed before joining. Membership details, benefits and application steps will be announced once the service is ready.')}</p>
+            </div>
+            <span className="whitespace-nowrap rounded-full border border-[#efca81]/40 px-4 py-2 text-sm font-bold text-[#ffda88]">{t('التفاصيل قريبًا','Details coming soon')}</span>
+          </div>
       </section>}
       </>}
     </div>
