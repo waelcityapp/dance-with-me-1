@@ -49,7 +49,7 @@ export async function openEliteStore(request, root, db, scope) {
     v === null || (v && typeof v === 'object' && !Object.keys(v).length) ? undefined : v));
   if (await read(marker) !== true) {
     const seed = await snapshot();
-    const result = await request(root,'PUT',{...json,'if-match':'null_etag'},JSON.stringify(seed),{print:'silent'});
+    const result = await request(root,'PUT',{...json,'if-match':'null_etag'},JSON.stringify(seed));
     await result.body?.cancel();
     if (scope === 'preview') {
       if (await read('ready') !== true) throw Error('Incomplete preview import');
@@ -68,7 +68,7 @@ export async function openEliteStore(request, root, db, scope) {
           if (current?.verified) break;
           const etag = pending.headers.get('etag');
           if (etag && current?.ready && isDeepStrictEqual(current,normalize(seed))) {
-            const repair = await request(root,'PUT',{...json,'if-match':etag},JSON.stringify(fresh),{print:'silent'});
+            const repair = await request(root,'PUT',{...json,'if-match':etag},JSON.stringify(fresh));
             await repair.body?.cancel();
           }
           throw Error('Elite import mismatch: '+group);
@@ -80,7 +80,7 @@ export async function openEliteStore(request, root, db, scope) {
         if (!confirmed?.verified) {
           const tag = check.headers.get('etag');
           if (!tag || !isDeepStrictEqual(confirmed,normalize(fresh))) throw Error('Elite changed during verification');
-          const verified = await request(root,'PUT',{...json,'if-match':tag},JSON.stringify({...fresh,verified:true}),{print:'silent'});
+          const verified = await request(root,'PUT',{...json,'if-match':tag},JSON.stringify({...fresh,verified:true}));
           await verified.body?.cancel();
         }
         if (await read(marker) !== true) throw Error('Elite verification failed');
@@ -98,7 +98,7 @@ export async function openEliteStore(request, root, db, scope) {
       if (next === current) return current;
       const etag = response.headers.get('etag');
       if (!etag) throw Error('Missing ETag');
-      const write = await request(root+'/'+path,'PUT',{...json,'if-match':etag},JSON.stringify(next),{print:'silent'});
+      const write = await request(root+'/'+path,'PUT',{...json,'if-match':etag},JSON.stringify(next));
       await write.body?.cancel();
       if (write.ok) return next;
       if (write.status !== 412) break;

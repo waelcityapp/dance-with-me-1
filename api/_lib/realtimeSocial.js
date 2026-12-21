@@ -66,7 +66,13 @@ export async function connect(preview) {
       method, headers: { Authorization: 'Bearer ' + config.token, ...headers }, body,
       signal: AbortSignal.timeout(4000), redirect: 'error'
     });
-    if (!response.ok && response.status !== 412) throw Error('RTDB_' + response.status);
+    if (!response.ok && response.status !== 412) {
+      if (response.status === 400 && path.includes('/eliteV1')) {
+        const detail = await response.json().catch(()=>({}));
+        console.warn('Elite request rejected',method,String(detail.error || '').slice(0,100));
+      }
+      throw Error('RTDB_' + response.status);
+    }
     return response;
   }
   if (Date.now() >= checkUntil || check?.area !== area || config.query) {
