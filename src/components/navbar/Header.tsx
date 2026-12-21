@@ -11,6 +11,7 @@ import { motion, AnimatePresence } from 'motion/react';
 
 interface HeaderProps {
   elite?: boolean;
+  verifiedOwner?: string;
   onOpenNotifications: () => void;
   onOpenAuth: () => void;
   onOpenInstallModal?: () => void;
@@ -19,6 +20,7 @@ interface HeaderProps {
 
 export const Header: React.FC<HeaderProps> = ({ 
   elite = false,
+  verifiedOwner,
   onOpenNotifications, 
   onOpenAuth, 
   onOpenInstallModal,
@@ -41,12 +43,12 @@ export const Header: React.FC<HeaderProps> = ({
 
   const [copied, setCopied] = useState(false);
   const [showToolsMenu, setShowToolsMenu] = useState(false);
-  const [eliteOwner, setEliteOwner] = useState('');
+  const [checkedOwner, setEliteOwner] = useState('');
   useEffect(() => {
     setEliteOwner('');
-    if (!showToolsMenu || !user?.isAdmin) return;
+    if (elite || !user?.isAdmin) return;
     let version = 0;
-    const stop = onAuthStateChanged(auth, async actor => {
+    const verify = async (actor: typeof auth.currentUser) => {
       const current = ++version;
       setEliteOwner('');
       if (!actor || actor.uid !== user.id || !actor.emailVerified) return;
@@ -55,9 +57,13 @@ export const Header: React.FC<HeaderProps> = ({
         const response = await fetch('/api/club', {cache:'no-store',headers:{Authorization:'Bearer '+token}});
         if (response.ok && (await response.json()).title && current === version && auth.currentUser === actor) setEliteOwner(actor.uid);
       } catch { /* Keep private links hidden while offline. */ }
-    });
-    return () => {version++; stop();};
-  }, [showToolsMenu, user?.id, user?.isAdmin]);
+    };
+    const stop = onAuthStateChanged(auth, verify);
+    const retry = () => void verify(auth.currentUser);
+    window.addEventListener('online',retry);
+    return () => {version++; stop(); window.removeEventListener('online',retry);};
+  }, [elite, user?.id, user?.isAdmin]);
+  const eliteOwner = elite ? verifiedOwner : checkedOwner;
   const toolsMenuRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {

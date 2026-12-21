@@ -14,20 +14,19 @@ import { auth } from './lib/firebase';
 const ClubAdmin = React.lazy(() => import('./ClubAdmin'));
 const ClubHome = React.lazy(() => import('./ClubHome'));
 
-type Content = { title: string; ar: string; en: string };
-
 export default function Club() {
   return <AppProvider elite><EliteLayout /></AppProvider>;
 }
 
 function EliteLayout() {
+  const access = useEliteAccess();
   const {lang,guestAlertState,closeGuestAlert,isSupportModalOpen,closeSupportModal}=useApp();
   const [bell,setBell]=useState(false);
   const [install,setInstall]=useState(false);
   const login=()=>window.location.assign('/login?lang='+lang);
   return <div dir={lang==='ar'?'rtl':'ltr'} lang={lang}>
-    <Header elite onOpenNotifications={()=>setBell(true)} onOpenAuth={login} onOpenInstallModal={()=>setInstall(true)}/>
-    <ClubContent en={lang==='en'}/>
+    <Header elite verifiedOwner={access.owner} onOpenNotifications={()=>setBell(true)} onOpenAuth={login} onOpenInstallModal={()=>setInstall(true)}/>
+    <ClubContent en={lang==='en'} {...access}/>
     <NotificationsModal isOpen={bell} onClose={()=>setBell(false)}/>
     <PwaInstallModal isOpen={install} onClose={()=>setInstall(false)}/>
     <GuestAlertModal isOpen={guestAlertState.isOpen} reason={guestAlertState.reason} onClose={closeGuestAlert} onOpenAuth={login}/>
@@ -37,8 +36,8 @@ function EliteLayout() {
   </div>;
 }
 
-function ClubContent({en}:{en:boolean}) {
-  const [content, setContent] = useState<Content | null>();
+function useEliteAccess() {
+  const [ownerUid, setOwnerUid] = useState<string | null>();
   const [failed, setFailed] = useState(false);
   useEffect(() => {
     document.title = 'CityEve Elite';
@@ -46,8 +45,8 @@ function ClubContent({en}:{en:boolean}) {
     const stop = onAuthStateChanged(auth, async user => {
       const request = ++version;
       setFailed(false);
-      setContent(undefined);
-      if (!user) return setContent(null);
+      setOwnerUid(undefined);
+      if (!user) return setOwnerUid(null);
       const current = () => request === version && auth.currentUser === user;
       try {
         const token = await user.getIdToken(true);
@@ -57,7 +56,7 @@ function ClubContent({en}:{en:boolean}) {
         });
         if (!response.ok && response.status !== 403) throw Error();
         const data = response.ok ? await response.json() : null;
-        if (current()) setContent(data);
+        if (current()) setOwnerUid(data?.title ? user.uid : null);
       } catch {
         if (current()) setFailed(true);
       }
@@ -73,8 +72,13 @@ function ClubContent({en}:{en:boolean}) {
     };
   }, []);
 
+  const owner = !failed && ownerUid && ownerUid === auth.currentUser?.uid ? ownerUid : undefined;
+  return {owner, failed, pending:ownerUid === undefined};
+}
+
+function ClubContent({en,owner,failed,pending}:{en:boolean} & ReturnType<typeof useEliteAccess>) {
   const admin = /^\/club\/?$/.test(location.pathname) && new URLSearchParams(location.search).get('view') === 'admin';
-  if (admin && !content && (failed || content === undefined)) {
+  if (admin && !owner && (failed || pending)) {
     return <main dir={en?'ltr':'rtl'} className="grid min-h-dvh place-items-center bg-[#290610] text-white">
       <div className="text-center"><ShieldCheck className="mx-auto mb-4 text-[#efca81]"/>
         {failed ? <button onClick={()=>location.reload()}>{en?'Verification failed. Retry':'تعذّر التحقق. حاول تاني'}</button>
@@ -82,6 +86,6 @@ function ClubContent({en}:{en:boolean}) {
     </main>;
   }
   return <React.Suspense fallback={<main className="min-h-dvh bg-[#290610]" />}>
-    {admin && content && !failed ? <ClubAdmin en={en}/> : <ClubHome en={en} owner={!!content && !failed}/>}
+    {admin && owner ? <ClubAdmin en={en}/> : <ClubHome en={en} owner={!!owner}/>}
   </React.Suspense>;
 }
