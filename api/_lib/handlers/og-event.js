@@ -98,6 +98,9 @@ function categoryDirectory(category, lang, title, description, events) {
   return `<main class="category-directory">
     <header class="category-top"><a class="category-brand" href="/${languageQuery(lang)}"><img src="${esc(LOGO)}" alt="" />CityEve</a><a hreflang="${otherLang}" lang="${otherLang}" href="${categoryUrl(category[0],otherLang)}">${en?'العربية':'English'}</a></header>
     <section class="category-intro"><div><h1>${esc(title)}</h1><p>${esc(description)}</p></div><a class="category-cta" href="/?category=${category[1]}${en?'&amp;lang=en':''}">${en?'Browse and book in the app':'التصفح والحجز داخل التطبيق'}</a></section>
+    ${category[0] === 'parties' ? `<p>${en
+      ? 'Exploring Cairo nightlife or looking for parties in Egypt? Check the listing for live music, oriental dance or Latin dance nights before booking.'
+      : 'بتفضّل حفلات الاوبرا ولا حفلات شرقى؟ راجع برنامج السهرة ومكان العرض قبل الحجز. ولو بتحب حفلات رقص لاتيني، شوف تفاصيل حفلات القاهرة وسهرات مصر عشان تلاقي حفلات سالسا وباتشاتا.'}</p>` : ''}
     <nav class="category-nav" aria-label="${en?'Event categories':'أقسام الفعاليات'}">${nav}</nav>
     <section class="category-grid">${cards||`<p>${en?'No published listings are available in this language yet.':'لا توجد إعلانات منشورة في هذا القسم حاليًا.'}</p>`}</section>
   </main>`;
@@ -152,7 +155,9 @@ export default async function handler(req,res,getDb) {
     events.sort((a,b)=>text(a.eventDate).localeCompare(text(b.eventDate)));
     const title = category ? `${category[en?3:2]} | CityEve` : siteTitle(lang);
     const url = category ? categoryUrl(category[0],lang) : `${SITE_URL}/${languageQuery(lang)}`;
-    const description = category ? (en?`Explore published ${category[3].toLowerCase()}, with dates, venues and event details on CityEve.`:`تصفح ${category[2]} المنشورة، واعرف المواعيد والأماكن وتفاصيل كل إعلان على CityEve.`) : siteDescription(lang);
+    const description = category?.[0] === 'parties' ? (en
+      ? "Explore events in Cairo, from opera concerts to salsa and bachata nights. Check dates and venues in Giza, Alexandria and Hurghada."
+      : "بتدور على حفلات اليوم أو حفلات آخر الأسبوع؟ تابع حفلات مصر وسهرات القاهرة، وقارن مواعيد حفلات الجيزة وحفلات اسكندرية وحفلات الغردقة حسب الإعلانات المنشورة.") : category ? (en?`Explore published ${category[3].toLowerCase()}, with dates, venues and event details on CityEve.`:`تصفح ${category[2]} المنشورة، واعرف المواعيد والأماكن وتفاصيل كل إعلان على CityEve.`) : siteDescription(lang);
     const body = category ? categoryDirectory(category,lang,category[en?3:2],description,events) : `<main class="seo-page"><nav><a href="/${languageQuery(lang)}">CityEve</a><a hreflang="${en?'ar':'en'}" href="${en?'/':'/?lang=en'}">${en?'العربية':'English'}</a></nav><h1>${esc(title)}</h1><p>${esc(description)}</p>${directoryNav(lang)}<section class="seo-grid">${events.length?events.map(e=>eventCard(e,lang)).join(''):`<p>${en?'No published listings are available in this language yet.':'لا توجد إعلانات منشورة في هذا القسم حاليًا.'}</p>`}</section></main>`;
     const structured = [{'@context':'https://schema.org','@type':category?'CollectionPage':'WebSite',description,inLanguage:lang,
       ...(category ? {name:title,url} : {name:'CityEve',alternateName:siteAliases,url:SITE_URL+'/'})},

@@ -5,6 +5,7 @@ export default async function handler(req,res) {
     const events = await listCurrentPublicEvents();
     const pages = [
       {url:SITE_URL+'/',english:true},
+      {url:SITE_URL+'/elite',english:false},
       ...CATEGORIES.map(c=>({url:`${SITE_URL}/categories/${c[0]}.html`,english:true})),
       ...events.map(e=>({url:`${SITE_URL}/e/${encodeURIComponent(e.id)}`,arabic:hasLocalizedMetadata(e,'ar'),english:hasLocalizedMetadata(e,'en'),updated:e.updatedAt||e.updated_at||e.createdAt||e.created_at}))
     ];
