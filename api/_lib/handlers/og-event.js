@@ -43,8 +43,9 @@ body:has(.category-directory){margin:0;background:#fbf6ed;color:#28181a}
 @media(prefers-color-scheme:dark){body:has(.category-directory){background:#141112}.category-directory{--surface:#211a1c;--text:#fff8ed;--muted:#e1cdd0;--accent:var(--gold);--line:#63494a}}
 </style>`;
 
+const siteAliases = ["سيتي إيف","سيتي ايف","سيتى إيف","سيتى ايف","سيتيإيف","City Eve","cityeve","ستايف","ست ايف"];
 const siteTitle = lang => lang === 'en' ? 'CityEve | Events, parties and activities in Egypt' : 'CityEve | سيتي إيف - دليل الحفلات والفعاليات والخدمات في مصر';
-const siteDescription = lang => lang === 'en' ? 'Discover parties, courses, trips, exhibitions, conferences and event services in Egypt with CityEve.' : 'اكتشف الحفلات والكورسات والرحلات والمعارض والمؤتمرات وخدمات الفعاليات في مصر مع CityEve.';
+const siteDescription = lang => lang === 'en' ? 'Discover parties, courses, trips, exhibitions, conferences and event services in Egypt with CityEve.' : 'اكتشف الحفلات والكورسات والرحلات والمعارض والمؤتمرات وخدمات الفعاليات في مصر مع سيتي إيف (CityEve).';
 const languageQuery = lang => lang === 'en' ? '?lang=en' : '';
 const categoryUrl = (slug,lang) => `${SITE_URL}/categories/${slug}.html${languageQuery(lang)}`;
 const directoryNav = lang => `<nav aria-label="${lang==='en'?'Event categories':'أقسام الفعاليات'}">${CATEGORIES.map(c => `<a href="${categoryUrl(c[0],lang)}">${esc(c[lang==='en'?3:2])}</a>`).join('')}</nav>`;
@@ -153,10 +154,11 @@ export default async function handler(req,res,getDb) {
     const url = category ? categoryUrl(category[0],lang) : `${SITE_URL}/${languageQuery(lang)}`;
     const description = category ? (en?`Explore published ${category[3].toLowerCase()}, with dates, venues and event details on CityEve.`:`تصفح ${category[2]} المنشورة، واعرف المواعيد والأماكن وتفاصيل كل إعلان على CityEve.`) : siteDescription(lang);
     const body = category ? categoryDirectory(category,lang,category[en?3:2],description,events) : `<main class="seo-page"><nav><a href="/${languageQuery(lang)}">CityEve</a><a hreflang="${en?'ar':'en'}" href="${en?'/':'/?lang=en'}">${en?'العربية':'English'}</a></nav><h1>${esc(title)}</h1><p>${esc(description)}</p>${directoryNav(lang)}<section class="seo-grid">${events.length?events.map(e=>eventCard(e,lang)).join(''):`<p>${en?'No published listings are available in this language yet.':'لا توجد إعلانات منشورة في هذا القسم حاليًا.'}</p>`}</section></main>`;
-    const structured = [{'@context':'https://schema.org','@type':category?'CollectionPage':'WebSite',name:title,description,url,inLanguage:lang},
+    const structured = [{'@context':'https://schema.org','@type':category?'CollectionPage':'WebSite',description,inLanguage:lang,
+      ...(category ? {name:title,url} : {name:'CityEve',alternateName:siteAliases,url:SITE_URL+'/'})},
       {'@context':'https://schema.org','@type':'ItemList',itemListElement:events.map((e,i)=>({'@type':'ListItem',position:i+1,url:eventDetails(e,lang).url,name:eventDetails(e,lang).name}))}];
     const { icon: brandingIcon } = await readBranding(getDb);
-    if (!category) structured.push({'@context':'https://schema.org','@type':'Organization',name:'CityEve',url:SITE_URL,logo:brandingIcon});
+    if (!category) structured.push({'@context':'https://schema.org','@type':'Organization',name:'CityEve',alternateName:siteAliases,url:SITE_URL,logo:brandingIcon});
     return send(res,200,renderDocument({lang,title,description,url,image:brandingIcon,body,structured,app:!category,fallbackVisible:category ? true : isCrawler,extraStyles:category?directoryStyles:''}), adCacheSeconds(events));
   } catch (error) {
     console.error('SEO page unavailable:',error.message);

@@ -87,7 +87,7 @@ export const AboutUsPage: React.FC = () => {
         <div className="text-sm sm:text-base text-neutral-600 dark:text-neutral-400 font-medium leading-loose space-y-4 relative z-10">
           <p>
             {lang === 'ar' 
-              ? 'صُمم تطبيق CityEve ليكون الدليل الشامل والموثوق الذي يجمع بين الباحثين عن الترفيه والتعلم وبين منظمي الفعاليات ومقدمي الخدمات في مكان واحد متكامل.' 
+              ? 'صُمم تطبيق سيتي إيف (CityEve) ليكون الدليل الشامل والموثوق الذي يجمع بين الباحثين عن الترفيه والتعلم وبين منظمي الفعاليات ومقدمي الخدمات في مكان واحد متكامل.' 
               : 'CityEve was designed to be the comprehensive and reliable guide that brings together entertainment and learning seekers with event organizers and service providers in one integrated place.'}
           </p>
           <p>
