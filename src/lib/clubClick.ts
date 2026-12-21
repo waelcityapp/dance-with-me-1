@@ -1,6 +1,6 @@
 import { auth } from './firebase';
 
-function guestId() {
+export function guestId() {
   const key = 'cityeve:club:guest';
   const id = crypto.randomUUID();
   try {
@@ -14,8 +14,9 @@ function guestId() {
 export async function clubClick(event: React.MouseEvent<HTMLAnchorElement>) {
   if (event.defaultPrevented || event.button > 1) return;
   const here = !event.ctrlKey && !event.metaKey && !event.shiftKey && !event.altKey && event.button === 0;
-  const url = event.currentTarget.href;
+  const url = event.currentTarget.href.includes('src=') ? event.currentTarget.href : event.currentTarget.href+'&src=cityeve';
   if (here) event.preventDefault();
+  else if (!event.currentTarget.href.includes('src=')) event.currentTarget.href=url;
   const send = async () => {
     await auth.authStateReady();
     const user = auth.currentUser;

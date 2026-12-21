@@ -1,3 +1,4 @@
+import { startVisit, viewSection } from './lib/eliteVisit';
 import EliteCards, { GoldSample } from './EliteCards';
 import ShareElite from './ShareElite';
 import { useEffect, useState } from 'react';
@@ -17,6 +18,7 @@ const examples = [
 
 export default function ClubHome({ en, owner }: { en: boolean; owner: boolean }) {
   const t = (ar:string, english:string) => en ? english : ar;
+  useEffect(startVisit, []);
   const [query, search] = useState('');
   const [tab, choose] = useState(currentSection);
   useEffect(() => {
@@ -27,6 +29,7 @@ export default function ClubHome({ en, owner }: { en: boolean; owner: boolean })
     window.addEventListener('hashchange', openSection);
     return () => window.removeEventListener('hashchange', openSection);
   }, []);
+  useEffect(()=>viewSection(tab),[tab]);
   function selectTab(index: number) {
     choose(index);
     window.history.replaceState(window.history.state, '', '#'+sectionIds[index]);

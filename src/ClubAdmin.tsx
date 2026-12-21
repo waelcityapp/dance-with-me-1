@@ -39,7 +39,7 @@ export default function ClubAdmin({en}:{en:boolean}) {
     <aside className="flex shrink-0 flex-col bg-[linear-gradient(160deg,#551329,#260912)] px-4 py-5 text-[#fff6ed] lg:w-64 lg:px-5 lg:py-9">
       <div className="flex items-center gap-3 px-2"><ShieldCheck size={34} className="text-[#f2ca82]"/><div><b dir="ltr" className="text-xl text-[#f2ca82]">CityEve Elite</b><p className="text-sm">{t('لوحة الإدارة','Administration')}</p></div></div>
       <nav className="mt-5 flex gap-1 overflow-auto lg:mt-12 lg:flex-col">
-        <button aria-pressed={tab===-1} onClick={()=>go(-1)} className="shrink-0 whitespace-nowrap rounded-xl px-3 py-3 text-start text-sm font-bold aria-pressed:bg-[#f6d69c] aria-pressed:text-[#471225]">{t('إحصائيات زر العضوية','Membership clicks')}</button>
+        <button aria-pressed={tab===-1} onClick={()=>go(-1)} className="shrink-0 whitespace-nowrap rounded-xl px-3 py-3 text-start text-sm font-bold aria-pressed:bg-[#f6d69c] aria-pressed:text-[#471225]">{t('تحليلات الزوار والتسويق','Visitors & marketing')}</button>
         {labels.map((title,i)=>{
         const Icon=icons[i];
         return <button key={title} aria-pressed={tab===i} onClick={()=>go(i)} className="flex shrink-0 items-center gap-3 whitespace-nowrap rounded-xl px-3 py-3 text-sm font-semibold hover:bg-white/10 aria-pressed:bg-[#f6d69c] aria-pressed:text-[#471225]"><Icon size={18}/>{title}</button>;
