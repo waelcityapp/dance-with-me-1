@@ -177,14 +177,21 @@ export const EventCard: React.FC<EventCardProps> = ({ event, index, onOpenMap, o
       }`}
     >
 
-      {/* Absolute Vertical Accent Line matching the Main Banner Color */}
-      <div className={`absolute start-0 top-0 bottom-0 w-1.5 z-30 ${
-        isExpired 
-          ? 'bg-neutral-700 dark:bg-neutral-800' 
-          : displayAdType === 'vip'
-            ? 'bg-gradient-to-b from-[#5B0813] via-[#8B1528] to-[#5B0813] border-e border-amber-400/50 shadow-[0_0_12px_rgba(120,16,31,0.7)]'
-            : 'bg-gradient-to-b from-[#5B0813] via-[#78101F] to-[#5B0813] border-e border-[#78101F]/60 shadow-[0_0_8px_rgba(91,8,19,0.5)]'
-      }`} />
+      {/* Follow the card's rounded corners without changing its content width. */}
+      <div aria-hidden="true" className="pointer-events-none absolute inset-0 z-30 overflow-hidden rounded-[inherit]">
+        {['start-0 border-e', 'end-0 border-s'].map(side => (
+          <div key={side} className={`absolute inset-y-0 w-1.5 ${side} ${
+            isExpired
+              ? 'border-transparent bg-neutral-700 dark:bg-neutral-800'
+              : displayAdType === 'vip'
+                ? 'bg-gradient-to-b from-[#5B0813] via-[#8B1528] to-[#5B0813] border-amber-400/50 shadow-[0_0_12px_rgba(120,16,31,0.7)]'
+                : 'bg-gradient-to-b from-[#5B0813] via-[#78101F] to-[#5B0813] border-[#78101F]/60 shadow-[0_0_8px_rgba(91,8,19,0.5)]'
+          }`} />
+        ))}
+        <div className={`absolute inset-x-0 bottom-0 h-6 rounded-b-[inherit] border-x-[6px] border-b-[3px] ${
+          isExpired ? 'border-neutral-700 dark:border-neutral-800' : 'border-[#5B0813]'
+        }`} />
+      </div>
 
       {/* Topmost accent border line */}
       <div className={`h-1 w-full shrink-0 bg-gradient-to-r ${
