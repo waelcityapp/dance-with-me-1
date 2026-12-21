@@ -1,3 +1,4 @@
+import { eliteStore } from '../eliteStore.js';
 import { ownerLink, clubOwnerEmail, recordClick, reportClicks, marketing } from '../clubClicks.js';
 import { admin, getAdminApp, getAdminDb } from '../firebaseAdmin.js';
 
@@ -9,6 +10,16 @@ export async function handleClub(req, res, auth, db) {
   res.setHeader('Cache-Control', 'private, no-store');
   if (req.method === 'POST') return recordClick(req, res, auth, db);
   if (req.method !== 'GET') return res.status(405).end();
+  // No analytics or account details are returned by the readiness probe.
+  if (req.query?.health === 'elite-storage' && req.query?.range === undefined && req.query?.marketing === undefined) {
+    try {
+      await eliteStore(db);
+      return res.status(204).end();
+    } catch (error) {
+      console.warn('Elite storage unavailable', String(error?.message || '').slice(0,60));
+      return res.status(503).end();
+    }
+  }
   const token = /^Bearer (\S+)$/i.exec(req.headers.authorization || '')?.[1];
   if (!token) return res.status(401).end();
   try {
