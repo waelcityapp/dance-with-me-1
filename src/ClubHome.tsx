@@ -33,7 +33,7 @@ export default function ClubHome({ en, owner }: { en: boolean; owner: boolean })
   }
   const normalize = (s:string) => s.toLowerCase().replace(/[إأآ]/g,'ا').replace(/ة/g,'ه').trim();
   const places = examples.filter(row => normalize(row.slice(0,6).join(' ')).includes(normalize(query)));
-  const tabs = [t('دليل الأماكن','Venues'),t('عضويتي','Membership'),t('شركاء CityEve Elite','Partners')];
+  const tabs = [t('دليل الأماكن','Venues'),t('عضويتي','Membership')];
   const gold = 'text-[#efca81]';
   const linkStyle = 'inline-block py-2 font-bold text-[#f6d28a] underline decoration-[#efca81]/60 underline-offset-4 hover:text-white focus-visible:outline focus-visible:outline-offset-4';
   return <main dir={en?'ltr':'rtl'} lang={en?'en':'ar'} className="min-h-dvh bg-[#210912] text-[#fff8ec]">
@@ -99,9 +99,9 @@ export default function ClubHome({ en, owner }: { en: boolean; owner: boolean })
           <span className="mt-3 flex justify-between text-sm">{t('بطاقة تجريبية','Sample card')}<span className={gold}>{t('عرض العضوية','View membership')}</span></span>
         </button>
       </section>}
-      <nav className="flex justify-between gap-1 border-b border-white/15 sm:justify-start sm:gap-8">
+      {tab!==2 && <nav className="flex justify-center gap-8 border-b border-white/15 sm:justify-start sm:gap-8">
         {tabs.map((name,i)=><button key={name} aria-pressed={tab===i} onClick={()=>selectTab(i)} className="scroll-mt-6 border-b-2 border-transparent px-1 py-4 text-sm font-bold text-white/75 aria-pressed:border-[#efca81] aria-pressed:text-[#efca81] md:text-lg">{name}</button>)}
-      </nav>
+      </nav>}
       {tab===0 && !owner ? <section className="my-7 space-y-3">
         <h2 className="text-xl font-bold text-[#efca81]">{t('دليل الأماكن قريبًا','Venue directory coming soon')}</h2>
         <p>{t('هتقدر تبحث باسم المكان أو المنطقة وتشوف تقييم الأعضاء وتقييم الإدارة قبل الزيارة.','Search by venue or area and compare member and management ratings before visiting.')}</p>
@@ -132,11 +132,12 @@ export default function ClubHome({ en, owner }: { en: boolean; owner: boolean })
           <EliteCards en={en}/>
           <p>{t('عضوية CityEve Elite منفصلة عن حساب CityEve. الانضمام يتطلب اسمك الحقيقي وصورة شخصية حديثة. عند الدخول، يطابق موظف المكان صورتك برقم العضوية.','Elite membership requires a real name and recent photo, separate from your CityEve account. Staff check your photo against your membership number.')}</p>
           <p>{t('فئة عضويتك بتحدد الدعوات المتاحة ليك. تقييم الثقة ومراجعة الشكاوى مستقلين عن قيمة الاشتراك.','Your tier determines invitations. Trust ratings and complaint reviews are independent of your subscription.')}</p>
+          <p className="rounded-2xl border border-[#efca81]/35 bg-[#efca81]/5 px-4 py-3 text-center text-lg font-bold text-[#ffda88]">{t('جميع الامتيازات والأسعار قريبًا','All benefits and prices coming soon')}</p>
         </> : <>
           <p>{t('بعد مراجعة المكان وتفعيل اشتراكه، يقدر فريق الاستقبال يتحقق من العضوية ويسجّل الزيارة. العضو يقيّم المكان، والمكان يقدر يرفع بلاغ مرتبط بالزيارة للإدارة.','Once the venue is approved and subscribed, staff can verify memberships and record visits. Members review the venue and staff can submit a visit-specific report.')}</p>
           <p>{t('الإدارة بتراجع البلاغ وبتسمع رد الطرفين قبل اتخاذ قرار.','CityEve Elite reviews reports and hears both sides before deciding.')}</p>
         </>}
-        <button onClick={()=>selectTab(0)} className="rounded-full bg-[#ffe4a8] px-5 py-2 font-bold text-[#490d19]">{tabs[0]}</button>
+
       </section>}
       </>}
     </div>
