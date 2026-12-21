@@ -79,6 +79,7 @@ export async function handleBooking(req, res, verify, database) {
     const firestore = database();
     const actorEmail = String(actor.email || '').trim().toLowerCase();
     const actorProfile = await firestore.collection('users').doc(actor.uid).get();
+    if (actorProfile.data()?.isSuspended) return reply(res, 403, { error: 'FORBIDDEN' });
     const isAdmin = (actorEmail === OWNER_EMAIL && actor.email_verified === true)
       || actorProfile.data()?.isAdmin === true;
     const action = String(req.body?.action || 'save');

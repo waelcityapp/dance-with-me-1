@@ -104,7 +104,7 @@ interface CreateEventPageProps {
 
 type AdCategory = Exclude<DanceCategory, 'all'>;
 
-const CREATE_AD_DRAFT_KEY = 'cityeve:create-ad-draft:v1';
+const draftPrefix = 'cityeve:create-ad-draft:v2:';
 type CreateAdDraft = Record<string, any>;
 
 const hasCreateAdDraftContent = (draft: CreateAdDraft | null): boolean => {
@@ -123,12 +123,12 @@ const hasCreateAdDraftContent = (draft: CreateAdDraft | null): boolean => {
   }) || (Array.isArray(draft.selectedStyles) && draft.selectedStyles.length > 0);
 };
 
-const readCreateAdDraft = (): CreateAdDraft | null => {
+const readCreateAdDraft = (draftKey: string): CreateAdDraft | null => {
   try {
-    const raw = localStorage.getItem(CREATE_AD_DRAFT_KEY);
+    const raw = localStorage.getItem(draftKey);
     const draft = raw ? JSON.parse(raw) : null;
     if (!hasCreateAdDraftContent(draft)) {
-      localStorage.removeItem(CREATE_AD_DRAFT_KEY);
+      localStorage.removeItem(draftKey);
       return null;
     }
     return draft;
@@ -307,7 +307,8 @@ function AdComparison() {
 
 export const CreateEventPage: React.FC<CreateEventPageProps> = ({ onComplete, onCancel, initialAdType = null, renewal }) => {
   const { lang, user, triggerConfirm, addNewEvent, updateEvent, editingEvent, setEditingEvent, isAdminUnlocked, pricingConfig, loadPricingConfig } = useApp();
-  const [savedDraft] = useState<CreateAdDraft | null>(() => renewal ? previousAdValues(renewal) : editingEvent ? null : readCreateAdDraft());
+  const draftKey = draftPrefix + (user ? (user.isAdmin ? 'admin:' : 'member:') + user.id : 'guest');
+  const [savedDraft] = useState<CreateAdDraft | null>(() => renewal ? previousAdValues(renewal) : editingEvent ? null : readCreateAdDraft(draftKey));
   const [mediaAdId] = useState(() => renewal?.submission.id || editingEvent?.adSubmissionId || editingEvent?.archiveSubmissionId
     || editingEvent?.id || savedDraft?.mediaAdId || `sub-${crypto.randomUUID()}`);
   const hasRestoredDraft = !renewal && Boolean(savedDraft);
@@ -542,7 +543,7 @@ export const CreateEventPage: React.FC<CreateEventPageProps> = ({ onComplete, on
   };
 
   const clearSavedDraft = () => {
-    try { localStorage.removeItem(CREATE_AD_DRAFT_KEY); } catch (e) {}
+    try { localStorage.removeItem(draftKey); } catch (e) {}
     window.location.reload();
   };
 
@@ -724,7 +725,7 @@ export const CreateEventPage: React.FC<CreateEventPageProps> = ({ onComplete, on
     if (editingEvent || renewal) return;
     const draft = { mediaAdId, adType, contentLangMode, step, titleAr, titleEn, descAr, descEn, category, subcategory, mediaType, mediaUrl, priceAr, priceEn, eventDate, eventStartTime, eventEndDate, eventEndTime, phone, whatsapp, organizerName, locationNameAr, locationNameEn, addressAr, addressEn, governorateAr, governorateEn, areaAr, areaEn, googleMapsUrl, selectedStyles, searchKeywordsText, position, adNumber, showViewsCount, createTab, previewLang, subscriptionDays, agreedToTerms, paymentMethod };
     const hasContent = hasCreateAdDraftContent(draft);
-    try { if (hasContent) localStorage.setItem(CREATE_AD_DRAFT_KEY, JSON.stringify(draft)); else localStorage.removeItem(CREATE_AD_DRAFT_KEY); } catch (e) {}
+    try { if (hasContent) localStorage.setItem(draftKey, JSON.stringify(draft)); else localStorage.removeItem(draftKey); } catch (e) {}
   }, [editingEvent, renewal, mediaAdId, adType, contentLangMode, step, titleAr, titleEn, descAr, descEn, category, subcategory, mediaType, mediaUrl, priceAr, priceEn, eventDate, eventStartTime, eventEndDate, eventEndTime, phone, whatsapp, organizerName, locationNameAr, locationNameEn, addressAr, addressEn, governorateAr, governorateEn, areaAr, areaEn, googleMapsUrl, selectedStyles, searchKeywordsText, position, adNumber, showViewsCount, createTab, previewLang, subscriptionDays, agreedToTerms, paymentMethod]);
 
   const days = isFreeAd ? minAdDays : Math.min(maxAdDays, Math.max(minAdDays, subscriptionDays || minAdDays));
@@ -894,8 +895,8 @@ export const CreateEventPage: React.FC<CreateEventPageProps> = ({ onComplete, on
       setEditingEvent(null);
     } else {
       // Regular users should NOT call addNewEvent. Their ads must go through the Admin approval flow.
-      // Only Admins (or unlocked Admins) can publish an event directly.
-      if (user?.isAdmin || isAdminUnlocked) {
+      // Only verified admins can publish an event directly.
+      if (user?.isAdmin) {
         try {
           await addNewEvent({
           adSubmissionId: mediaAdId,
@@ -956,7 +957,7 @@ export const CreateEventPage: React.FC<CreateEventPageProps> = ({ onComplete, on
     }
 
     setIsUploadingMedia(false);
-    try { localStorage.removeItem(CREATE_AD_DRAFT_KEY); } catch (e) {}
+    try { localStorage.removeItem(draftKey); } catch (e) {}
     onComplete();
   };
 
@@ -1044,7 +1045,7 @@ export const CreateEventPage: React.FC<CreateEventPageProps> = ({ onComplete, on
         onReviewTerms={() => setShowTermsModal(true)}
         onSuccessComplete={() => {
           if (!renewal) {
-            try { localStorage.removeItem(CREATE_AD_DRAFT_KEY); } catch (e) {}
+            try { localStorage.removeItem(draftKey); } catch (e) {}
           }
           onComplete();
         }}
@@ -2491,7 +2492,7 @@ export const CreateEventPage: React.FC<CreateEventPageProps> = ({ onComplete, on
 
               </>}
               {/* Views Count Privacy Setting - only for unlocked admin editing an existing ad */}
-              {editingEvent && (user?.isAdmin || user?.email === 'waelvts@gmail.com') && isAdminUnlocked && (
+              {editingEvent && user?.isAdmin && isAdminUnlocked && (
               <div className="pt-2">
                 <div className="rounded-2xl border border-neutral-200 dark:border-neutral-800 bg-neutral-50/80 dark:bg-neutral-900/50 p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                   <div className="space-y-1">
@@ -2625,7 +2626,7 @@ export const CreateEventPage: React.FC<CreateEventPageProps> = ({ onComplete, on
           )}
 
           {/* Ad Placement Number & Ad Identifier - Admin Only */}
-          {editingEvent && (user?.isAdmin || user?.email === 'waelvts@gmail.com') && isAdminUnlocked && (
+          {editingEvent && user?.isAdmin && isAdminUnlocked && (
             <div className="space-y-6 border-t border-amber-200/60 dark:border-white/5 pt-6 animate-fadeIn">
               <div className="flex items-center gap-2">
                 <Lock className="h-4 w-4 text-[#78101F] dark:text-amber-500" />

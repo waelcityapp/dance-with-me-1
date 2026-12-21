@@ -21,7 +21,7 @@ async function actor(req) {
   if (!token) throw new Error('UNAUTHENTICATED');
   const decoded = await admin.auth(getAdminApp()).verifyIdToken(token);
   const profile = await db().collection('users').doc(decoded.uid).get();
-  if (!profile.exists || profile.data()?.isAdmin !== true) throw new Error('ADMIN_REQUIRED');
+  if (!profile.exists || profile.data()?.isSuspended || profile.data()?.isAdmin !== true) throw new Error('ADMIN_REQUIRED');
   return { uid: decoded.uid, email: String(decoded.email || '').toLowerCase(), profile: profile.data() || {} };
 }
 

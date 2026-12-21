@@ -86,6 +86,7 @@ export async function verifyRequestUser(req) {
 }
 
 export function isAdminProfile(decoded, profile) {
+  if (!decoded || profile?.isSuspended) return false;
   const owner = String(process.env.ADMIN_EMAIL || 'waelvts@gmail.com').trim().toLowerCase();
   return (String(decoded.email || '').trim().toLowerCase() === owner && decoded.email_verified === true)
     || profile?.isAdmin === true;

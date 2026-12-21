@@ -1,4 +1,3 @@
-import club from './_lib/handlers/club.js';
 import adViews from './_lib/handlers/ad-views.js';
 import installations from './_lib/handlers/installations.js';
 import eventSocial from './_lib/handlers/event-social.js';
@@ -6,6 +5,7 @@ import adminAlerts from './_lib/handlers/admin-alerts.js';
 import pushHandlers from './_lib/handlers/push.js';
 import accountReference from './_lib/handlers/account-reference.js';
 import adChangeRequests from './_lib/handlers/ad-change-requests.js';
+import club from './_lib/handlers/club.js';
 import adminUnlock from './_lib/handlers/admin-unlock.js';
 import bookings from './_lib/handlers/bookings.js';
 import adReport from './_lib/handlers/ad-report.js';
@@ -26,12 +26,12 @@ import validateMarketerCode from './_lib/handlers/validate-marketer-code.js';
 import analyticsReport from './_lib/handlers/analytics-report.js';
 
 const handlers = new Map([
-  ['/club', club],
   ['/installations', installations],
   ['/event-social', eventSocial],
   ['/analytics-report', analyticsReport],
   ['/account-reference', accountReference],
   ['/ad-change-requests', adChangeRequests],
+  ['/club', club],
   ['/admin-unlock', adminUnlock],
   ['/bookings', bookings],
   ['/admin-alerts', adminAlerts],

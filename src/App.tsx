@@ -375,7 +375,7 @@ const AppContent: React.FC = () => {
             )}
             {activeTab === 'create_ad' && (
               <CreateEventPage
-                key={adRenewalDraft?.submission.id || createAdInitialType || 'create_ad'}
+                key={JSON.stringify([user?.id, user?.isAdmin, adRenewalDraft?.submission.id, createAdInitialType])}
                 initialAdType={createAdInitialType}
                 renewal={adRenewalDraft}
                 onComplete={closeAdForm}
