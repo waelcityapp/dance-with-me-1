@@ -25,18 +25,34 @@ export default function ClubHome({ en, owner }: { en: boolean; owner: boolean })
       </div>
     </header>
     <div className="mx-auto max-w-6xl px-4 pb-16">
-      <section className="my-6 grid items-center gap-7 rounded-3xl border border-[#edc56d]/25 bg-[radial-gradient(ellipse_at_top_left,#853349,#4b1023_60%,#350d19)] p-6 md:grid-cols-[1fr_340px] md:p-10">
-        <div>
-          <p className={'mb-3 text-sm '+gold}>{t('ثقة متبادلة بين الأعضاء والأماكن','Mutual trust between members and venues')}</p>
-          <h1 className="text-3xl font-bold leading-snug md:text-5xl">{t('اعرف المكان قبل ما تروح','Know the venue before you go')}</h1>
-          <p className="mt-4 max-w-lg leading-8 text-[#f9e3df]">{t('راجع تقييم الأعضاء وتقييم إدارة CityEve Elite كل واحد لوحده. وعند الدخول، المكان يقدر يتأكد من عضويتك من غير ما تطلب منه يراجع حساباتك الشخصية.','Compare member and Elite reviews. Venues can check your membership at the door without asking for your social profiles.')}</p>
+      <section className="my-7 grid overflow-hidden rounded-3xl border border-[#efca81]/30 bg-gradient-to-bl from-[#64192c] to-[#300c18] md:grid-cols-2">
+        <div className="self-center p-6 lg:p-10">
+          <p className={'mb-4 flex items-center gap-3 font-bold '+gold}><span className="h-px w-10 bg-current"/>{t('قريبًا في مصر','Coming soon to Egypt')}</p>
+          <h1 className="text-3xl font-bold leading-relaxed lg:text-4xl lg:leading-relaxed">{t('عضوية واحدة','One membership')}<br/><span className={gold}>{t('ثقة متبادلة أينما ذهبت','Mutual trust wherever you go')}</span></h1>
+          <p className="mt-4 leading-8 text-[#f9e3df]">{t('تخيّل إنك بتحجز في مطعم أو حفلة خاصة، وبدل ما تبعت حسابك على فيسبوك أو إنستجرام، المكان يطلب رقم عضويتك. وإنت كمان تقدر تتأكد من المكان قبل ما تحجز. ده المستقبل اللي بنبنيه في CityEve Elite.','Imagine booking a table or a private event with your membership number instead of sharing your Facebook or Instagram profile. You can check the venue before you book, too. That’s what we’re building at CityEve Elite.')}</p>
         </div>
-        <button onClick={()=>choose(1)} className="mx-auto flex aspect-[1.8] w-full max-w-[340px] flex-col justify-between rounded-2xl border border-[#f6d38d]/70 bg-[linear-gradient(125deg,#130f17,#392635_55%,#181018)] p-5 text-start shadow-xl transition hover:-translate-y-1">
-          <span className={'flex items-center justify-between font-bold '+gold}><span dir="ltr">CityEve Elite</span><span className="flex items-center gap-2"><Crown size={19}/> VIP</span></span>
-          <span dir="ltr" className="text-2xl tracking-[.2em] text-[#ffe1a8]">1 000 001</span>
-          <span className="flex items-center justify-between text-sm">{t('بطاقة تجريبية','Sample card')}<span className={gold}>{t('عرض العضوية','View membership')}</span></span>
-        </button>
+        <img src="/elite-nile.webp" width="602" height="416" alt={t('مطعم على النيل عند الغروب','A riverside restaurant on the Nile at dusk')} className="h-full w-full object-cover"/>
       </section>
+      <div className="grid gap-5 md:grid-cols-6">
+        {[
+          ['identity',t('عضويتك تعرّف بيك','Your number, your privacy'),t('رقمك الشخصي هيرتبط بهويتك الموثّقة. عند الدخول، هيقدر فريق الاستقبال في المكان الشريك يطابق صورتك مع عضويتك من غير ما يطّلع على حساباتك الشخصية.','Your number will link to your verified identity. Partner staff will be able to match your photo to your membership without browsing your social profiles.')],
+          ['reviews',t('الثقة في الاتجاهين','Trust goes both ways'),t('ابحث باسم المكان أو برقم عضوية المطعم أو منظّم الحفلة. هتشوف تقييم إدارة CityEve Elite المستقل جنب تقييمات الزوار السابقين، وتعرف مستوى الخدمة والنظافة ومدى الالتزام بالأسعار المعلنة ومصداقية المنظّم.','Look up a venue by name or enter a restaurant or organizer’s membership number. Compare independent Elite assessments with past guests’ reviews of service, cleanliness, advertised prices and organizer reliability.')],
+          ['world',t('رقم عضوية واحد بلا حدود','One number across borders'),t('رؤيتنا إن نفس رقم عضويتك يفضل معاك في مصر وأي بلد تزوره، طالما المكان أو منظّم الحفلة من شركاء CityEve Elite.','Our goal is for the same number to work in Egypt and anywhere you travel with a CityEve Elite partner venue or organizer.')],
+          ['jazz',t('امتيازات تليق بعضويتك','Invitations for your tier'),t('هتقدر تكتشف أماكن شريكة جديدة وتوصلك دعوات خاصة لحفلات وفعاليات مخصّصة لفئة عضويتك.','Discover new partner venues and receive private invitations to concerts and events for your membership tier.')],
+          ['trust',t('الثقة لا تُشترى','Trust is earned'),t('لو حصلت مشكلة، الإدارة هتراجع الشكوى. استمرار العضوية هيعتمد على الالتزام والاحترام، سواء للأفراد أو الأماكن، مهما كانت قيمة الاشتراك.','If an issue arises, our team will hear both sides. Members and venues must uphold the same standards of respect regardless of how much they pay.')],
+        ].map(([photo,title,body],i)=><article key={photo} className={'overflow-hidden rounded-3xl border border-[#efca81]/20 bg-[#37101d] '+(i<2?'md:col-span-3':'md:col-span-2')}>
+          <img src={'/elite-'+photo+'.webp'} width="602" height="416" alt="" loading="lazy" className="aspect-[1.65] w-full object-cover"/>
+          <div className="p-6">
+            <h2 className={'flex items-center gap-3 text-xl font-bold '+gold}><span aria-hidden="true" className="font-serif text-base italic opacity-75">0{i+1}</span>{title}</h2>
+            <p className="mt-3 leading-8 text-[#f9e3df]">{body}</p>
+          </div>
+        </article>)}
+      </div>
+      <div className="my-10 text-center">
+        <p dir="ltr" className={'font-serif text-3xl '+gold}>CityEve Elite</p>
+        <p className="my-2 text-lg">{t('مستقبل الثقة بين الأشخاص والأماكن','The future of trust between people and venues')}</p>
+        <strong className={gold}>{t('قريبًا في مصر','Coming soon to Egypt')}</strong>
+      </div>
       <nav className="flex justify-between gap-1 border-b border-white/15 sm:justify-start sm:gap-8">
         {tabs.map((name,i)=><button key={name} aria-pressed={tab===i} onClick={()=>choose(i)} className="border-b-2 border-transparent px-1 py-4 text-sm font-bold text-white/75 aria-pressed:border-[#efca81] aria-pressed:text-[#efca81] md:text-lg">{name}</button>)}
       </nav>
@@ -67,6 +83,11 @@ export default function ClubHome({ en, owner }: { en: boolean; owner: boolean })
       </> : <section className="mt-6 max-w-3xl space-y-4 leading-8">
         <h2 className={'text-2xl font-bold '+gold}>{tab===1?t('عضويتك وسجل الزيارات','Membership and visits'):t('انضم بمكانك إلى CityEve Elite','Bring your venue to CityEve Elite')}</h2>
         {tab===1 ? <>
+        <div className="mx-auto flex aspect-[1.8] w-full max-w-[340px] flex-col justify-between rounded-2xl border border-[#f6d38d]/70 bg-[linear-gradient(125deg,#130f17,#392635_55%,#181018)] p-5 text-start shadow-xl">
+          <span className={'flex items-center justify-between font-bold '+gold}><span dir="ltr">CityEve Elite</span><span className="flex items-center gap-2"><Crown size={19}/> VIP</span></span>
+          <span dir="ltr" className="text-2xl tracking-[.2em] text-[#ffe1a8]">1 000 001</span>
+          <span className="flex items-center justify-between text-sm">{t('بطاقة تجريبية','Sample card')}</span>
+        </div>
           <p>{t('عضوية CityEve Elite منفصلة عن حساب CityEve. الانضمام يتطلب اسمك الحقيقي وصورة شخصية حديثة. عند الدخول، يطابق موظف المكان صورتك برقم العضوية.','Elite membership requires a real name and recent photo, separate from your CityEve account. Staff check your photo against your membership number.')}</p>
           <p>{t('العضويات مجانية ومميزة وVIP. فئة الاشتراك بتحدد الدعوات المتاحة، ومش بتأثر على مراجعة الشكاوى.','Free, Premium and VIP tiers determine invitations. Every complaint gets the same review regardless of tier.')}</p>
         </> : <>
