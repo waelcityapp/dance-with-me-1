@@ -43,6 +43,7 @@ body:has(.category-directory){margin:0;background:#fbf6ed;color:#28181a}
 @media(prefers-color-scheme:dark){body:has(.category-directory){background:#141112}.category-directory{--surface:#211a1c;--text:#fff8ed;--muted:#e1cdd0;--accent:var(--gold);--line:#63494a}}
 </style>`;
 
+const searchCard = 'https://res.cloudinary.com/dynasmcaj/image/upload/c_crop,w_976,h_976,g_center,r_270/c_scale,w_510/b_rgb:470b19,c_lpad,w_1200,h_630,g_center,f_jpg,q_94/v1796048160/t2coozvquwt2o2fmx5d3.jpg';
 const siteAliases = ["سيتي إيف","سيتي ايف","سيتى إيف","سيتى ايف","سيتيإيف","City Eve","cityeve","ستايف","ست ايف"];
 const siteTitle = lang => lang === 'en' ? 'CityEve | Events, parties and activities in Egypt' : 'CityEve | سيتي إيف - دليل الحفلات والفعاليات والخدمات في مصر';
 const siteDescription = lang => lang === 'en' ? 'Discover parties, courses, trips, exhibitions, conferences and event services in Egypt with CityEve.' : 'اكتشف الحفلات والكورسات والرحلات والمعارض والمؤتمرات وخدمات الفعاليات في مصر مع سيتي إيف (CityEve).';
@@ -62,7 +63,7 @@ ${alternates ? `<link rel="alternate" hreflang="ar" href="${esc(arUrl)}" /><link
 <meta property="og:site_name" content="CityEve" /><meta property="og:locale" content="${lang==='en'?'en_US':'ar_EG'}" />
 <meta property="og:title" content="${esc(title)}" /><meta property="og:description" content="${esc(description)}" />
 <meta property="og:url" content="${esc(url)}" /><meta property="og:image" content="${esc(image)}" /><meta property="og:image:secure_url" content="${esc(image)}" />
-${image.includes('w_1200,h_630') ? '<meta property="og:image:width" content="1200" /><meta property="og:image:height" content="630" />' : ''}
+${image === searchCard ? '<meta property="og:image:alt" content="CityEve | سيتي إيف" /><meta property="og:image:width" content="1200" /><meta property="og:image:height" content="630" />' : image.includes('w_1200,h_630') ? '<meta property="og:image:width" content="1200" /><meta property="og:image:height" content="630" />' : ''}
 <meta name="twitter:card" content="summary_large_image" /><meta name="twitter:title" content="${esc(title)}" /><meta name="twitter:description" content="${esc(description)}" /><meta name="twitter:image" content="${esc(image)}" />
 ${structured.map(s => `<script type="application/ld+json">${jsonLd(s)}</script>`).join('\n')}${styles}${extraStyles}`;
   let html = appTemplate()
@@ -98,6 +99,9 @@ function categoryDirectory(category, lang, title, description, events) {
   return `<main class="category-directory">
     <header class="category-top"><a class="category-brand" href="/${languageQuery(lang)}"><img src="${esc(LOGO)}" alt="" />CityEve</a><a hreflang="${otherLang}" lang="${otherLang}" href="${categoryUrl(category[0],otherLang)}">${en?'العربية':'English'}</a></header>
     <section class="category-intro"><div><h1>${esc(title)}</h1><p>${esc(description)}</p></div><a class="category-cta" href="/?category=${category[1]}${en?'&amp;lang=en':''}">${en?'Browse and book in the app':'التصفح والحجز داخل التطبيق'}</a></section>
+    ${category[0] === 'parties' ? `<p>${en
+      ? 'Exploring Cairo nightlife or looking for parties in Egypt? Check the listing for live music, oriental dance or Latin dance nights before booking.'
+      : 'بتفضّل حفلات الاوبرا ولا حفلات شرقى؟ راجع برنامج السهرة ومكان العرض قبل الحجز. ولو بتحب حفلات رقص لاتيني، شوف تفاصيل حفلات القاهرة وسهرات مصر عشان تلاقي حفلات سالسا وباتشاتا.'}</p>` : ''}
     <nav class="category-nav" aria-label="${en?'Event categories':'أقسام الفعاليات'}">${nav}</nav>
     <section class="category-grid">${cards||`<p>${en?'No published listings are available in this language yet.':'لا توجد إعلانات منشورة في هذا القسم حاليًا.'}</p>`}</section>
   </main>`;
@@ -152,14 +156,16 @@ export default async function handler(req,res,getDb) {
     events.sort((a,b)=>text(a.eventDate).localeCompare(text(b.eventDate)));
     const title = category ? `${category[en?3:2]} | CityEve` : siteTitle(lang);
     const url = category ? categoryUrl(category[0],lang) : `${SITE_URL}/${languageQuery(lang)}`;
-    const description = category ? (en?`Explore published ${category[3].toLowerCase()}, with dates, venues and event details on CityEve.`:`تصفح ${category[2]} المنشورة، واعرف المواعيد والأماكن وتفاصيل كل إعلان على CityEve.`) : siteDescription(lang);
+    const description = category?.[0] === 'parties' ? (en
+      ? "Explore events in Cairo, from opera concerts to salsa and bachata nights. Check dates and venues in Giza, Alexandria and Hurghada."
+      : "بتدور على حفلات اليوم أو حفلات آخر الأسبوع؟ تابع حفلات مصر وسهرات القاهرة، وقارن مواعيد حفلات الجيزة وحفلات اسكندرية وحفلات الغردقة حسب الإعلانات المنشورة.") : category ? (en?`Explore published ${category[3].toLowerCase()}, with dates, venues and event details on CityEve.`:`تصفح ${category[2]} المنشورة، واعرف المواعيد والأماكن وتفاصيل كل إعلان على CityEve.`) : siteDescription(lang);
     const body = category ? categoryDirectory(category,lang,category[en?3:2],description,events) : `<main class="seo-page"><nav><a href="/${languageQuery(lang)}">CityEve</a><a hreflang="${en?'ar':'en'}" href="${en?'/':'/?lang=en'}">${en?'العربية':'English'}</a></nav><h1>${esc(title)}</h1><p>${esc(description)}</p>${directoryNav(lang)}<section class="seo-grid">${events.length?events.map(e=>eventCard(e,lang)).join(''):`<p>${en?'No published listings are available in this language yet.':'لا توجد إعلانات منشورة في هذا القسم حاليًا.'}</p>`}</section></main>`;
-    const structured = [{'@context':'https://schema.org','@type':category?'CollectionPage':'WebSite',description,inLanguage:lang,
+    const structured = [{'@context':'https://schema.org','@type':category?'CollectionPage':'WebSite',image:searchCard,description,inLanguage:lang,
       ...(category ? {name:title,url} : {name:'CityEve',alternateName:siteAliases,url:SITE_URL+'/'})},
       {'@context':'https://schema.org','@type':'ItemList',itemListElement:events.map((e,i)=>({'@type':'ListItem',position:i+1,url:eventDetails(e,lang).url,name:eventDetails(e,lang).name}))}];
     const { icon: brandingIcon } = await readBranding(getDb);
     if (!category) structured.push({'@context':'https://schema.org','@type':'Organization',name:'CityEve',alternateName:siteAliases,url:SITE_URL,logo:brandingIcon});
-    return send(res,200,renderDocument({lang,title,description,url,image:brandingIcon,body,structured,app:!category,fallbackVisible:category ? true : isCrawler,extraStyles:category?directoryStyles:''}), adCacheSeconds(events));
+    return send(res,200,renderDocument({lang,title,description,url,image:searchCard,body,structured,app:!category,fallbackVisible:category ? true : isCrawler,extraStyles:category?directoryStyles:''}), adCacheSeconds(events));
   } catch (error) {
     console.error('SEO page unavailable:',error.message);
     res.setHeader('Retry-After','60');
