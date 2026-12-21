@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util';
 // Private server-side store. The connector verifies the project's URL and
 // denies access if any client rule could expose this subtree.
 import { connect } from './realtimeSocial.js';
@@ -12,16 +13,17 @@ export async function eliteStore(db) {
   const preview = env.VERCEL_ENV === 'preview' && env.VERCEL_GIT_COMMIT_REF === 'ai-studio-cityeve';
   const emulator = !env.VERCEL_ENV && env.FIRESTORE_EMULATOR_HOST &&
     env.FIREBASE_DATABASE_EMULATOR_HOST === '127.0.0.1:9105' && env.GCLOUD_PROJECT === 'demo-cityeve-ad-reports';
-  if (!preview && !emulator) throw Error('Elite preview only');
-  const { request, area } = await connect(true);
-  return openEliteStore(request, 'cityeve/' + area + '/eliteV1', db, preview ? 'preview' : 'emulator');
+  const production = env.VERCEL_ENV === 'production' && env.VERCEL_GIT_COMMIT_REF === 'main';
+  if (!preview && !emulator && !production) throw Error('Unknown Elite environment');
+  const { request, area } = await connect(!production);
+  return openEliteStore(request, 'cityeve/' + area + '/eliteV1', db, production ? 'production' : preview ? 'preview' : 'emulator');
 }
 
 export async function openEliteStore(request, root, db, scope) {
   const read = async (path, params) => (await request(root + '/' + path, 'GET', {}, undefined, params)).json();
-  // Publish the entire initial snapshot and marker together. Concurrent cold
-  // starts cannot replace a live record. Never remove the Firestore originals.
-  if (await read('ready') !== true) {
+  // The original preview already has live rows. Never replace that tree.
+  const marker = scope === 'preview' ? 'ready' : 'verified';
+  async function snapshot() {
     const seed = { visits: {}, daily: {}, days: {}, codes: {}, ready: true };
     const legacy = db().collection('club_clicks').doc(scope);
     for (const group of ['daily','visits']) {
@@ -40,9 +42,52 @@ export async function openEliteStore(request, root, db, scope) {
         }
       }
     }
+    return seed;
+  }
+  // RTDB omits null fields and empty maps.
+  const normalize = value => JSON.parse(JSON.stringify(value, (key,v) =>
+    v === null || (v && typeof v === 'object' && !Object.keys(v).length) ? undefined : v));
+  if (await read(marker) !== true) {
+    const seed = await snapshot();
     const result = await request(root,'PUT',{...json,'if-match':'null_etag'},JSON.stringify(seed),{print:'silent'});
     await result.body?.cancel();
-    if (!result.ok && await read('ready') !== true) throw Error('Incomplete Elite migration');
+    if (scope === 'preview') {
+      if (await read('ready') !== true) throw Error('Incomplete preview import');
+    } else {
+      // Hold new writes until a fresh Firestore scan matches the persisted
+      // rows, day pointers and referral index. Other workers may finish first.
+      const fresh = await snapshot();
+      for (const group of ['daily','visits','days','codes']) {
+        const actual = await read(group);
+        if (!isDeepStrictEqual(normalize({data:fresh[group]}), normalize({data:actual}))) {
+          if (await read(marker) === true) break;
+          // A Firestore write may have finished during the first scan.
+          // Repair only an unpublished snapshot, under its exact ETag.
+          const pending = await request(root,'GET',{'X-Firebase-ETag':'true'});
+          const current = await pending.json();
+          if (current?.verified) break;
+          const etag = pending.headers.get('etag');
+          if (etag && current?.ready && isDeepStrictEqual(current,normalize(seed))) {
+            const repair = await request(root,'PUT',{...json,'if-match':etag},JSON.stringify(fresh),{print:'silent'});
+            await repair.body?.cancel();
+          }
+          throw Error('Elite import mismatch: '+group);
+        }
+      }
+      if (await read(marker) !== true) {
+        const check = await request(root,'GET',{'X-Firebase-ETag':'true'});
+        const confirmed = await check.json();
+        if (!confirmed?.verified) {
+          const tag = check.headers.get('etag');
+          if (!tag || !isDeepStrictEqual(confirmed,normalize(fresh))) throw Error('Elite changed during verification');
+          const verified = await request(root,'PUT',{...json,'if-match':tag},JSON.stringify({...fresh,verified:true}),{print:'silent'});
+          await verified.body?.cancel();
+        }
+        if (await read(marker) !== true) throw Error('Elite verification failed');
+        console.info('Elite import verified',scope,Object.keys(fresh.days).length,
+          Object.values(fresh.daily).reduce((n,rows)=>n+Object.keys(rows).length,0));
+      }
+    }
   }
 
   async function change(path, fn) {

@@ -17,14 +17,15 @@ test('Elite preview migration, concurrent updates, day boundaries and referrals'
     for(const part of parts) node=method==='PUT'?(node[part]??={}):(node[part]??{});
     const value=node[field]??null, tag=value===null?'null_etag':JSON.stringify(value);
     if(method==='PUT'){
-      if(headers['if-match']!==tag) return new Response(null,{status:412});
+      if(headers['if-match'] && headers['if-match']!==tag) return new Response(null,{status:412});
       node[field]=JSON.parse(body,(_,v)=>v===null?undefined:v);
       return new Response(null,{status:204});
     }
     return Response.json(params?.shallow && value ? Object.fromEntries(Object.keys(value).map(k=>[k,true])) : value,{headers:{etag:tag}});
   }
-  const open=()=>openEliteStore(request,'elite',db,'preview');
+  const open=()=>openEliteStore(request,'elite',db,'production');
   const [store]=await Promise.all([open(),open()]);
+  assert.equal(data.elite.verified,true);
   const count=streams;
   await open();
   assert.equal(streams,count);
@@ -38,4 +39,10 @@ test('Elite preview migration, concurrent updates, day boundaries and referrals'
   assert.deepEqual(await Array.fromAsync(store.rows('visits','')),[{...legacy.visits[id],seconds:45}]);
   assert.deepEqual(await Array.fromAsync(store.rows('visits','2026-12-02')),[]);
   assert.equal(legacy.visits[id].seconds,20);
+  data={elite:{ready:true}};
+  await assert.rejects(open(),/mismatch/);
+  assert.equal(data.elite.verified,undefined);
+  data={};
+  await openEliteStore(request,'elite',db,'preview');
+  assert.equal(data.elite.ready,true);
 });
