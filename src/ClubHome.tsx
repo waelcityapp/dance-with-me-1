@@ -1,7 +1,7 @@
 import EliteCards, { GoldSample } from './EliteCards';
 import ShareElite from './ShareElite';
 import { useEffect, useState } from 'react';
-import { ShieldCheck, Search, Star, MapPin, BadgeCheck, ChevronDown, Users } from 'lucide-react';
+import { ShieldCheck, Search, Star, MapPin, BadgeCheck, ChevronDown, Users, Building2 } from 'lucide-react';
 
 const sectionIds = ['individuals', 'membership', 'organizations'];
 function currentSection() {
@@ -141,6 +141,23 @@ export default function ClubHome({ en, owner }: { en: boolean; owner: boolean })
           </div>
           <img src="/elite-jazz.webp" alt={t('فرقة جاز في حفل خاص','A jazz band at a private event')} className="aspect-video w-full object-cover md:h-full md:aspect-auto"/>
         </div>
+        <section aria-label={t('بطاقة عضوية تجريبية للمؤسسات','Sample organization membership card')} className="grid items-center gap-6 rounded-3xl border border-[#efca81]/25 bg-[#37101d] p-6 md:grid-cols-2 md:p-8">
+          <div>
+            <p className={'text-sm font-bold '+gold}>{t('عضوية المؤسسات والمنظمين','Organizations & organizers')}</p>
+            <h2 className="mt-2 text-2xl font-bold">{t('هوية واحدة لنشاطك','One identity for your business')}</h2>
+            <p className="mt-3 leading-8 text-[#f9e3df]">{t('بطاقة تجريبية توضح شكل عضوية المكان أو منظّم الفعاليات داخل شبكة CityEve Elite.','A sample card illustrating a venue or event organizer membership in the CityEve Elite network.')}</p>
+            <p className="mt-3 text-sm text-[#efca81]">{t('الاسم ورقم العضوية للتوضيح فقط.','The name and membership number are for illustration only.')}</p>
+          </div>
+          <div dir="ltr" className="relative isolate mx-auto aspect-[1.78] w-full max-w-[410px] overflow-hidden rounded-2xl border border-[#d2aa67] bg-[linear-gradient(130deg,#151a20,#303642_45%,#11151b)] p-[7%] text-left text-[#f0d19a] shadow-2xl [container-type:inline-size]">
+            <div aria-hidden="true" className="absolute inset-[4%] rounded-xl border border-[#d2aa67]/35"/>
+            <Building2 aria-hidden="true" strokeWidth={0.7} className="absolute -right-[2%] top-[15%] size-[42cqw] text-[#e6bd75]/15"/>
+            <div className="relative flex h-full flex-col justify-between">
+              <div className="flex items-center gap-2 font-serif text-[5.4cqw] font-semibold"><ShieldCheck className="size-[5cqw]"/>CityEve Elite</div>
+              <div><p className="text-[3cqw] font-bold uppercase tracking-[.18em] text-[#d2aa67]">Venue &amp; Organizer</p><p className="mt-[2%] font-serif text-[6cqw]">{en?'Sample Organization':'مؤسسة تجريبية'}</p></div>
+              <div className="flex items-end justify-between"><span className="font-mono text-[4cqw] tracking-[.12em]">ORG 000 001</span><span className="rounded-full border border-[#d2aa67]/60 px-[2.5cqw] py-[1cqw] text-[3cqw] font-bold">{en?'SAMPLE':'تجريبي'}</span></div>
+            </div>
+          </div>
+        </section>
         <div className="grid gap-4 sm:grid-cols-2">
             {([
               [Star,t('سمعة مكانك من تجربة ضيوفك','Your venue through your guests’ eyes'),t('هيظهر تقييم الزوّار جنب مراجعة إدارة Elite المستقلة، عشان الضيف يقدر يقارن جودة الخدمة والنظافة والالتزام بالأسعار المعلنة.','Guest ratings will appear alongside an independent Elite review covering service, cleanliness and whether prices match what you advertise.')],
