@@ -58,6 +58,15 @@ export const EventCard: React.FC<EventCardProps> = ({ event, index, onOpenMap, o
   const active = getPublishedAdState(event) === 'active';
 
   const { reportCardRef, viewCount } = useAdVisibility(event, user, active && !isAdPreview);
+  // URL conversion alone cannot distinguish an image from a playable video.
+  const mediaUrl = event.mediaUrl?.trim() || '';
+  const drivePreview = isGoogleDriveUrl(mediaUrl);
+  const videoMedia = event.mediaType
+    ? event.mediaType === 'video'
+    : /^data:video\//i.test(mediaUrl) || /\.(mp4|webm|mov|m4v|ogv|ogg|avi|mkv)$/i.test(mediaUrl.split(/[?#]/, 1)[0])
+      || /\/video\/upload\//i.test(mediaUrl);
+  const videoSrc = !drivePreview && videoMedia ? getSafePlayableVideoUrl(mediaUrl) : '';
+
   const videoRef = useRef<HTMLVideoElement>(null);
   const playbackCountedRef = useRef(false);
 
@@ -364,7 +373,7 @@ export const EventCard: React.FC<EventCardProps> = ({ event, index, onOpenMap, o
       )}
 
       {/* Banner Media Section (Video or Image) */}
-      <div className={`relative w-full overflow-hidden bg-neutral-950 transition-all duration-500 ${isGoogleDriveUrl(event.mediaUrl) || getSafePlayableVideoUrl(event.mediaUrl) ? aspectRatioClass : imageAspectRatioClass}`}>
+      <div className={`relative w-full overflow-hidden bg-neutral-950 transition-all duration-500 ${drivePreview || videoSrc ? aspectRatioClass : imageAspectRatioClass}`}>
         {/* Paused Overlay with 'X' mark */}
         {event.isPaused && (
           <div className="absolute inset-0 z-20 bg-neutral-950/80 backdrop-blur-[2px] flex flex-col items-center justify-center gap-2">
@@ -376,17 +385,17 @@ export const EventCard: React.FC<EventCardProps> = ({ event, index, onOpenMap, o
             </span>
           </div>
         )}
-        {isGoogleDriveUrl(event.mediaUrl) ? (
+        {drivePreview ? (
           <iframe
             src={getGoogleDrivePreviewUrl(event.mediaUrl) || event.mediaUrl}
             className="h-full w-full border-0 bg-neutral-950"
             allow="encrypted-media; picture-in-picture"
             referrerPolicy="no-referrer"
           />
-        ) : getSafePlayableVideoUrl(event.mediaUrl) ? (
+        ) : videoSrc ? (
           <video
             ref={videoRef}
-            src={getSafePlayableVideoUrl(event.mediaUrl)}
+            src={videoSrc}
             poster={event.thumbnailUrl || undefined}
             playsInline
             muted={isMuted}
@@ -431,8 +440,7 @@ export const EventCard: React.FC<EventCardProps> = ({ event, index, onOpenMap, o
             </div>
           </div>
         )}
-      </div>
-        {getSafePlayableVideoUrl(event.mediaUrl) && (
+        {videoSrc && (
           <button
             type="button"
             onClick={(e) => togglePlay(e)}
@@ -444,6 +452,7 @@ export const EventCard: React.FC<EventCardProps> = ({ event, index, onOpenMap, o
             </span>
           </button>
         )}
+      </div>
         <div className="flex flex-1 flex-col p-2.5 sm:p-3.5 relative z-10 bg-white dark:bg-neutral-900 border-t border-neutral-200 dark:border-neutral-800 transition-colors">
           {/* Content Box (Title, Price, description) */}
           <div className="mb-2.5">
