@@ -87,6 +87,18 @@ export default function ClubHome({ en, owner }: { en: boolean; owner: boolean })
       </div>
       </> : <>
       <a href="#overview" className={linkStyle+' mt-4'}>{t('العودة إلى CityEve Elite','Back to CityEve Elite')}</a>
+      {tab===0 && <section className="my-6 grid items-center gap-7 rounded-3xl border border-[#edc56d]/25 bg-[radial-gradient(ellipse_at_top_left,#853349,#4b1023_60%,#350d19)] p-4 sm:p-6 md:grid-cols-[1fr_340px] md:p-10">
+        <div>
+          <p className={'mb-3 text-sm '+gold}>{t('ثقة متبادلة بين الأعضاء والأماكن','Mutual trust between members and venues')}</p>
+          <h1 className="text-3xl font-bold leading-snug md:text-5xl">{t('اعرف المكان قبل ما تروح','Know the venue before you go')}</h1>
+          <p className="mt-4 max-w-lg leading-8 text-[#f9e3df]">{t('راجع تقييم الأعضاء وتقييم إدارة CityEve Elite كل واحد لوحده. وعند الدخول، المكان يقدر يتأكد من عضويتك من غير ما تطلب منه يراجع حساباتك الشخصية.','Compare member and Elite reviews. Venues can check your membership at the door without asking for your social profiles.')}</p>
+        </div>
+        <button onClick={()=>selectTab(1)} className="mx-auto flex aspect-[1.8] w-full max-w-[340px] flex-col justify-between rounded-2xl border border-[#f6d38d]/70 bg-[linear-gradient(125deg,#130f17,#392635_55%,#181018)] p-3 sm:p-5 text-start shadow-xl transition hover:-translate-y-1">
+          <span className={'flex items-center justify-between font-bold '+gold}><span dir="ltr">CityEve Elite</span><span className="flex items-center gap-2"><Crown size={19}/> VIP</span></span>
+          <span dir="ltr" className="text-2xl tracking-[.2em] text-[#ffe1a8]">1 000 001</span>
+          <span className="flex items-center justify-between gap-2 text-xs sm:text-sm">{t('بطاقة تجريبية','Sample card')}<span className={gold}>{t('عرض العضوية','View membership')}</span></span>
+        </button>
+      </section>}
       <nav className="flex justify-between gap-1 border-b border-white/15 sm:justify-start sm:gap-8">
         {tabs.map((name,i)=><button key={name} aria-pressed={tab===i} onClick={()=>selectTab(i)} className="scroll-mt-6 border-b-2 border-transparent px-1 py-4 text-sm font-bold text-white/75 aria-pressed:border-[#efca81] aria-pressed:text-[#efca81] md:text-lg">{name}</button>)}
       </nav>
