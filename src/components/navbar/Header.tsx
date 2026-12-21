@@ -10,6 +10,7 @@ import {
 import { motion, AnimatePresence } from 'motion/react';
 
 interface HeaderProps {
+  elite?: boolean;
   onOpenNotifications: () => void;
   onOpenAuth: () => void;
   onOpenInstallModal?: () => void;
@@ -17,6 +18,7 @@ interface HeaderProps {
 }
 
 export const Header: React.FC<HeaderProps> = ({ 
+  elite = false,
   onOpenNotifications, 
   onOpenAuth, 
   onOpenInstallModal,
@@ -109,6 +111,7 @@ export const Header: React.FC<HeaderProps> = ({
       openGuestAlert('scan_qr');
       return;
     }
+    if (elite) return window.location.assign('/?verify=scan&lang='+lang);
     window.history.pushState({}, '', '/?verify=scan');
     setActiveTab('verification');
   };
@@ -116,7 +119,7 @@ export const Header: React.FC<HeaderProps> = ({
   return (
     <header className="sticky top-0 z-50 w-full border-b border-[#d4af67]/55 bg-[#fffaf0]/95 backdrop-blur-xl transition-all duration-300 shadow-[0_8px_28px_rgba(66,3,10,0.08)] text-[#5b0d18]">
       <div className="mx-auto flex items-center justify-between max-w-6xl px-3 sm:px-6 h-16 gap-2 relative">
-        {/* Brand Logo & Title */}
+        {elite ? <a href={'/?lang='+lang} className="font-serif text-lg font-bold sm:text-2xl" dir="ltr">CityEve</a> : <>
         <div 
           className="flex items-center gap-2.5 sm:gap-3 cursor-pointer select-none group shrink-0"
           onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
@@ -162,7 +165,7 @@ export const Header: React.FC<HeaderProps> = ({
           </div>
         )}
 
-        {/* Right Tools & Actions */}
+        </>}
         <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0 ms-auto">
 
           {/* Language Switcher Pill */}
@@ -211,6 +214,7 @@ export const Header: React.FC<HeaderProps> = ({
             <motion.button
               whileHover={{ scale: 1.06 }}
               whileTap={{ scale: 0.94 }}
+              aria-expanded={showToolsMenu}
               onClick={() => setShowToolsMenu(prev => !prev)}
               className={`group flex h-10 w-10 items-center justify-center rounded-xl border transition-all cursor-pointer shadow-md shrink-0 ${
                 showToolsMenu 
@@ -234,7 +238,7 @@ export const Header: React.FC<HeaderProps> = ({
                   animate={{ opacity: 1, scale: 1, y: 0 }}
                   exit={{ opacity: 0, scale: 0.95, y: -6 }}
                   transition={{ duration: 0.16, ease: 'easeOut' }}
-                  className="absolute end-0 top-full mt-2 w-72 sm:w-84 max-h-[min(80vh,560px)] flex flex-col rounded-2xl border-2 border-amber-400/40 bg-gradient-to-b from-[#4A030C]/98 via-[#380208]/98 to-[#240105]/98 text-white p-3 shadow-2xl backdrop-blur-2xl z-50 ring-1 ring-black/40 overflow-hidden"
+                  className="absolute end-0 top-full mt-2 w-72 max-w-[calc(100vw-2rem)] sm:w-84 max-h-[min(80vh,560px)] flex flex-col rounded-2xl border-2 border-amber-400/40 bg-gradient-to-b from-[#4A030C]/98 via-[#380208]/98 to-[#240105]/98 text-white p-3 shadow-2xl backdrop-blur-2xl z-50 ring-1 ring-black/40 overflow-hidden"
                 >
                   {/* Decorative ambient background glow */}
                   <div className="absolute -top-12 -right-12 w-28 h-28 bg-amber-500/15 rounded-full blur-2xl pointer-events-none" />
@@ -437,6 +441,7 @@ export const Header: React.FC<HeaderProps> = ({
                         </div>
                         <button
                           onClick={() => {
+                            if (elite) return window.location.assign('/?openAdmin=1&lang='+lang);
                             if (isAdminUnlocked) {
                               setActiveTab('admin');
                               window.scrollTo({ top: 0, behavior: 'smooth' });

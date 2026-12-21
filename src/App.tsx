@@ -86,7 +86,14 @@ const AppContent: React.FC = () => {
   const [marketerWalletOpen, setMarketerWalletOpen] = useState(false);
 
   useEffect(() => {
-    const key = new URLSearchParams(location.search).get('adminAlert');
+    const params = new URLSearchParams(location.search);
+    if (user?.isAdmin && params.get('openAdmin') === '1') {
+      params.delete('openAdmin');
+      history.replaceState(history.state,'',location.pathname+'?'+params.toString()+location.hash);
+      setActiveTab('admin');
+      return;
+    }
+    const key = params.get('adminAlert');
     if (!user?.isAdmin || !key || !/^[a-f0-9]{64}$/.test(key)) return;
     if (isAdminUnlocked) setActiveTab('admin');
     else setIsAdminLockModalOpen(true);

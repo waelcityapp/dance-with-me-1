@@ -187,12 +187,12 @@ const STORAGE_KEYS = {
   FEED_VIEW_MODE: 'cityeve_feed_view_mode_v1'
 };
 
-export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
+export const AppProvider: React.FC<{ children: React.ReactNode; elite?: boolean }> = ({ children, elite=false }) => {
   const session = useAdminSession();
-  return <SessionProvider key={session.epoch} session={session}>{children}</SessionProvider>;
+  return <SessionProvider elite={elite} key={session.epoch} session={session}>{children}</SessionProvider>;
 };
 
-const SessionProvider: React.FC<{ children: React.ReactNode; session: ReturnType<typeof useAdminSession> }> = ({ children, session }) => {
+const SessionProvider: React.FC<{ children: React.ReactNode; session: ReturnType<typeof useAdminSession>; elite:boolean }> = ({ children, session, elite }) => {
   const [preferredLang, setLangState] = useState<Language>(() => {
     const saved = localStorage.getItem(STORAGE_KEYS.LANG);
     return (saved === 'en' || saved === 'ar') ? saved : 'ar';
@@ -247,6 +247,7 @@ const SessionProvider: React.FC<{ children: React.ReactNode; session: ReturnType
 
   useEffect(() => {
     try {
+      if (elite) return;
       localStorage.setItem(ACTIVE_TAB_STORAGE_KEY, RESTORABLE_TABS.includes(activeTab) ? activeTab : 'explore');
     } catch (e) {}
   }, [activeTab]);
@@ -489,6 +490,7 @@ const SessionProvider: React.FC<{ children: React.ReactNode; session: ReturnType
   useEffect(() => {
     setSupportMessages([]);
     if (!user) return;
+    if (elite) return;
     return subscribeToSupportMessages(setSupportMessages, user.id, user.isAdmin === true);
   }, [user?.id, user?.isAdmin]);
 
@@ -633,6 +635,7 @@ const SessionProvider: React.FC<{ children: React.ReactNode; session: ReturnType
 
   // Connect to Firebase Firestore Database for real-time synchronization
   useEffect(() => {
+    if (elite) return;
     // Log app loads / page views
     logAnalyticsEvent('total_page_views');
 
@@ -801,6 +804,7 @@ const SessionProvider: React.FC<{ children: React.ReactNode; session: ReturnType
       setBookings([]);
       return;
     }
+    if (elite) return;
     const unsubBookings = subscribeToBookings(
       (liveBookings) => {
         setBookings((liveBookings || []).filter(booking => !booking.deletedFromBookingsAt));

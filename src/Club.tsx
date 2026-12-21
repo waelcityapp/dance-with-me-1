@@ -1,3 +1,11 @@
+import { AppProvider, useApp } from './context/AppContext';
+import { Header } from './components/navbar/Header';
+import { NotificationsModal } from './components/modals/NotificationsModal';
+import { GuestAlertModal } from './components/modals/GuestAlertModal';
+import { SupportModal } from './components/modals/SupportModal';
+import { CustomAlertModal } from './components/modals/CustomAlertModal';
+import { CustomConfirmModal } from './components/modals/CustomConfirmModal';
+import { PwaInstallModal } from './components/modals/PwaInstallModal';
 import React, { useEffect, useState } from 'react';
 import { ShieldCheck } from 'lucide-react';
 import { onAuthStateChanged } from 'firebase/auth';
@@ -9,7 +17,27 @@ const ClubHome = React.lazy(() => import('./ClubHome'));
 type Content = { title: string; ar: string; en: string };
 
 export default function Club() {
-  const en = new URLSearchParams(location.search).get('lang') === 'en';
+  return <AppProvider elite><EliteLayout /></AppProvider>;
+}
+
+function EliteLayout() {
+  const {lang,guestAlertState,closeGuestAlert,isSupportModalOpen,closeSupportModal}=useApp();
+  const [bell,setBell]=useState(false);
+  const [install,setInstall]=useState(false);
+  const login=()=>window.location.assign('/login?lang='+lang);
+  return <div dir={lang==='ar'?'rtl':'ltr'} lang={lang}>
+    <Header elite onOpenNotifications={()=>setBell(true)} onOpenAuth={login} onOpenInstallModal={()=>setInstall(true)}/>
+    <ClubContent en={lang==='en'}/>
+    <NotificationsModal isOpen={bell} onClose={()=>setBell(false)}/>
+    <PwaInstallModal isOpen={install} onClose={()=>setInstall(false)}/>
+    <GuestAlertModal isOpen={guestAlertState.isOpen} reason={guestAlertState.reason} onClose={closeGuestAlert} onOpenAuth={login}/>
+    <SupportModal isOpen={isSupportModalOpen} onClose={closeSupportModal}/>
+    <CustomAlertModal/>
+    <CustomConfirmModal/>
+  </div>;
+}
+
+function ClubContent({en}:{en:boolean}) {
   const [content, setContent] = useState<Content | null>();
   const [failed, setFailed] = useState(false);
   useEffect(() => {
