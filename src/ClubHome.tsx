@@ -36,7 +36,7 @@ export default function ClubHome({ en, owner }: { en: boolean; owner: boolean })
   }
   const normalize = (s:string) => s.toLowerCase().replace(/[إأآ]/g,'ا').replace(/ة/g,'ه').trim();
   const places = examples.filter(row => normalize(row.slice(0,6).join(' ')).includes(normalize(query)));
-  const tabs = [t('دليل الأماكن','Venues'),t('عضويتي','Membership')];
+  const tabs = [t('دليل الأماكن','Venues'),t('إنشاء عضوية شخصية','Create personal membership')];
   const gold = 'text-[#efca81]';
   const linkStyle = 'inline-block py-2 font-bold text-[#f6d28a] underline decoration-[#efca81]/60 underline-offset-4 hover:text-white focus-visible:outline focus-visible:outline-offset-4';
   return <main dir={en?'ltr':'rtl'} lang={en?'en':'ar'} className="min-h-dvh bg-[#210912] text-[#fff8ec]">
