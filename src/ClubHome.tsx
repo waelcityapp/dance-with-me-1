@@ -36,7 +36,7 @@ export default function ClubHome({ en, owner }: { en: boolean; owner: boolean })
   }
   const normalize = (s:string) => s.toLowerCase().replace(/[إأآ]/g,'ا').replace(/ة/g,'ه').trim();
   const places = examples.filter(row => normalize(row.slice(0,6).join(' ')).includes(normalize(query)));
-  const tabs = [t('دليل الأماكن','Venues'),t('إنشاء عضوية شخصية','Create personal membership')];
+  const tabs = [t('دليل الشركاء','Partner directory'),t('إنشاء عضوية شخصية','Create personal membership')];
   const gold = 'text-[#efca81]';
   const linkStyle = 'inline-block py-2 font-bold text-[#f6d28a] underline decoration-[#efca81]/60 underline-offset-4 hover:text-white focus-visible:outline focus-visible:outline-offset-4';
   return <main dir={en?'ltr':'rtl'} lang={en?'en':'ar'} className="min-h-dvh bg-[#210912] text-[#fff8ec]">
@@ -110,11 +110,11 @@ export default function ClubHome({ en, owner }: { en: boolean; owner: boolean })
         {tabs.map((name,i)=><button key={name} aria-pressed={tab===i} onClick={()=>selectTab(i)} className="scroll-mt-6 border-b-2 border-transparent px-1 py-4 text-sm font-bold text-white/75 aria-pressed:border-[#efca81] aria-pressed:text-[#efca81] md:text-lg">{name}</button>)}
       </nav>}
       {tab===0 && !owner ? <section className="my-7 space-y-3">
-        <h2 className="text-xl font-bold text-[#efca81]">{t('دليل الأماكن قريبًا','Venue directory coming soon')}</h2>
+        <h2 className="text-xl font-bold text-[#efca81]">{t('دليل الشركاء قريبًا','Partner directory coming soon')}</h2>
         <p>{t('هتقدر تبحث باسم المكان أو المنطقة وتشوف تقييم الأعضاء وتقييم الإدارة قبل الزيارة.','Search by venue or area and compare member and management ratings before visiting.')}</p>
       </section> : tab===0 ? <>
         <div className="my-6 flex flex-wrap items-center justify-between gap-4">
-          <h2 className="text-xl font-bold">{t('دليل الأماكن · بيانات تجريبية','Venues · Sample data')}</h2>
+          <h2 className="text-xl font-bold">{t('دليل الشركاء · بيانات تجريبية','Partner directory · Sample data')}</h2>
           <label className="flex w-full items-center gap-3 rounded-full border border-white/25 bg-white/5 px-4 py-3 focus-within:border-[#efca81] sm:max-w-sm"><Search size={20} className={gold}/><input type="search" value={query} onChange={e=>search(e.target.value)} aria-label={t('بحث الأماكن','Search venues')} placeholder={t('اسم المكان أو المنطقة','Venue or area')} className="min-w-0 flex-1 bg-transparent text-white outline-none placeholder:text-white/65"/></label>
         </div>
         <div className="grid items-start gap-5 md:grid-cols-3">
