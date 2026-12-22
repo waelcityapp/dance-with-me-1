@@ -11,10 +11,10 @@ function currentSection() {
 }
 
 const examples = [
-  ['دار القمر','Dar El Qamar','الهرم، الجيزة','Haram, Giza','مطعم','Restaurant','photo-1517248135467-4c7edcad34c4',4.8,4.6,'شريك محلي','Local partner','P000001'],
-  ['شرفة النيل','Nile Terrace','الزمالك، القاهرة','Zamalek, Cairo','كافيه','Café','photo-1442512595331-e89e73853f31',4.5,4.9,'شريك متعدد الفروع','Multi-branch partner','P000002'],
-  ['ليالي البحر','Sea Nights','ستانلي، الإسكندرية','Stanley, Alexandria','قاعة حفلات','Music hall','photo-1516450360452-9312f5e86fc7',4.7,4.4,'شريك فعاليات','Events partner','P000003'],
-  ['مجموعة النيل','Nile Group','القاهرة','Cairo','مؤسسة','Organization','photo-1497366754035-f200968a6e72',4.6,4.7,'شريك مؤسسي','Institutional partner','P000004'],
+  ['دار القمر','Dar El Qamar','الهرم، الجيزة','Haram, Giza','مطعم','Restaurant','photo-1517248135467-4c7edcad34c4',4.8,4.6,'شريك محلي','Local partner','P 1000001'],
+  ['شرفة النيل','Nile Terrace','الزمالك، القاهرة','Zamalek, Cairo','كافيه','Café','photo-1442512595331-e89e73853f31',4.5,4.9,'شريك متعدد الفروع','Multi-branch partner','P 1000002'],
+  ['ليالي البحر','Sea Nights','ستانلي، الإسكندرية','Stanley, Alexandria','قاعة حفلات','Music hall','photo-1516450360452-9312f5e86fc7',4.7,4.4,'شريك فعاليات','Events partner','P 1000003'],
+  ['مجموعة النيل','Nile Group','القاهرة','Cairo','مؤسسة','Organization','photo-1497366754035-f200968a6e72',4.6,4.7,'شريك مؤسسي','Institutional partner','P 1000004'],
 ] as const;
 
 type VoiceRecognition = { lang: string; interimResults: boolean; onresult: ((event: any) => void) | null; onerror: (() => void) | null; onend: (() => void) | null; start: () => void; stop: () => void; abort: () => void };
@@ -144,7 +144,7 @@ export default function ClubHome({ en, owner }: { en: boolean; owner: boolean })
             <div className="h-40 bg-[#672336] bg-cover bg-center" style={{backgroundImage:'url(https://images.unsplash.com/'+photo+'?auto=format&fit=crop&w=800&q=80)'}}/>
             <div className="p-5">
               <h3 className="flex items-center gap-2 text-xl font-bold">{t(ar,name)}<BadgeCheck size={20} className={gold}/></h3>
-              <p className="mt-1 text-sm font-semibold text-[#efca81]">{t(partnerAr,partnerEn)}</p><p className="mt-1 text-sm text-white/75">{t('رقم العضوية','Membership number')} <bdi>{partnerId}</bdi></p>
+              <p className="mt-1 text-sm font-semibold text-[#efca81]">{t(partnerAr,partnerEn)}</p><div className="mt-2"><span className="block text-xs text-white/75">{t('رقم العضوية','Membership number')}</span><bdi dir="ltr" className="mt-1 inline-block text-2xl font-bold tracking-wide text-[#ffda88] sm:text-3xl">{partnerId}</bdi></div>
               <p className="mt-2 flex items-center gap-1 text-sm text-white/75"><MapPin size={15}/>{t(area,city)} · {t(type,kind)}</p>
               <div className="my-4 grid grid-cols-2 border-y border-white/10 py-4">
                 {[club,members].map((score,i)=><div key={i} className="text-sm">{i?t('تقييم الأعضاء','Members'):t('تقييم الإدارة','Elite review')}<strong className={'mt-1 flex items-center gap-2 text-xl '+gold}><Star size={16} fill="currentColor"/>{score}</strong></div>)}
