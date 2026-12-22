@@ -1,8 +1,8 @@
 import { startVisit, viewSection } from './lib/eliteVisit';
 import EliteCards, { GoldSample } from './EliteCards';
 import ShareElite from './ShareElite';
-import { useEffect, useState } from 'react';
-import { ShieldCheck, Search, Star, MapPin, BadgeCheck, ChevronDown, Users, Building2 } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { ShieldCheck, Search, Star, MapPin, BadgeCheck, ChevronDown, Users, Building2, Mic, MicOff } from 'lucide-react';
 
 const sectionIds = ['individuals', 'membership', 'organizations'];
 function currentSection() {
@@ -11,15 +11,36 @@ function currentSection() {
 }
 
 const examples = [
-  ['دار القمر','Dar El Qamar','الهرم، الجيزة','Haram, Giza','مطعم','Restaurant','photo-1517248135467-4c7edcad34c4',4.8,4.6],
-  ['شرفة النيل','Nile Terrace','الزمالك، القاهرة','Zamalek, Cairo','كافيه','Café','photo-1442512595331-e89e73853f31',4.5,4.9],
-  ['ليالي البحر','Sea Nights','ستانلي، الإسكندرية','Stanley, Alexandria','قاعة حفلات','Music hall','photo-1516450360452-9312f5e86fc7',4.7,4.4],
+  ['دار القمر','Dar El Qamar','الهرم، الجيزة','Haram, Giza','مطعم','Restaurant','photo-1517248135467-4c7edcad34c4',4.8,4.6,'شريك محلي','Local partner','P000001'],
+  ['شرفة النيل','Nile Terrace','الزمالك، القاهرة','Zamalek, Cairo','كافيه','Café','photo-1442512595331-e89e73853f31',4.5,4.9,'شريك متعدد الفروع','Multi-branch partner','P000002'],
+  ['ليالي البحر','Sea Nights','ستانلي، الإسكندرية','Stanley, Alexandria','قاعة حفلات','Music hall','photo-1516450360452-9312f5e86fc7',4.7,4.4,'شريك فعاليات','Events partner','P000003'],
+  ['مجموعة النيل','Nile Group','القاهرة','Cairo','مؤسسة','Organization','photo-1497366754035-f200968a6e72',4.6,4.7,'شريك مؤسسي','Institutional partner','P000004'],
 ] as const;
+
+type VoiceRecognition = { lang: string; interimResults: boolean; onresult: ((event: any) => void) | null; onerror: (() => void) | null; onend: (() => void) | null; start: () => void; stop: () => void; abort: () => void };
 
 export default function ClubHome({ en, owner }: { en: boolean; owner: boolean }) {
   const t = (ar:string, english:string) => en ? english : ar;
   useEffect(startVisit, []);
   const [query, search] = useState('');
+  const [listening, setListening] = useState(false);
+  const [voiceError, setVoiceError] = useState('');
+  const voice = useRef<VoiceRecognition | null>(null);
+  const VoiceAPI = typeof window === 'undefined' ? undefined : (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
+  useEffect(() => () => { voice.current?.abort(); voice.current = null; }, []);
+  function searchByVoice() {
+    if (voice.current) { voice.current.stop(); return; }
+    if (!VoiceAPI) return;
+    const recognition: VoiceRecognition = new VoiceAPI();
+    voice.current = recognition;
+    recognition.lang = en ? 'en-US' : 'ar-EG';
+    recognition.interimResults = false;
+    recognition.onresult = event => { search(event.results[0][0].transcript); setVoiceError(''); };
+    recognition.onerror = () => setVoiceError(t('تعذر البحث الصوتي، تأكد من إذن الميكروفون وحاول تاني.','Voice search failed. Check microphone permission and try again.'));
+    recognition.onend = () => { voice.current = null; setListening(false); };
+    setVoiceError(''); setListening(true);
+    try { recognition.start(); } catch { voice.current = null; setListening(false); setVoiceError(t('تعذر تشغيل البحث الصوتي.','Could not start voice search.')); }
+  }
   const [tab, choose] = useState(currentSection);
   useEffect(() => {
     function openSection() {
@@ -35,7 +56,7 @@ export default function ClubHome({ en, owner }: { en: boolean; owner: boolean })
     window.history.replaceState(window.history.state, '', '#'+sectionIds[index]);
   }
   const normalize = (s:string) => s.toLowerCase().replace(/[إأآ]/g,'ا').replace(/ة/g,'ه').trim();
-  const places = examples.filter(row => normalize(row.slice(0,6).join(' ')).includes(normalize(query)));
+  const places = examples.filter(row => normalize([...row.slice(0,6), ...row.slice(9)].join(' ')).includes(normalize(query)));
   const tabs = [t('دليل الشركاء','Partner directory'),t('إنشاء عضوية شخصية','Create personal membership')];
   const gold = 'text-[#efca81]';
   const linkStyle = 'inline-block py-2 font-bold text-[#f6d28a] underline decoration-[#efca81]/60 underline-offset-4 hover:text-white focus-visible:outline focus-visible:outline-offset-4';
@@ -115,13 +136,15 @@ export default function ClubHome({ en, owner }: { en: boolean; owner: boolean })
       </section> : tab===0 ? <>
         <div className="my-6 flex flex-wrap items-center justify-between gap-4">
           <h2 className="text-xl font-bold">{t('دليل الشركاء · بيانات تجريبية','Partner directory · Sample data')}</h2>
-          <label className="flex w-full items-center gap-3 rounded-full border border-white/25 bg-white/5 px-4 py-3 focus-within:border-[#efca81] sm:max-w-sm"><Search size={20} className={gold}/><input type="search" value={query} onChange={e=>search(e.target.value)} aria-label={t('بحث الأماكن','Search venues')} placeholder={t('اسم المكان أو المنطقة','Venue or area')} className="min-w-0 flex-1 bg-transparent text-white outline-none placeholder:text-white/65"/></label>
+          <label className="flex w-full items-center gap-3 rounded-full border border-white/25 bg-white/5 px-4 py-3 focus-within:border-[#efca81] sm:max-w-sm"><Search size={20} className={gold}/><input type="search" value={query} onChange={e=>search(e.target.value)} aria-label={t('بحث الأماكن','Search venues')} placeholder={t('اسم المكان أو المنطقة','Venue or area')} className="min-w-0 flex-1 bg-transparent text-white outline-none placeholder:text-white/65"/>{VoiceAPI && <button type="button" onClick={searchByVoice} aria-label={listening?t('إيقاف البحث الصوتي','Stop voice search'):t('البحث بالصوت','Search by voice')} aria-pressed={listening} className="rounded-full p-2 text-[#efca81] hover:bg-white/10">{listening?<MicOff size={20}/>:<Mic size={20}/>}</button>}</label>
         </div>
+        {voiceError && <p role="alert" className="mb-4 text-sm text-[#ffcfb7]">{voiceError}</p>}
         <div className="grid items-start gap-5 md:grid-cols-3">
-          {places.map(([ar,name,area,city,type,kind,photo,club,members])=><article key={name} className="overflow-hidden rounded-2xl border border-white/15 bg-[#371320]">
+          {places.map(([ar,name,area,city,type,kind,photo,club,members,partnerAr,partnerEn,partnerId])=><article key={name} className="overflow-hidden rounded-2xl border border-white/15 bg-[#371320]">
             <div className="h-40 bg-[#672336] bg-cover bg-center" style={{backgroundImage:'url(https://images.unsplash.com/'+photo+'?auto=format&fit=crop&w=800&q=80)'}}/>
             <div className="p-5">
               <h3 className="flex items-center gap-2 text-xl font-bold">{t(ar,name)}<BadgeCheck size={20} className={gold}/></h3>
+              <p className="mt-1 text-sm font-semibold text-[#efca81]">{t(partnerAr,partnerEn)}</p><p className="mt-1 text-sm text-white/75">{t('رقم العضوية','Membership number')} <bdi>{partnerId}</bdi></p>
               <p className="mt-2 flex items-center gap-1 text-sm text-white/75"><MapPin size={15}/>{t(area,city)} · {t(type,kind)}</p>
               <div className="my-4 grid grid-cols-2 border-y border-white/10 py-4">
                 {[club,members].map((score,i)=><div key={i} className="text-sm">{i?t('تقييم الأعضاء','Members'):t('تقييم الإدارة','Elite review')}<strong className={'mt-1 flex items-center gap-2 text-xl '+gold}><Star size={16} fill="currentColor"/>{score}</strong></div>)}
