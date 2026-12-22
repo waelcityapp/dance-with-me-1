@@ -1,3 +1,4 @@
+import './elite-invite.css';
 import { clubClick } from '../../lib/clubClick';
 import { useInstallOffer } from '../../lib/installOffer';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
@@ -249,7 +250,7 @@ export const MainHeroHeaderBanner: React.FC<MainHeroHeaderBannerProps> = ({
               <Plus aria-hidden="true" className="h-4 w-4 shrink-0 md:h-5 md:w-5" />
               <span>{isAr ? 'أضف فعاليتك' : 'Post your event'}</span>
             </button>
-            <div className="relative order-4 mt-[clamp(8px,2.2vw,16px)] mx-auto w-full min-w-0 max-w-[min(640px,calc(100vw-32px))] md:order-none md:mx-0 md:mt-0 md:max-w-none md:flex-1 md:self-start">
+            <div className="relative @container order-4 mt-[clamp(8px,2.2vw,16px)] mx-auto w-full min-w-0 max-w-[min(640px,calc(100vw-32px))] md:order-none md:mx-0 md:mt-0 md:max-w-none md:flex-1 md:self-start">
               <div className="relative">
               <div className="group flex w-full items-center gap-1.5 rounded-[26px] border-2 border-[#9a672d]/90 bg-[#351b19]/90 px-2 py-1.5 text-right text-[#fff0c8] shadow-[inset_0_1px_0_rgba(255,225,160,0.16),0_10px_26px_rgba(30,0,6,0.24)] backdrop-blur-md transition focus-within:border-[#e0b45e] focus-within:bg-[#3d201d]/95 md:gap-2 md:px-3 md:py-2">
                 <input
@@ -297,10 +298,20 @@ export const MainHeroHeaderBanner: React.FC<MainHeroHeaderBannerProps> = ({
               <a
                 href={`/elite?lang=${lang}`}
                 onClick={clubClick} onAuxClick={clubClick}
-                className="inline-flex mt-3 h-[48px] w-full items-center justify-center gap-1.5 rounded-[26px] border border-[#edc56d] bg-[#490d19]/95 px-2 text-xs font-bold leading-snug text-[#ffe4a8] shadow-lg transition-colors hover:bg-[#751c30] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#edc56d] md:h-[52px] lg:text-sm"
+                dir={isAr ? 'rtl' : 'ltr'}
+                className="elite-invite mt-3 w-full font-bold focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
               >
-                <ShieldCheck aria-hidden="true" className="size-5 shrink-0" />
-                <span className="text-white">{isAr ? 'انضم إلى CityEve Elite واكتشف مزايا العضوية' : 'Join CityEve Elite & Discover Membership Benefits'}</span>
+                <span className="elite-new">{isAr ? 'جديد' : 'New'} <span aria-hidden="true">✦</span></span>
+                <span className="elite-copy">
+                  <strong dir="ltr" className="flex items-center justify-center gap-1 text-base leading-tight">
+                    CityEve Elite <ShieldCheck aria-hidden="true" size={17} />
+                  </strong>
+                  <span>{isAr ? 'عضوية موثّقة وثقة متبادلة بينك وبين المكان' : 'Verified members. Mutual trust with venues.'}</span>
+                </span>
+                <span className="elite-discover">
+                  {isAr ? 'اكتشف' : 'Discover'}
+                  {isAr ? <ArrowLeft aria-hidden="true" size={14} /> : <ArrowRight aria-hidden="true" size={14} />}
+                </span>
               </a>
             </div>
             <div className={`order-1 flex flex-col items-center gap-1 md:order-none ${installed ? 'self-center md:hidden' : 'self-start md:self-center'}`}>

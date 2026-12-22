@@ -1,0 +1,89 @@
+@property --elite-angle {
+  syntax: '<angle>';
+  inherits: true;
+  initial-value: 0deg;
+}
+
+.elite-invite {
+  isolation: isolate;
+  --elite-ring: conic-gradient(from var(--elite-angle, 0deg),
+    #ffdb70, #ff82a9, #c595ff, #76caff, #96f3ef, #fff4b6, #ffdb70);
+  position: relative;
+  display: grid;
+  grid-template-columns: 1fr minmax(0, 3fr) 1fr;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 10px;
+  border: 2px solid transparent;
+  border-radius: 32px;
+  background: #ffde82;
+  background: var(--elite-ring) border-box;
+  color: #540917;
+  box-shadow: 0 0 14px #ffbb3859;
+  text-align: center;
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.elite-invite::before, .elite-invite::after {
+  content: '';
+  position: absolute;
+  border-radius: inherit;
+  pointer-events: none;
+}
+
+.elite-invite::before {
+  inset: -2px;
+  z-index: -2;
+  background: var(--elite-ring);
+  filter: blur(6px);
+  opacity: .72;
+}
+
+.elite-invite::after {
+  inset: 1px;
+  z-index: -1;
+  background: linear-gradient(160deg, #efb439, #fff1b2 38%, #ffdc78 72%, #eca933);
+  box-shadow: 0 0 0 1px #750f244d;
+}
+
+.elite-invite:hover { box-shadow: 0 0 18px #ffca58a0; }
+
+.elite-new, .elite-discover {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  padding: 6px 8px;
+  border-radius: 24px;
+  background: #710d21;
+  color: white;
+  white-space: nowrap;
+}
+
+.elite-new { color: #fff1ba; justify-self: start; }
+.elite-discover { justify-self: end; }
+
+@media (prefers-reduced-motion: no-preference) {
+  .elite-new { animation: elite-pulse 3s ease-in-out infinite; }
+  .elite-new span { animation: elite-spark 3s ease-in-out infinite; }
+
+  .elite-invite { animation: elite-colors 12s linear infinite; }
+}
+
+@keyframes elite-colors { to { --elite-angle: 360deg; } }
+@keyframes elite-pulse { 14% { transform: translateY(-2px) scale(1.05); } 32% { transform: none; } }
+@keyframes elite-spark { 18% { transform: rotate(90deg) scale(1.25); color: white; } 38% { transform: none; } }
+
+@container (max-width: 415px) {
+  .elite-invite {
+    grid-template-columns: auto 1fr auto;
+    gap: 2px;
+    padding: 6px 9px;
+    font-size: 11px;
+  }
+  .elite-copy { display: contents; }
+  .elite-copy > strong { font-size: 14px; }
+  .elite-copy > span { grid-area: 2 / 1 / 3 / -1; }
+  .elite-new, .elite-discover { padding: 5px 6px; }
+}
