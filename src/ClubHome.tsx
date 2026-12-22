@@ -49,6 +49,10 @@ export default function ClubHome({ en, owner }: { en: boolean; owner: boolean })
     </header>
     <div className="mx-auto max-w-6xl px-4 pb-16">
       {tab < 0 ? <>
+      <nav aria-label={t('أهمية العضوية','Membership benefits')} className="mt-5 grid grid-cols-2 items-center gap-4 text-center">
+        <a href="#individuals" className={linkStyle+' text-sm leading-7 md:text-base'}>{t('أهمية العضوية الشخصية للأفراد','Membership benefits for individuals')}</a>
+        <a href="#organizations" className={linkStyle+' text-sm leading-7 md:text-base'}>{t('أهمية العضوية لأصحاب المؤسسات والأنشطة ومنظمي الفعاليات','Membership benefits for organization and business owners and event organizers')}</a>
+      </nav>
       <section className="my-7 grid overflow-hidden rounded-3xl border border-[#efca81]/30 bg-gradient-to-bl from-[#64192c] to-[#300c18] md:grid-cols-2">
         <div className="self-center p-6 lg:p-10">
           <p className={'mb-4 flex items-center gap-3 font-bold '+gold}><span className="h-px w-10 bg-current"/>{t('قريبًا في مصر','Coming soon to Egypt')}</p>
