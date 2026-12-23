@@ -23,6 +23,7 @@ export default function ClubHome({ en, owner }: { en: boolean; owner: boolean })
   const t = (ar:string, english:string) => en ? english : ar;
   useEffect(startVisit, []);
   const [query, search] = useState('');
+  const [membershipPrompt, setMembershipPrompt] = useState('');
   const [listening, setListening] = useState(false);
   const [voiceError, setVoiceError] = useState('');
   const voice = useRef<VoiceRecognition | null>(null);
@@ -151,6 +152,8 @@ export default function ClubHome({ en, owner }: { en: boolean; owner: boolean })
               </div>
               <details><summary className="flex cursor-pointer list-none items-center justify-between text-sm">{t('تفاصيل التقييم','Review details')}<ChevronDown size={16}/></summary>
                 <p className="mt-3 text-sm leading-7 text-white/75">{t('مراجعة الإدارة الشهرية تشمل النظافة وجودة الخدمة ووضوح الأسعار. تقييم الأعضاء يعكس تجربتهم بعد الزيارة.','Monthly reviews cover cleanliness, service and price transparency. Members rate their own visit.')}</p>
+                <button type="button" onClick={()=>setMembershipPrompt(partnerId)} className="mt-4 w-full rounded-xl border border-[#efca81]/60 px-4 py-3 text-sm font-bold text-[#ffda88] hover:bg-white/10 focus-visible:outline focus-visible:outline-offset-4">{t('الدخول لصفحة المعلن','Visit partner page')}</button>
+                {membershipPrompt===partnerId && <div role="status" className="mt-3 rounded-xl border border-[#efca81]/30 bg-[#210912] p-4 text-sm leading-7"><p>{t('الدخول لصفحة المعلن يتطلب عضوية شخصية في CityEve Elite.','A personal CityEve Elite membership is required to visit the partner page.')}</p><p className="mt-1 text-white/70">{t('صفحات الشركاء ونظام العضوية قيد التجهيز.','Partner pages and membership are under development.')}</p><button type="button" onClick={()=>selectTab(1)} className={linkStyle}>{t('إنشاء عضوية شخصية','Create personal membership')}</button></div>}
               </details>
             </div>
           </article>)}
