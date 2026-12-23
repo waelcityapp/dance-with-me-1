@@ -51,7 +51,6 @@ export function GoldSample({ en }: { en: boolean }) {
 
 export default function EliteCards({ en }: { en: boolean }) {
   return <div className="mx-auto max-w-4xl">
-    <p className="mb-5 text-sm text-[#ead6ce]">{en?'Sample cards · The number shown is for illustration only.':'بطاقات تجريبية · رقم العضوية المعروض للتوضيح فقط.'}</p>
     <div className="grid gap-6 md:grid-cols-2">
       {tiers.slice(0,4).map(tier=><div key={tier.name} className={tier.name === 'Bronze' ? 'relative z-10 rounded-2xl transition-transform duration-300 hover:scale-105 motion-reduce:transition-none motion-reduce:hover:scale-100' : undefined}><Card tier={tier} en={en}/></div>)}
     </div>
