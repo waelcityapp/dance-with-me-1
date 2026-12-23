@@ -50,7 +50,7 @@ export default function EliteCards({ en }: { en: boolean }) {
   return <div className="mx-auto max-w-4xl">
     <p className="mb-5 text-sm text-[#ead6ce]">{en?'Sample cards · The number shown is for illustration only.':'بطاقات تجريبية · رقم العضوية المعروض للتوضيح فقط.'}</p>
     <div className="grid gap-6 md:grid-cols-2">
-      {tiers.slice(0,4).map(tier=><Card key={tier.name} tier={tier} en={en}/>)}
+      {tiers.slice(0,4).map(tier=><div key={tier.name} className={tier.name === 'Bronze' ? 'relative z-10 rounded-2xl transition-transform duration-300 hover:scale-105 motion-reduce:transition-none motion-reduce:hover:scale-100' : undefined}><Card tier={tier} en={en}/></div>)}
     </div>
     <section className="mt-8 rounded-3xl border border-[#e9c47a]/40 bg-[radial-gradient(ellipse_at_top,#3a1016,#090809_75%)] px-3 py-6 text-center sm:p-8">
       <h3 dir="ltr" className="mb-5 flex items-center justify-center gap-3 font-serif text-2xl tracking-wider text-[#ffdf94]"><span className="h-px w-10 bg-current"/>{en ? "Royal Elite" : "النخبة الملكية"}<span className="h-px w-10 bg-current"/></h3>

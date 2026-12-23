@@ -160,9 +160,9 @@ export default function ClubHome({ en, owner }: { en: boolean; owner: boolean })
         </div>
         {!places.length && <p className="py-8 text-center">{t('مفيش نتائج في الدليل التجريبي.','No matches in this sample directory.')} <button className="underline" onClick={()=>search('')}>{t('عرض الكل','Show all')}</button></p>}
       </> : tab===1 ? <section className="mx-auto mt-6 max-w-4xl space-y-4 leading-8">
-          <h2 className={'text-2xl font-bold '+gold}>{t('عضويتك وسجل الزيارات','Membership and visits')}</h2>
+          <h2 className={'text-2xl font-bold '+gold}>{t('عضويتك الشخصية','Your personal membership')}</h2>
           <EliteCards en={en}/>
-          <p>{t('عضوية CityEve Elite منفصلة عن حساب CityEve. الانضمام يتطلب اسمك الحقيقي وصورة شخصية حديثة. عند الدخول، يطابق موظف المكان صورتك برقم العضوية.','Elite membership requires a real name and recent photo, separate from your CityEve account. Staff check your photo against your membership number.')}</p>
+          <p>{t('قد تطلب بعض الأماكن رقم عضويتك عند الدخول. عند التحقق من عضويتك، قد يظهر للمكان فئة اشتراكك وصورتك الشخصية وتقييم إدارة CityEve Elite لك وتقييم المكان لك، لمساعدته على التأكد من هويتك وعضويتك.','Some venues may ask for your membership number on entry. When checking your membership, the venue may see your membership tier, photo, CityEve Elite management rating and venue rating to help verify your identity and membership.')}</p>
           <p>{t('فئة عضويتك بتحدد الدعوات المتاحة ليك. تقييم الثقة ومراجعة الشكاوى مستقلين عن قيمة الاشتراك.','Your tier determines invitations. Trust ratings and complaint reviews are independent of your subscription.')}</p>
           <p className="rounded-2xl border border-[#efca81]/35 bg-[#efca81]/5 px-4 py-3 text-center text-lg font-bold text-[#ffda88]">{t('جميع الامتيازات والأسعار قريبًا','All benefits and prices coming soon')}</p>
       </section> : <section className="mt-6 space-y-5">
