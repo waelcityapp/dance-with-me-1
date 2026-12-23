@@ -9,13 +9,18 @@ function fixture(environment = 'preview') {
   const ad = { eventDate: '2099-12-02', mediaUrl: 'https://example.test/poster.jpg', creatorId: 'member',
     viewsCount: 40, showViewsCountToAdvertiser: true };
   const records = new Map(Object.entries({
-    'events/id': ad, 'users/owner': { isAdmin: true }, 'users/member': { name: 'Sample', accountReference: 'CE42', email: 'hidden' },
+    'events/id': ad, 'users/owner': { isAdmin: true }, 'users/member': { name: 'Sample', avatar: 'https://lh3.googleusercontent.com/example=s96-c', accountReference: 'CE42', email: 'hidden' },
     'users/blocked': { isSuspended: true }, 'users/bob': {}, 'ad_reports/id/public/views': { delta: 7 },
     'preview_pwa_accounts/member': { installedAt: null },
   }));
   const ref = path => ({ path, collection: key => ref(path + '/' + key), doc: key => ref(path + '/' + key),
     get: async () => ({ readTime:{seconds:1000000000,nanoseconds:0}, data: () => records.get(path), exists: records.has(path), get: k => records.get(path)?.[k] }) });
-  const db = { collection: ref, getAll: (...refs) => Promise.all(refs.filter(r => r.path).map(r => r.get())) };
+  const reads = [];
+  const db = { collection: ref, getAll: (...refs) => {
+    const options = refs.at(-1)?.fieldMask ? refs.pop() : undefined;
+    reads.push({ paths: refs.map(r => r.path), mask: options?.fieldMask });
+    return Promise.all(refs.map(r => r.get()));
+  } };
   const totals = { guests: 0, members: 0 };
   const rows = new Map();
   const roles = new Map();
@@ -43,7 +48,7 @@ function fixture(environment = 'preview') {
       body:{eventId:'id',requestId:randomUUID(),action,...extra}},res);
     return [res.code,res.value];
   }
-  return {send,ad,records,totals,rows};
+  return {send,ad,records,totals,rows,reads};
 }
 
 test('historical baseline plus delta preserved separately from distinct members and guests',async()=>{
@@ -53,8 +58,27 @@ test('historical baseline plus delta preserved separately from distinct members 
   for (let i=0;i<2;i++) assert.equal((await send('member','view',{uid:'bob'}))[0],204);
   assert.deepEqual(await send('member','total'),[200,{total:50}]);
   assert.deepEqual(await send('owner','viewers'),[200,{history:47,preview:true,guests:1,members:2,unique:1,total:50,
-    items:[{count:2,last:123,name:'Sample',reference:'CE42',installed:true}],next:null}]);
+    items:[{count:2,last:123,name:'Sample',avatar:'https://lh3.googleusercontent.com/example=s640',reference:'CE42',installed:true}],next:null}]);
   assert.equal(ad.viewsCount,40);
+});
+test('photos reuse the existing viewer document reads and exclude missing or symbolic avatars', async () => {
+  const {send, records, reads} = fixture();
+  assert.equal((await send('member','session'))[0],204);
+  assert.equal((await send('member'))[0],204);
+  for (const avatar of [
+    'https://res.cloudinary.com/demo/image/upload/photo.jpg',
+    '', 'data:image/svg+xml;utf8,<svg/>', 'https://untrusted.example/photo.jpg'
+  ]) {
+    records.get('users/member').avatar = avatar;
+    reads.length = 0;
+    const [status, report] = await send('owner','viewers');
+    assert.equal(status, 200);
+    assert.equal(report.items[0].avatar, avatar.startsWith('https://res.cloudinary.com/') ? avatar : '');
+    assert.deepEqual(reads, [
+      { paths: ['events/id','users/owner'], mask: undefined },
+      { paths: ['users/member','preview_pwa_accounts/member'], mask: ['name','avatar','accountReference','installedAt'] }
+    ]);
+  }
 });
 test('viewers require administrator profile and current panel proof; advertiser only gets allowed total',async()=>{
   const {send,ad}=fixture();

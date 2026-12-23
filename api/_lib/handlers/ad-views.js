@@ -12,10 +12,14 @@ async function viewerPage(db, store, preview, cursor) {
   const installs = db.collection(preview ? 'preview_pwa_accounts' : 'pwa_accounts');
   const docs = rows.length ? await db.getAll(...rows.flatMap(({ uid }) => [
     profiles.doc(uid), installs.doc(uid),
-  ]), { fieldMask: ['name', 'accountReference', 'installedAt'] }) : [];
+  ]), { fieldMask: ['name', 'avatar', 'accountReference', 'installedAt'] }) : [];
   return { next, unique, items: rows.map(({ count, last }, i) => {
     const profile = docs[i * 2].data();
-    return { count, last, name: String(profile?.name || '').slice(0, 100),
+    const avatar = String(profile?.avatar || '');
+    return {
+      avatar: /^(https:\/\/(res\.cloudinary\.com|lh\d+\.googleusercontent\.com)\/)/i.test(avatar)
+      && avatar.length < 16000 ? avatar.replace(/^(https:\/\/lh\d+\.googleusercontent\.com\/.*)=s\d+(?:-c)?$/i, '$1=s640') : '',
+      count, last, name: String(profile?.name || '').slice(0, 100),
       reference: String(profile?.accountReference || '').slice(0, 32),
       installed: docs[i * 2 + 1].exists };
   }) };
