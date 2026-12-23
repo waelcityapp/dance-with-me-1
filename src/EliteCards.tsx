@@ -1,4 +1,4 @@
-import { Award, Crown, Gem, ShieldCheck, Star } from 'lucide-react';
+import { Award, Barcode, Crown, Gem, ShieldCheck, Star, UserRound } from 'lucide-react';
 
 const tiers = [
   { name: 'Bronze', ar: 'برونزية', icon: ShieldCheck, ink: '#421b0e', edge: '#ffe0bd', metal: '#ac5937, #ffd2a7 33%, #cf8559 59%, #af603f 78%, #f1b689' },
@@ -30,10 +30,12 @@ function Card({ tier, en }: { tier: typeof tiers[number]; en: boolean }) {
       {Array.from({length:36},(_,i)=><ellipse key={i} rx="95" ry={royal?35:41} strokeWidth=".46" opacity={royal ? .36 : .26} transform={'rotate('+i*5+')'}/>)}
       <circle r="32" strokeWidth=".8"/><circle r="29" strokeWidth=".35"/>
     </svg>
-    <Icon fill={royal ? "#e5af4d" : "none"} aria-hidden="true" strokeWidth={1.35} className="absolute right-[17%] top-1/2 size-[14cqw] -translate-y-1/2"/>
+    <div aria-label={en?'Member photo placeholder':'مكان صورة العضو'} className="absolute right-[15%] top-1/2 flex size-[20cqw] -translate-y-1/2 items-center justify-center overflow-hidden rounded-full border border-current bg-white/20"><UserRound aria-hidden="true" strokeWidth={1.1} className="size-[14cqw]"/></div>
+    <Icon fill={royal ? "#e5af4d" : "none"} aria-hidden="true" strokeWidth={1.35} className="absolute right-[7%] top-[10%] size-[7cqw]"/>
     <div className="absolute inset-x-[7%] inset-y-[13%] flex flex-col justify-between">
       <div className="flex items-center gap-[1.6cqw] font-serif text-[5.6cqw] font-semibold tracking-tight"><ShieldCheck className="size-[5.3cqw]"/>CityEve Elite</div>
-      <div className="font-serif text-[8.4cqw] tracking-tight">{name}</div>
+      <div className="font-serif text-[7cqw] tracking-tight">{name}</div>
+      <Barcode aria-hidden="true" className="h-[7cqw] w-[30cqw]" strokeWidth={1.4}/>
       <div className="flex items-end justify-between">
         <span className="font-mono text-[4.4cqw] tracking-[.13em]">1 000 001</span>
         <span dir={en?'ltr':'rtl'} className="rounded-full border border-current bg-black/5 px-[2.7cqw] py-[1.4cqw] text-[3.3cqw] font-bold">{en?label:ar+' · '+label}</span>
