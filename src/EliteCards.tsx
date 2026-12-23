@@ -1,4 +1,4 @@
-import { Award, Crown, Gem, ShieldCheck, Star } from 'lucide-react';
+import { Award, Crown, Gem, ShieldCheck, Star, UserRound } from 'lucide-react';
 
 const tiers = [
   { name: 'Bronze', ar: 'برونزية', icon: ShieldCheck, ink: '#421b0e', edge: '#ffe0bd', metal: '#ac5937, #ffd2a7 33%, #cf8559 59%, #af603f 78%, #f1b689' },
@@ -30,10 +30,13 @@ function Card({ tier, en }: { tier: typeof tiers[number]; en: boolean }) {
       {Array.from({length:36},(_,i)=><ellipse key={i} rx="95" ry={royal?35:41} strokeWidth=".46" opacity={royal ? .36 : .26} transform={'rotate('+i*5+')'}/>)}
       <circle r="32" strokeWidth=".8"/><circle r="29" strokeWidth=".35"/>
     </svg>
-    <Icon fill={royal ? "#e5af4d" : "none"} aria-hidden="true" strokeWidth={1.35} className="absolute right-[17%] top-1/2 size-[14cqw] -translate-y-1/2"/>
+    <div aria-label={en?'Member photo placeholder':'مكان صورة العضو'} className="absolute right-[11%] top-[52%] flex size-[27cqw] -translate-y-1/2 items-center justify-center overflow-hidden rounded-full border border-current bg-white/20"><UserRound aria-hidden="true" strokeWidth={1.1} className="size-[20cqw]"/></div>
+    <Icon fill={royal ? "#e5af4d" : "none"} aria-hidden="true" strokeWidth={1.35} className="absolute right-[7%] top-[10%] size-[7cqw]"/>
     <div className="absolute inset-x-[7%] inset-y-[13%] flex flex-col justify-between">
       <div className="flex items-center gap-[1.6cqw] font-serif text-[5.6cqw] font-semibold tracking-tight"><ShieldCheck className="size-[5.3cqw]"/>CityEve Elite</div>
-      <div className="font-serif text-[8.4cqw] tracking-tight">{name}</div>
+      <div className="font-serif text-[6cqw] tracking-tight">{name}</div>
+      <div dir={en?'ltr':'rtl'} className="w-[56%] text-[3cqw] font-semibold leading-tight"><span>{en?'Sample Member':'عضو تجريبي'}</span><br/><span>{en?'Joined: 01 Jan 2027':'تاريخ الانضمام: ١ يناير ٢٠٢٧'}</span></div>
+      <svg aria-label={en?'Illustrative barcode':'باركود توضيحي'} viewBox="0 0 112 22" className="h-[6cqw] w-[34cqw] rounded-sm bg-white" preserveAspectRatio="none"><path fill="#111" d="M6 2h2v18H6z M10 2h1v18h-1z M13 2h3v18h-3z M18 2h1v18h-1z M22 2h2v18h-2z M26 2h4v18h-4z M32 2h1v18h-1z M36 2h3v18h-3z M41 2h2v18h-2z M45 2h1v18h-1z M49 2h4v18h-4z M55 2h2v18h-2z M60 2h1v18h-1z M64 2h3v18h-3z M69 2h1v18h-1z M73 2h4v18h-4z M79 2h2v18h-2z M84 2h1v18h-1z M88 2h3v18h-3z M93 2h1v18h-1z M97 2h2v18h-2z M102 2h3v18h-3z"/></svg>
       <div className="flex items-end justify-between">
         <span className="font-mono text-[4.4cqw] tracking-[.13em]">1 000 001</span>
         <span dir={en?'ltr':'rtl'} className="rounded-full border border-current bg-black/5 px-[2.7cqw] py-[1.4cqw] text-[3.3cqw] font-bold">{en?label:ar+' · '+label}</span>
@@ -50,7 +53,7 @@ export default function EliteCards({ en }: { en: boolean }) {
   return <div className="mx-auto max-w-4xl">
     <p className="mb-5 text-sm text-[#ead6ce]">{en?'Sample cards · The number shown is for illustration only.':'بطاقات تجريبية · رقم العضوية المعروض للتوضيح فقط.'}</p>
     <div className="grid gap-6 md:grid-cols-2">
-      {tiers.slice(0,4).map(tier=><Card key={tier.name} tier={tier} en={en}/>)}
+      {tiers.slice(0,4).map(tier=><div key={tier.name} className={tier.name === 'Bronze' ? 'relative z-10 rounded-2xl transition-transform duration-300 hover:scale-105 motion-reduce:transition-none motion-reduce:hover:scale-100' : undefined}><Card tier={tier} en={en}/></div>)}
     </div>
     <section className="mt-8 rounded-3xl border border-[#e9c47a]/40 bg-[radial-gradient(ellipse_at_top,#3a1016,#090809_75%)] px-3 py-6 text-center sm:p-8">
       <h3 dir="ltr" className="mb-5 flex items-center justify-center gap-3 font-serif text-2xl tracking-wider text-[#ffdf94]"><span className="h-px w-10 bg-current"/>{en ? "Royal Elite" : "النخبة الملكية"}<span className="h-px w-10 bg-current"/></h3>

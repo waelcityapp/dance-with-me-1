@@ -1,8 +1,8 @@
 import { startVisit, viewSection } from './lib/eliteVisit';
 import EliteCards, { GoldSample } from './EliteCards';
 import ShareElite from './ShareElite';
-import { useEffect, useState } from 'react';
-import { ShieldCheck, Search, Star, MapPin, BadgeCheck, ChevronDown, Users, Building2 } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { ShieldCheck, Search, Star, MapPin, BadgeCheck, ChevronDown, Users, Building2, Mic, MicOff } from 'lucide-react';
 
 const sectionIds = ['individuals', 'membership', 'organizations'];
 function currentSection() {
@@ -11,15 +11,37 @@ function currentSection() {
 }
 
 const examples = [
-  ['دار القمر','Dar El Qamar','الهرم، الجيزة','Haram, Giza','مطعم','Restaurant','photo-1517248135467-4c7edcad34c4',4.8,4.6],
-  ['شرفة النيل','Nile Terrace','الزمالك، القاهرة','Zamalek, Cairo','كافيه','Café','photo-1442512595331-e89e73853f31',4.5,4.9],
-  ['ليالي البحر','Sea Nights','ستانلي، الإسكندرية','Stanley, Alexandria','قاعة حفلات','Music hall','photo-1516450360452-9312f5e86fc7',4.7,4.4],
+  ['دار القمر','Dar El Qamar','الهرم، الجيزة','Haram, Giza','مطعم','Restaurant','photo-1517248135467-4c7edcad34c4',4.8,4.6,'شريك محلي','Local partner','P 1000001'],
+  ['شرفة النيل','Nile Terrace','الزمالك، القاهرة','Zamalek, Cairo','كافيه','Café','photo-1442512595331-e89e73853f31',4.5,4.9,'شريك متعدد الفروع','Multi-branch partner','P 1000002'],
+  ['ليالي البحر','Sea Nights','ستانلي، الإسكندرية','Stanley, Alexandria','قاعة حفلات','Music hall','photo-1516450360452-9312f5e86fc7',4.7,4.4,'شريك فعاليات','Events partner','P 1000003'],
+  ['مجموعة النيل','Nile Group','القاهرة','Cairo','مؤسسة','Organization','photo-1497366754035-f200968a6e72',4.6,4.7,'شريك مؤسسي','Institutional partner','P 1000004'],
 ] as const;
+
+type VoiceRecognition = { lang: string; interimResults: boolean; onresult: ((event: any) => void) | null; onerror: (() => void) | null; onend: (() => void) | null; start: () => void; stop: () => void; abort: () => void };
 
 export default function ClubHome({ en, owner }: { en: boolean; owner: boolean }) {
   const t = (ar:string, english:string) => en ? english : ar;
   useEffect(startVisit, []);
   const [query, search] = useState('');
+  const [membershipPrompt, setMembershipPrompt] = useState('');
+  const [listening, setListening] = useState(false);
+  const [voiceError, setVoiceError] = useState('');
+  const voice = useRef<VoiceRecognition | null>(null);
+  const VoiceAPI = typeof window === 'undefined' ? undefined : (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
+  useEffect(() => () => { voice.current?.abort(); voice.current = null; }, []);
+  function searchByVoice() {
+    if (voice.current) { voice.current.stop(); return; }
+    if (!VoiceAPI) return;
+    const recognition: VoiceRecognition = new VoiceAPI();
+    voice.current = recognition;
+    recognition.lang = en ? 'en-US' : 'ar-EG';
+    recognition.interimResults = false;
+    recognition.onresult = event => { search(event.results[0][0].transcript); setVoiceError(''); };
+    recognition.onerror = () => setVoiceError(t('تعذر البحث الصوتي، تأكد من إذن الميكروفون وحاول تاني.','Voice search failed. Check microphone permission and try again.'));
+    recognition.onend = () => { voice.current = null; setListening(false); };
+    setVoiceError(''); setListening(true);
+    try { recognition.start(); } catch { voice.current = null; setListening(false); setVoiceError(t('تعذر تشغيل البحث الصوتي.','Could not start voice search.')); }
+  }
   const [tab, choose] = useState(currentSection);
   useEffect(() => {
     function openSection() {
@@ -35,8 +57,8 @@ export default function ClubHome({ en, owner }: { en: boolean; owner: boolean })
     window.history.replaceState(window.history.state, '', '#'+sectionIds[index]);
   }
   const normalize = (s:string) => s.toLowerCase().replace(/[إأآ]/g,'ا').replace(/ة/g,'ه').trim();
-  const places = examples.filter(row => normalize(row.slice(0,6).join(' ')).includes(normalize(query)));
-  const tabs = [t('دليل الأماكن','Venues'),t('عضويتي','Membership')];
+  const places = examples.filter(row => normalize([...row.slice(0,6), ...row.slice(9)].join(' ')).includes(normalize(query)));
+  const tabs = [t('دليل الشركاء','Partner directory'),t('إنشاء عضوية شخصية','Create personal membership')];
   const gold = 'text-[#efca81]';
   const linkStyle = 'inline-block py-2 font-bold text-[#f6d28a] underline decoration-[#efca81]/60 underline-offset-4 hover:text-white focus-visible:outline focus-visible:outline-offset-4';
   return <main dir={en?'ltr':'rtl'} lang={en?'en':'ar'} className="min-h-dvh bg-[#210912] text-[#fff8ec]">
@@ -49,6 +71,10 @@ export default function ClubHome({ en, owner }: { en: boolean; owner: boolean })
     </header>
     <div className="mx-auto max-w-6xl px-4 pb-16">
       {tab < 0 ? <>
+      <nav aria-label={t('أهمية العضوية','Membership benefits')} className="mt-5 grid grid-cols-2 items-center gap-4 text-center">
+        <a href="#individuals" className={linkStyle+' text-sm leading-7 md:text-base'}>{t('أهمية العضوية الشخصية للأفراد','Membership benefits for individuals')}</a>
+        <a href="#organizations" className={linkStyle+' text-sm leading-7 md:text-base'}>{t('أهمية العضوية لأصحاب المؤسسات والأنشطة ومنظمي الفعاليات','Membership benefits for organization and business owners and event organizers')}</a>
+      </nav>
       <section className="my-7 grid overflow-hidden rounded-3xl border border-[#efca81]/30 bg-gradient-to-bl from-[#64192c] to-[#300c18] md:grid-cols-2">
         <div className="self-center p-6 lg:p-10">
           <p className={'mb-4 flex items-center gap-3 font-bold '+gold}><span className="h-px w-10 bg-current"/>{t('قريبًا في مصر','Coming soon to Egypt')}</p>
@@ -106,33 +132,37 @@ export default function ClubHome({ en, owner }: { en: boolean; owner: boolean })
         {tabs.map((name,i)=><button key={name} aria-pressed={tab===i} onClick={()=>selectTab(i)} className="scroll-mt-6 border-b-2 border-transparent px-1 py-4 text-sm font-bold text-white/75 aria-pressed:border-[#efca81] aria-pressed:text-[#efca81] md:text-lg">{name}</button>)}
       </nav>}
       {tab===0 && !owner ? <section className="my-7 space-y-3">
-        <h2 className="text-xl font-bold text-[#efca81]">{t('دليل الأماكن قريبًا','Venue directory coming soon')}</h2>
+        <h2 className="text-xl font-bold text-[#efca81]">{t('دليل الشركاء قريبًا','Partner directory coming soon')}</h2>
         <p>{t('هتقدر تبحث باسم المكان أو المنطقة وتشوف تقييم الأعضاء وتقييم الإدارة قبل الزيارة.','Search by venue or area and compare member and management ratings before visiting.')}</p>
       </section> : tab===0 ? <>
         <div className="my-6 flex flex-wrap items-center justify-between gap-4">
-          <h2 className="text-xl font-bold">{t('دليل الأماكن · بيانات تجريبية','Venues · Sample data')}</h2>
-          <label className="flex w-full items-center gap-3 rounded-full border border-white/25 bg-white/5 px-4 py-3 focus-within:border-[#efca81] sm:max-w-sm"><Search size={20} className={gold}/><input type="search" value={query} onChange={e=>search(e.target.value)} aria-label={t('بحث الأماكن','Search venues')} placeholder={t('اسم المكان أو المنطقة','Venue or area')} className="min-w-0 flex-1 bg-transparent text-white outline-none placeholder:text-white/65"/></label>
+          <h2 className="text-xl font-bold">{t('دليل الشركاء · بيانات تجريبية','Partner directory · Sample data')}</h2>
+          <label className="flex w-full items-center gap-3 rounded-full border border-white/25 bg-white/5 px-4 py-3 focus-within:border-[#efca81] sm:max-w-sm"><Search size={20} className={gold}/><input type="search" value={query} onChange={e=>search(e.target.value)} aria-label={t('بحث الأماكن','Search venues')} placeholder={t('اسم المكان أو المنطقة','Venue or area')} className="min-w-0 flex-1 bg-transparent text-white outline-none placeholder:text-white/65"/>{VoiceAPI && <button type="button" onClick={searchByVoice} aria-label={listening?t('إيقاف البحث الصوتي','Stop voice search'):t('البحث بالصوت','Search by voice')} aria-pressed={listening} className="rounded-full p-2 text-[#efca81] hover:bg-white/10">{listening?<MicOff size={20}/>:<Mic size={20}/>}</button>}</label>
         </div>
+        {voiceError && <p role="alert" className="mb-4 text-sm text-[#ffcfb7]">{voiceError}</p>}
         <div className="grid items-start gap-5 md:grid-cols-3">
-          {places.map(([ar,name,area,city,type,kind,photo,club,members])=><article key={name} className="overflow-hidden rounded-2xl border border-white/15 bg-[#371320]">
+          {places.map(([ar,name,area,city,type,kind,photo,club,members,partnerAr,partnerEn,partnerId])=><article key={name} className="overflow-hidden rounded-2xl border border-white/15 bg-[#371320]">
             <div className="h-40 bg-[#672336] bg-cover bg-center" style={{backgroundImage:'url(https://images.unsplash.com/'+photo+'?auto=format&fit=crop&w=800&q=80)'}}/>
             <div className="p-5">
               <h3 className="flex items-center gap-2 text-xl font-bold">{t(ar,name)}<BadgeCheck size={20} className={gold}/></h3>
+              <p className="mt-1 text-sm font-semibold text-[#efca81]">{t(partnerAr,partnerEn)}</p><div className="mt-2"><span className="block text-xs text-white/75">{t('رقم العضوية','Membership number')}</span><bdi dir="ltr" className="mt-1 inline-block text-2xl font-bold tracking-wide text-[#ffda88] sm:text-3xl">{partnerId}</bdi></div>
               <p className="mt-2 flex items-center gap-1 text-sm text-white/75"><MapPin size={15}/>{t(area,city)} · {t(type,kind)}</p>
               <div className="my-4 grid grid-cols-2 border-y border-white/10 py-4">
                 {[club,members].map((score,i)=><div key={i} className="text-sm">{i?t('تقييم الأعضاء','Members'):t('تقييم الإدارة','Elite review')}<strong className={'mt-1 flex items-center gap-2 text-xl '+gold}><Star size={16} fill="currentColor"/>{score}</strong></div>)}
               </div>
-              <details><summary className="flex cursor-pointer list-none items-center justify-between text-sm">{t('تفاصيل التقييم','Review details')}<ChevronDown size={16}/></summary>
+              <details><summary className="flex cursor-pointer list-none items-center justify-between text-sm">{t('مزيد من التفاصيل','More details')}<ChevronDown size={16}/></summary>
                 <p className="mt-3 text-sm leading-7 text-white/75">{t('مراجعة الإدارة الشهرية تشمل النظافة وجودة الخدمة ووضوح الأسعار. تقييم الأعضاء يعكس تجربتهم بعد الزيارة.','Monthly reviews cover cleanliness, service and price transparency. Members rate their own visit.')}</p>
+                <button type="button" onClick={()=>setMembershipPrompt(partnerId)} className="mt-4 w-full rounded-xl border border-[#efca81]/60 px-4 py-3 text-sm font-bold text-[#ffda88] hover:bg-white/10 focus-visible:outline focus-visible:outline-offset-4">{t('الدخول لصفحة المعلن','Visit partner page')}</button>
+                {membershipPrompt===partnerId && <div role="status" className="mt-3 rounded-xl border border-[#efca81]/30 bg-[#210912] p-4 text-sm leading-7"><p>{t('الدخول لصفحة المعلن يتطلب عضوية شخصية في CityEve Elite.','A personal CityEve Elite membership is required to visit the partner page.')}</p><p className="mt-1 text-white/70">{t('صفحات الشركاء ونظام العضوية قيد التجهيز.','Partner pages and membership are under development.')}</p><button type="button" onClick={()=>selectTab(1)} className={linkStyle}>{t('إنشاء عضوية شخصية','Create personal membership')}</button></div>}
               </details>
             </div>
           </article>)}
         </div>
         {!places.length && <p className="py-8 text-center">{t('مفيش نتائج في الدليل التجريبي.','No matches in this sample directory.')} <button className="underline" onClick={()=>search('')}>{t('عرض الكل','Show all')}</button></p>}
       </> : tab===1 ? <section className="mx-auto mt-6 max-w-4xl space-y-4 leading-8">
-          <h2 className={'text-2xl font-bold '+gold}>{t('عضويتك وسجل الزيارات','Membership and visits')}</h2>
+          <h2 className={'text-2xl font-bold '+gold}>{t('عضويتك الشخصية','Your personal membership')}</h2>
+          <p>{t('قد تطلب بعض الأماكن رقم عضويتك عند الدخول. عند التحقق من عضويتك، قد يظهر للمكان فئة اشتراكك وصورتك الشخصية وتقييم إدارة CityEve Elite لك وتقييم المكان لك، لمساعدته على التأكد من هويتك وعضويتك.','Some venues may ask for your membership number on entry. When checking your membership, the venue may see your membership tier, photo, CityEve Elite management rating and venue rating to help verify your identity and membership.')}</p>
           <EliteCards en={en}/>
-          <p>{t('عضوية CityEve Elite منفصلة عن حساب CityEve. الانضمام يتطلب اسمك الحقيقي وصورة شخصية حديثة. عند الدخول، يطابق موظف المكان صورتك برقم العضوية.','Elite membership requires a real name and recent photo, separate from your CityEve account. Staff check your photo against your membership number.')}</p>
           <p>{t('فئة عضويتك بتحدد الدعوات المتاحة ليك. تقييم الثقة ومراجعة الشكاوى مستقلين عن قيمة الاشتراك.','Your tier determines invitations. Trust ratings and complaint reviews are independent of your subscription.')}</p>
           <p className="rounded-2xl border border-[#efca81]/35 bg-[#efca81]/5 px-4 py-3 text-center text-lg font-bold text-[#ffda88]">{t('جميع الامتيازات والأسعار قريبًا','All benefits and prices coming soon')}</p>
       </section> : <section className="mt-6 space-y-5">
