@@ -12,7 +12,7 @@ type Props = {
 type Report = {
   preview: boolean; history: number; guests: number; members: number; unique: number; total: number;
   next: string | null;
-  items: { name: string; reference: string; last: number; count: number; installed: boolean }[];
+  items: { avatar?: string; name: string; reference: string; last: number; count: number; installed: boolean }[];
 };
 
 export function AdViewsDetailsModal(props: Props) {
@@ -29,6 +29,19 @@ function ViewDialog({ event, owner, ar, onClose, onShare }: Props & { event: Dan
   const [busy, setBusy] = useState(true);
   const [locked, setLocked] = useState(false);
   const [error, setError] = useState(false);
+  const photoDialog = useRef<HTMLDialogElement>(null);
+  const [photo, setPhoto] = useState<{ src: string; name: string } | null>(null);
+  // Keep only explicitly requested images mounted for the lifetime of this report.
+  const [photos, setPhotos] = useState<Record<string, 'loading' | 'loaded' | 'failed'>>({});
+  function showPhoto(row: Report['items'][number]) {
+    const src = row.avatar || '';
+    setPhoto({ src, name: row.name });
+    if (src) setPhotos(previous => previous[src] ? previous : { ...previous, [src]: 'loading' });
+    photoDialog.current?.showModal();
+  }
+  function photoStatus(src: string, status: 'loaded' | 'failed') {
+    setPhotos(previous => ({ ...previous, [src]: status }));
+  }
   const request = useRef<AbortController | null>(null);
   const dialog = useRef<HTMLDialogElement>(null);
   const date = new Intl.DateTimeFormat(ar ? 'ar-EG-u-nu-latn' : 'en-GB', {
@@ -119,11 +132,15 @@ function ViewDialog({ event, owner, ar, onClose, onShare }: Props & { event: Dan
           <p className="text-xs leading-relaxed text-neutral-600 dark:text-neutral-300">{t('التفاصيل تخص القياس الجديد فقط. تُحسب المشاهدة عند ظهور نصف الإعلان لمدة ثانيتين متصلتين، مرة في جلسة التبويب. الأوقات بتوقيت القاهرة.', 'Breakdown covers new views only. At least half the ad must be visible for two continuous seconds, once per tab session. Times are in Cairo.')}</p>
           <h3 className="font-black">{t('الحسابات المشاهِدة بدون تكرار','Distinct registered viewers')} · {data.unique}</h3>
           <ul className="divide-y divide-neutral-500/20">
-            {data.items.map((row, index) => <li key={index} className="flex flex-wrap items-center justify-between gap-2 py-3">
-              <div className="min-w-0">
+            {data.items.map((row, index) => <li key={index} className="flex items-center gap-3 py-3">
+              <div className="min-w-0 flex-1">
                 <div className="flex flex-wrap items-baseline gap-2">
                   <bdi className="font-bold [overflow-wrap:anywhere]">{row.name || t('اسم غير متاح','Name unavailable')}</bdi>
                   <bdi dir="ltr" className="text-xs text-neutral-500 dark:text-neutral-400">{row.reference}</bdi>
+                  <button type="button" onClick={() => showPhoto(row)}
+                    className="rounded-lg px-2 py-1 text-xs font-bold text-amber-800 underline underline-offset-2 hover:bg-amber-100 focus-visible:outline focus-visible:outline-2 dark:text-amber-300 dark:hover:bg-amber-400/15">
+                    {t('إظهار الصورة','Show photo')}
+                  </button>
                 </div>
                 <p className="mt-1 text-xs">{t('آخر مشاهدة','Last view')} · {date.format(row.last)}</p>
                 <p className={row.installed ? 'text-xs text-emerald-700 dark:text-emerald-300' : 'text-xs text-neutral-500 dark:text-neutral-400'}>
@@ -142,5 +159,28 @@ function ViewDialog({ event, owner, ar, onClose, onShare }: Props & { event: Dan
         {onShare && <button className={button} onClick={() => { onClose(); onShare(event); }}><Share2 className="inline" size={15}/> {t('مشاركة الإعلان','Share ad')}</button>}
       </footer>
     </div>
+    <dialog ref={photoDialog} aria-label={t('صورة الحساب','Account photo')}
+      onCancel={e => e.stopPropagation()}
+      onClick={e => { e.stopPropagation(); if (e.target === photoDialog.current) photoDialog.current?.close(); }}
+      className="m-auto w-[92vw] max-w-lg overflow-hidden rounded-2xl bg-white text-neutral-900 shadow-xl backdrop:bg-black/80 dark:bg-neutral-950 dark:text-white">
+      <header className="flex items-center justify-between gap-2 border-b border-neutral-500/20 p-3">
+        <div className="min-w-0">
+          <p className="text-sm font-bold">{t('صورة الحساب','Account photo')}</p>
+          <bdi className="block break-words text-sm">{photo?.name}</bdi>
+        </div>
+        <button type="button" onClick={() => photoDialog.current?.close()} className={button}
+          aria-label={t('إغلاق الصورة','Close photo')}><X size={20}/></button>
+      </header>
+      <div className="p-3 text-center">
+        {photo && !photo.src && <p role="status" className="p-4">{t('لا توجد صورة للحساب','No account photo')}</p>}
+        {photo?.src && photos[photo.src] === 'loading' && <p role="status" className="p-4">{t('جارٍ تحميل الصورة…','Loading photo…')}</p>}
+        {photo?.src && photos[photo.src] === 'failed' && <p role="alert" className="p-4">{t('تعذّر تحميل الصورة','Unable to load photo')}</p>}
+        {Object.entries(photos).map(([src, status]) =>
+          <img key={src} src={src} referrerPolicy="no-referrer" alt={t('صورة الحساب','Account photo')}
+            onLoad={() => photoStatus(src, 'loaded')} onError={() => photoStatus(src, 'failed')}
+            className={src === photo?.src && status === 'loaded' ? 'mx-auto max-h-[68dvh] w-full object-contain' : 'hidden'}/>
+        )}
+      </div>
+    </dialog>
   </dialog>;
 }
