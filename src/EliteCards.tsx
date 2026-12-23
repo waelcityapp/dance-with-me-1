@@ -1,4 +1,5 @@
-import { Award, Crown, Gem, ShieldCheck, Star, UserRound } from 'lucide-react';
+import { useState } from 'react';
+import { Award, Crown, LockKeyhole, Gem, ShieldCheck, Star, UserRound } from 'lucide-react';
 
 const tiers = [
   { name: 'Bronze', ar: 'برونزية', icon: ShieldCheck, ink: '#421b0e', edge: '#ffe0bd', metal: '#ac5937, #ffd2a7 33%, #cf8559 59%, #af603f 78%, #f1b689' },
@@ -50,13 +51,43 @@ export function GoldSample({ en }: { en: boolean }) {
 }
 
 export default function EliteCards({ en }: { en: boolean }) {
+  const [open, setOpen] = useState(false);
+  const t = (ar: string, english: string) => en ? english : ar;
+  const field = 'mt-1 block min-w-0 w-full rounded-xl border border-white/30 bg-black/20 px-3 py-2 text-base text-white focus:border-[#ffda88]';
   return <div className="mx-auto max-w-4xl">
-    <div className="grid gap-6 md:grid-cols-2">
-      {tiers.slice(0,4).map(tier=><div key={tier.name} className={tier.name === 'Bronze' ? 'relative z-10 rounded-2xl transition-transform duration-300 hover:scale-105 motion-reduce:transition-none motion-reduce:hover:scale-100' : undefined}><Card tier={tier} en={en}/></div>)}
+    <p className="mb-5 rounded-2xl border border-[#efca81]/35 bg-[#efca81]/5 px-4 py-3 text-center font-bold leading-7 text-[#ffda88]">
+      {t('العضوية البرونزية المجانية هي الوحيدة المتاحة حاليًا للاختيار. باقي الفئات هتتاح تباعًا.',
+        'Free Bronze membership is currently the only option you can select. Other tiers will follow.')}
+    </p>
+    <div className="grid items-start gap-6 md:grid-cols-2">
+      {tiers.slice(0,4).map(tier=><div key={tier.name} className="mx-auto w-full min-w-0 max-w-[410px]">
+        {tier.name === 'Bronze' ? <>
+          <div className="group relative">
+            <div className="motion-safe:transition-transform motion-safe:duration-300 motion-safe:group-hover:scale-[1.03]">
+              <Card tier={tier} en={en}/>
+            </div>
+            <button type="button" aria-expanded={open} onClick={()=>setOpen(!open)}
+              className="mt-4 min-h-12 w-full cursor-pointer rounded-xl bg-gradient-to-r from-[#efb477] via-[#ffe1a7] to-[#efb477] px-3 py-2 font-bold text-[#421b0e] shadow-[0_0_18px_#efb47745] after:absolute after:inset-0 after:rounded-2xl focus-visible:outline-2 focus-visible:outline-offset-4">
+              {open ? t('إغلاق النموذج','Close form') : t('إنشاء عضوية مجانية','Create free membership')}
+            </button>
+          </div>
+          {open && <section className="mt-3 rounded-2xl border border-[#efca81]/40 bg-[#37101d] p-4 text-start">
+            <h3 className="font-bold text-[#ffda88]">{t('طلب العضوية البرونزية','Bronze membership application')}</h3>
+            <p className="mb-3 text-sm leading-6 text-white/85">{t('نموذج للمعاينة فقط. التقديم لسه ما اتفتحش، والبيانات مش هتتحفظ أو تتبعت.','Preview only. Applications are not open yet. Entries are neither saved nor sent.')}</p>
+            <label className="block text-sm">{t('الاسم بالكامل','Full name')}<input autoComplete="off" dir="auto" className={field}/></label>
+            <label className="mt-3 block text-sm">{t('رقم الموبايل','Mobile number')}<input type="tel" autoComplete="off" dir="ltr" className={field}/></label>
+            <button type="button" disabled className="mt-4 w-full rounded-xl bg-white/10 py-2 text-sm text-white/75">{t('إرسال الطلب قريبًا','Submission coming soon')}</button>
+          </section>}
+        </> : <>
+          <Card tier={tier} en={en}/>
+          <button type="button" disabled className="mt-4 flex min-h-12 w-full items-center justify-center gap-2 rounded-xl border border-white/20 bg-white/5 text-white/75"><LockKeyhole size={16}/>{t('قريبًا','Coming soon')}</button>
+        </>}
+      </div>)}
     </div>
     <section className="mt-8 rounded-3xl border border-[#e9c47a]/40 bg-[radial-gradient(ellipse_at_top,#3a1016,#090809_75%)] px-3 py-6 text-center sm:p-8">
       <h3 dir="ltr" className="mb-5 flex items-center justify-center gap-3 font-serif text-2xl tracking-wider text-[#ffdf94]"><span className="h-px w-10 bg-current"/>{en ? "Royal Elite" : "النخبة الملكية"}<span className="h-px w-10 bg-current"/></h3>
       <Card tier={tiers[4]} en={en}/>
+      <button type="button" disabled className="mx-auto mt-4 flex min-h-12 w-full max-w-[410px] items-center justify-center gap-2 rounded-xl border border-[#ffdf94]/35 text-[#ffdf94]"><Crown size={18}/>{t('بدعوة خاصة','By invitation only')}</button>
       <p className="mt-5 font-bold text-[#ffdf94]">{en?'An exclusive membership that money cannot buy':'عضوية استثنائية تُمنح ولا تُشترى'}</p>
       <p className="text-sm text-white/85">{en?'By private invitation from CityEve Elite only':'بدعوة خاصة من إدارة CityEve Elite فقط'}</p>
     </section>
