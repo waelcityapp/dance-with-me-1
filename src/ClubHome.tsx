@@ -1,3 +1,6 @@
+import { BronzeProfile } from './BronzeProfile';
+import { previewHost, bronzeLink } from './bronzePreview';
+import { DemoPortrait, BronzeCard } from './EliteCards';
 import { startVisit, viewSection } from './lib/eliteVisit';
 import EliteCards, { GoldSample } from './EliteCards';
 import ShareElite from './ShareElite';
@@ -21,6 +24,7 @@ type VoiceRecognition = { lang: string; interimResults: boolean; onresult: ((eve
 
 export default function ClubHome({ en, owner }: { en: boolean; owner: boolean }) {
   const t = (ar:string, english:string) => en ? english : ar;
+  const demo = previewHost && new URLSearchParams(location.search).get('demo') === 'bronze';
   useEffect(startVisit, []);
   const [query, search] = useState('');
   const [membershipPrompt, setMembershipPrompt] = useState('');
@@ -58,7 +62,7 @@ export default function ClubHome({ en, owner }: { en: boolean; owner: boolean })
   }
   const normalize = (s:string) => s.toLowerCase().replace(/[إأآ]/g,'ا').replace(/ة/g,'ه').trim();
   const places = examples.filter(row => normalize([...row.slice(0,6), ...row.slice(9)].join(' ')).includes(normalize(query)));
-  const tabs = [t('دليل الشركاء','Partner directory'),t('إنشاء عضوية شخصية','Create personal membership')];
+  const tabs = [t('دليل الشركاء','Partner directory'),demo?t('عضويتي','My membership'):t('إنشاء عضوية شخصية','Create personal membership')];
   const gold = 'text-[#efca81]';
   const linkStyle = 'inline-block py-2 font-bold text-[#f6d28a] underline decoration-[#efca81]/60 underline-offset-4 hover:text-white focus-visible:outline focus-visible:outline-offset-4';
   return <main dir={en?'ltr':'rtl'} lang={en?'en':'ar'} className="min-h-dvh bg-[#210912] text-[#fff8ec]">
@@ -66,7 +70,9 @@ export default function ClubHome({ en, owner }: { en: boolean; owner: boolean })
       <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-4 py-5">
         <div dir="ltr" className="flex items-center gap-2 text-lg font-bold text-[#efca81] md:text-2xl"><ShieldCheck/> CityEve Elite</div>
         <strong className="rounded-xl border border-[#efca81]/50 bg-[#efca81]/10 px-4 py-2 text-center text-lg text-[#ffda88]">{t('الموقع تحت التأسيس – قريبًا','Under construction – Coming soon')}</strong>
-        <ShareElite en={en} />
+        {demo ? <button type="button" onClick={()=>{selectTab(1);window.scrollTo(0,0)}} className="flex items-center gap-2 text-[#ffda99]">
+          <span className="relative size-12 overflow-hidden rounded-full border-[3px] border-[#da9564]"><DemoPortrait/></span>{t('ملفي الشخصي','My profile')}
+        </button> : <ShareElite en={en} />}
       </div>
     </header>
     <div className="mx-auto max-w-6xl px-4 pb-16">
@@ -124,7 +130,7 @@ export default function ClubHome({ en, owner }: { en: boolean; owner: boolean })
           <p className="mt-4 max-w-lg leading-8 text-[#f9e3df]">{t('راجع تقييم الأعضاء وتقييم إدارة CityEve Elite كل واحد لوحده. وعند الدخول، المكان يقدر يتأكد من عضويتك من غير ما تطلب منه يراجع حساباتك الشخصية.','Compare member and Elite reviews. Venues can check your membership at the door without asking for your social profiles.')}</p>
         </div>
         <button onClick={()=>selectTab(1)} className="mx-auto w-full max-w-[340px] rounded-2xl transition hover:-translate-y-1">
-          <GoldSample en={en}/>
+          {demo ? <BronzeCard en={en}/> : <GoldSample en={en}/>}
           <span className="mt-3 flex justify-between text-sm">{t('بطاقة تجريبية','Sample card')}<span className={gold}>{t('عرض العضوية','View membership')}</span></span>
         </button>
       </section>}
@@ -153,15 +159,16 @@ export default function ClubHome({ en, owner }: { en: boolean; owner: boolean })
               <details><summary className="flex cursor-pointer list-none items-center justify-between text-sm">{t('مزيد من التفاصيل','More details')}<ChevronDown size={16}/></summary>
                 <p className="mt-3 text-sm leading-7 text-white/75">{t('مراجعة الإدارة الشهرية تشمل النظافة وجودة الخدمة ووضوح الأسعار. تقييم الأعضاء يعكس تجربتهم بعد الزيارة.','Monthly reviews cover cleanliness, service and price transparency. Members rate their own visit.')}</p>
                 <button type="button" onClick={()=>setMembershipPrompt(partnerId)} className="mt-4 w-full rounded-xl border border-[#efca81]/60 px-4 py-3 text-sm font-bold text-[#ffda88] hover:bg-white/10 focus-visible:outline focus-visible:outline-offset-4">{t('الدخول لصفحة المعلن','Visit partner page')}</button>
-                {membershipPrompt===partnerId && <div role="status" className="mt-3 rounded-xl border border-[#efca81]/30 bg-[#210912] p-4 text-sm leading-7"><p>{t('الدخول لصفحة المعلن يتطلب عضوية شخصية في CityEve Elite.','A personal CityEve Elite membership is required to visit the partner page.')}</p><p className="mt-1 text-white/70">{t('صفحات الشركاء ونظام العضوية قيد التجهيز.','Partner pages and membership are under development.')}</p><button type="button" onClick={()=>selectTab(1)} className={linkStyle}>{t('إنشاء عضوية شخصية','Create personal membership')}</button></div>}
+                {membershipPrompt===partnerId && <div role="status" className="mt-3 rounded-xl border border-[#efca81]/30 bg-[#210912] p-4 text-sm leading-7"><p>{demo?t('هذه العضوية للمعاينة فقط.','This membership is for preview only.'):t('الدخول لصفحة المعلن يتطلب عضوية شخصية في CityEve Elite.','A personal CityEve Elite membership is required to visit the partner page.')}</p><p className="mt-1 text-white/70">{t('صفحات الشركاء ونظام العضوية قيد التجهيز.','Partner pages and membership are under development.')}</p><button type="button" onClick={()=>selectTab(1)} className={linkStyle}>{tabs[1]}</button></div>}
               </details>
             </div>
           </article>)}
         </div>
         {!places.length && <p className="py-8 text-center">{t('مفيش نتائج في الدليل التجريبي.','No matches in this sample directory.')} <button className="underline" onClick={()=>search('')}>{t('عرض الكل','Show all')}</button></p>}
-      </> : tab===1 ? <section className="mx-auto mt-6 max-w-4xl space-y-4 leading-8">
+      </> : tab===1 && demo ? <BronzeProfile en={en}/> : tab===1 ? <section className="mx-auto mt-6 max-w-4xl space-y-4 leading-8">
           <h2 className={'text-2xl font-bold '+gold}>{t('عضويتك الشخصية','Your personal membership')}</h2>
           <p>{t('قد تطلب بعض الأماكن رقم عضويتك عند الدخول. عند التحقق من عضويتك، قد يظهر للمكان فئة اشتراكك وصورتك الشخصية وتقييم إدارة CityEve Elite لك وتقييم المكان لك، لمساعدته على التأكد من هويتك وعضويتك.','Some venues may ask for your membership number on entry. When checking your membership, the venue may see your membership tier, photo, CityEve Elite management rating and venue rating to help verify your identity and membership.')}</p>
+          {previewHost && owner && <a href={bronzeLink(en?'en':'ar')} className={linkStyle}>{t('معاينة ملف عضو برونزي','Preview a Bronze profile')}</a>}
           <EliteCards en={en}/>
           <p>{t('فئة عضويتك بتحدد الدعوات المتاحة ليك. تقييم الثقة ومراجعة الشكاوى مستقلين عن قيمة الاشتراك.','Your tier determines invitations. Trust ratings and complaint reviews are independent of your subscription.')}</p>
           <p className="rounded-2xl border border-[#efca81]/35 bg-[#efca81]/5 px-4 py-3 text-center text-lg font-bold text-[#ffda88]">{t('جميع الامتيازات والأسعار قريبًا','All benefits and prices coming soon')}</p>
