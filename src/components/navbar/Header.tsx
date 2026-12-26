@@ -151,7 +151,7 @@ export const Header: React.FC<HeaderProps> = ({
               </h1>
             </div>
             <span className="font-sans text-[10px] text-[#8b4a45] font-semibold tracking-wide leading-tight mt-0.5">
-              {lang === 'ar' ? 'دليل الفعاليات والسهرات' : 'Events & Nightlife'}
+              {lang === 'ar' ? 'سيتي إيف · دليل الفعاليات' : 'Events & Nightlife'}
             </span>
           </div>
         </div>
