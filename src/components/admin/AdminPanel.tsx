@@ -1,3 +1,4 @@
+import { AdAvailability } from '../AdAvailability';
 import { BookingSpecialCode } from '../BookingSpecialCode';
 import { specialCode } from '../../../shared/bookingSpecialCode.js';
 import { useRememberPanel } from '../../lib/panelReload';
@@ -5152,6 +5153,7 @@ export const AdminPanel: React.FC<{initialAnalytics?:boolean}> = ({initialAnalyt
               {lang === 'ar' ? 'تعديل وتحديد قيمة حجز إعلان VIP والإعلان المميز لكل أسبوع أو يوم، مع تحديد نسبة الزيادة الخاصة بإعلانات الفيديو.' : 'Configure prices for VIP and Featured ads per week/day, and set video surcharge percentage.'}
             </p>
             
+            <AdAvailability ar={lang === 'ar'} />
             {priceLoadError ? (
               <div role="alert" className="text-sm text-red-700 dark:text-red-300">
                 {lang === 'ar' ? 'تعذّر تحميل الأسعار المحفوظة.' : 'Could not load saved prices.'}

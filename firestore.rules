@@ -146,13 +146,25 @@ service cloud.firestore {
           || !(before is map && after is map)
           || after.diff(before).affectedKeys().hasAny(adContentKeys());
       }
+      function newTypeAllowed() {
+        let config = /databases/$(database)/documents/app_config/adCreation;
+        let tier = request.resource.data.eventData.adType;
+        return tier in ['vip', 'standard', 'free']
+          && request.resource.data.get('adType', null) == tier
+          && (!exists(config) || get(config).data.get(tier, true) == true);
+      }
+      function sameSubmissionType() {
+        return request.resource.data.get('adType', null) == resource.data.get('adType', null)
+          && request.resource.data.get('eventData', {}).get('adType', null)
+            == resource.data.get('eventData', {}).get('adType', null);
+      }
       allow create: if validSubmissionContent(request.resource.data) && hasSubmissionEnd() && (isAdmin() || (isSignedIn()
         && request.resource.data.advertiserId == request.auth.uid
         && request.resource.data.status == 'pending'
-        && publicationFieldsAbsent()
+        && publicationFieldsAbsent() && newTypeAllowed()
         && !request.resource.data.keys().hasAny(rejectionFields())));
       allow update: if (!submissionContentChanged() || validSubmissionContent(request.resource.data))
-        && (isAdmin() || (owner()
+        && (isAdmin() || (owner() && sameSubmissionType()
         && resource.data.get('rejectionPurgeStarted', false) != true
         && request.resource.data.advertiserId == resource.data.advertiserId
         && request.resource.data.get('eventRef', null) == resource.data.get('eventRef', null)

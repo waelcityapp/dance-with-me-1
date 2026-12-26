@@ -1,3 +1,4 @@
+import { tiers, useAdAvailability } from '../AdAvailability';
 import { changesEdition } from '../../../shared/adEdition.js';
 import { editionWarning } from '../../lib/adEdition';
 import { adAppearanceOption, adAppearancePrompt } from './AdLanguageSelect';
@@ -193,7 +194,7 @@ function videoDurationError(seconds: number, limit: number, ar: boolean) {
     : `This video exceeds the ${limit}-second limit for this plan. Trim it or choose another video.`;
 }
 
-function AdComparison() {
+function AdComparison({ types }: { types: readonly (typeof tiers[number])[] }) {
   const { lang } = useApp();
   const [expanded, setExpanded] = useState(false);
   const [pricing, setPricing] = useState<Awaited<ReturnType<typeof fetchVerifiedPricing>> | null>(null);
@@ -233,7 +234,7 @@ function AdComparison() {
   const no = ar ? 'غير متاح' : 'No';
   const duration = ar ? `${minAdDays}–${maxAdDays} يوم` : `${minAdDays}–${maxAdDays} days`;
   const rows: [string, React.ReactNode, React.ReactNode, React.ReactNode][] = [
-    [ar ? 'الظهور' : 'Placement', ar ? 'في الصدارة' : 'First', ar ? 'بعد VIP' : 'After VIP', ar ? 'بعد المدفوع' : 'After paid ads'],
+    [ar ? 'الظهور' : 'Placement', ar ? 'في الصدارة' : 'First', types.includes('vip') ? (ar ? 'بعد VIP' : 'After VIP') : (ar ? 'في الصدارة' : 'First'), ar ? 'بعد المدفوع' : 'After paid ads'],
     [ar ? 'سعر الإعلان بصورة' : 'Image ad price', price('vip', 'image'), price('standard', 'image'), ar ? 'مجانًا' : 'Free'],
     [ar ? 'سعر الإعلان بفيديو' : 'Video ad price', videoPrice('vip'), videoPrice('standard'), no],
     [ar ? 'سعر اليوم الإضافي' : 'Base price per extra day', price('vip', 'extraDayRate'), price('standard', 'extraDayRate'), no],
@@ -266,7 +267,7 @@ function AdComparison() {
         </caption>
         <thead>
           <tr>
-            {[ar ? 'الميزة' : 'Feature', 'VIP', ar ? 'مميز' : 'Featured', ar ? 'مجاني' : 'Free'].map(label =>
+            {[ar ? 'الميزة' : 'Feature', 'VIP', ar ? 'مميز' : 'Featured', ar ? 'مجاني' : 'Free'].filter((_, i) => !i || types.includes(tiers[i - 1])).map(label =>
               <th key={label} scope="col" className="py-3">{label}</th>
             )}
           </tr>
@@ -275,7 +276,7 @@ function AdComparison() {
           {rows.map(([feature, ...values]) => (
             <tr key={feature} className="border-t border-neutral-200 dark:border-neutral-700">
               <th scope="row" className="px-1 py-2">{feature}</th>
-              {values.map((value, i) => (
+              {values.filter((_, i) => types.includes(tiers[i])).map((value, i) => (
                 <td key={i} className="px-1 py-2 first-of-type:bg-amber-400/10"><bdi>{value}</bdi></td>
               ))}
             </tr>
@@ -287,7 +288,7 @@ function AdComparison() {
           ? 'تُحسب زيادة الفيديو على إجمالي سعر الإعلان، بما فيه تكلفة كل الأيام الإضافية. سعر الفيديو في الجدول يشمل الزيادة بالفعل.'
           : 'The video surcharge applies to the full ad price, including all extra days. The video price shown already includes it.'}
       </p>
-      <p className="p-3 text-xs font-semibold">{ar ? 'تقدر تنشر إعلان مجاني واحد كل أسبوع.' : 'You can post one free ad per week.'}</p>
+      {types.includes('free') && <p className="p-3 text-xs font-semibold">{ar ? 'تقدر تنشر إعلان مجاني واحد كل أسبوع.' : 'You can post one free ad per week.'}</p>}
       <button
         type="button"
         className="w-full min-h-11 rounded-b-xl border-t border-amber-400/50 bg-amber-400/10 hover:bg-amber-400/25 text-sm font-bold text-[#78101F] dark:text-amber-300 cursor-pointer"
@@ -969,6 +970,24 @@ export const CreateEventPage: React.FC<CreateEventPageProps> = ({ onComplete, on
     }
   };
 
+  const { types, failed, retry } = useAdAvailability(Boolean(editingEvent || renewal));
+  const invalidType = Boolean(types && adType && !types.includes(adType));
+  React.useEffect(() => {
+    if (invalidType) {
+      setStep('form');
+      setAdType(null);
+      setIsEditingAdType(false);
+    }
+  }, [invalidType]);
+
+  if (!types?.length || invalidType) return (
+    <div className="mx-auto max-w-lg p-6 text-center text-neutral-900 dark:text-white" dir={lang === 'ar' ? 'rtl' : 'ltr'}>
+      {failed ? <button type="button" className="p-3 underline" onClick={retry}>{lang === 'ar' ? 'تعذّر التحميل. إعادة المحاولة' : 'Could not load. Retry'}</button>
+        : (!types || invalidType) && <span role="status">…</span>}
+      <button type="button" className="p-3 font-bold" onClick={handleCancelClick}>{lang === 'ar' ? 'رجوع' : 'Back'}</button>
+    </div>
+  );
+
   // Format expiration string
   const formatExpirationNotice = () => {
     const expiry = scheduledEventEnd({ eventDate, eventStartTime, eventEndDate, eventEndTime });
@@ -1142,10 +1161,10 @@ export const CreateEventPage: React.FC<CreateEventPageProps> = ({ onComplete, on
             </div>
           </div>
 
-          <AdComparison />
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5 sm:gap-3">
+          {types.length > 1 && <AdComparison types={types} />}
+          <div className={'grid grid-cols-1 gap-2.5 sm:gap-3 ' + (types.length === 3 ? 'sm:grid-cols-3' : types.length === 2 ? 'sm:grid-cols-2' : '')}>
             {/* VIP Ad Card */}
-            <button
+            {types.includes('vip') && <button
               type="button"
               onClick={async () => {
                 setIsLoadingPricing(true);
@@ -1186,10 +1205,10 @@ export const CreateEventPage: React.FC<CreateEventPageProps> = ({ onComplete, on
                   {lang === 'ar' ? '👑 أولوية الصدارة' : '👑 Top Priority'}
                 </span>
               </div>
-            </button>
+            </button>}
 
             {/* Standard Ad Card */}
-            <button
+            {types.includes('standard') && <button
               type="button"
               onClick={async () => {
                 setIsLoadingPricing(true);
@@ -1230,10 +1249,10 @@ export const CreateEventPage: React.FC<CreateEventPageProps> = ({ onComplete, on
                   {lang === 'ar' ? '⚡ قبل المجاني' : '⚡ Before free ads'}
                 </span>
               </div>
-            </button>
+            </button>}
 
             {/* Free Ad Card */}
-            <button
+            {types.includes('free') && <button
               type="button"
               onClick={async () => {
                 setIsLoadingPricing(true);
@@ -1275,7 +1294,7 @@ export const CreateEventPage: React.FC<CreateEventPageProps> = ({ onComplete, on
                   {lang === 'ar' ? '⏳ إعلان 1 أسبوعياً' : '⏳ 1 per week'}
                 </span>
               </div>
-            </button>
+            </button>}
           </div>
         </div>
       ) : (
