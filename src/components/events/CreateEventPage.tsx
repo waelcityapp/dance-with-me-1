@@ -1241,14 +1241,14 @@ export const CreateEventPage: React.FC<CreateEventPageProps> = ({ onComplete, on
                 </div>
                 <strong className="block mt-2 mb-1 text-sm">{lang === 'ar' ? 'زوّد فرص التواصل معاك' : 'Make it easier to reach you'}</strong>
                 <p className={`text-[11px] sm:text-xs leading-relaxed ${adType === 'standard' ? 'text-neutral-800 dark:text-neutral-200' : 'text-neutral-600 dark:text-neutral-300'}`}>
-                  {lang === 'ar' ? 'إعلانك بيظهر بعد VIP وقبل المجاني. صورة أو فيديو، تواصل مباشر، تحديد مدة الإعلان، وإمكانية حفظ الإعلان في المفضلة.' : 'Listed after VIP and before free ads. Image or video, direct contact, your choice of duration, and the option to save the ad to favorites.'}
+                  {lang === 'ar' ? `إعلانك بيظهر بعد VIP${types.includes('free') ? ' وقبل المجاني' : ''}. صورة أو فيديو، تواصل مباشر، تحديد مدة الإعلان، وإمكانية حفظ الإعلان في المفضلة.` : `Listed after VIP${types.includes('free') ? ' and before free ads' : ''}. Image or video, direct contact, your choice of duration, and the option to save the ad to favorites.`}
                 </p>
               </div>
-              <div className="mt-2 pt-1.5 border-t border-black/5 dark:border-white/10 flex items-center justify-between">
+              {types.includes('free') && <div className="mt-2 pt-1.5 border-t border-black/5 dark:border-white/10 flex items-center justify-between">
                 <span className="text-[10px] font-bold text-[#5B0813] dark:text-amber-300 bg-[#5B0813]/10 dark:bg-amber-500/20 px-2 py-0.5 rounded-md border border-[#78101F]/30 dark:border-amber-400/40">
                   {lang === 'ar' ? '⚡ قبل المجاني' : '⚡ Before free ads'}
                 </span>
-              </div>
+              </div>}
             </button>}
 
             {/* Free Ad Card */}
