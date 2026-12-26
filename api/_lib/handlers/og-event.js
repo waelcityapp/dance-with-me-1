@@ -44,7 +44,7 @@ body:has(.category-directory){margin:0;background:#fbf6ed;color:#28181a}
 </style>`;
 
 const searchCard = 'https://res.cloudinary.com/dynasmcaj/image/upload/c_crop,w_976,h_976,g_center,r_270/c_scale,w_510/b_rgb:470b19,c_lpad,w_1200,h_630,g_center,f_jpg,q_94/v1796048160/t2coozvquwt2o2fmx5d3.jpg';
-const siteAliases = ["سيتي إيف","سيتي ايف","سيتى إيف","سيتى ايف","سيتيإيف","City Eve","cityeve","ستايف","ست ايف"];
+const siteAliases = ["سيتي إيف","City Eve","سيتي ايف","سيتى إيف","سيتى ايف","سيتيإيف","سيتيايف","سيتىإيف","سيتىايف"];
 const siteTitle = lang => lang === 'en' ? 'CityEve | Events, parties and activities in Egypt' : 'CityEve | سيتي إيف - دليل الحفلات والفعاليات والخدمات في مصر';
 const siteDescription = lang => lang === 'en' ? 'Discover parties, courses, trips, exhibitions, conferences and event services in Egypt with CityEve.' : 'اكتشف الحفلات والكورسات والرحلات والمعارض والمؤتمرات وخدمات الفعاليات في مصر مع سيتي إيف (CityEve).';
 const languageQuery = lang => lang === 'en' ? '?lang=en' : '';

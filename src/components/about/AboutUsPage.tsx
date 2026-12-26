@@ -87,7 +87,7 @@ export const AboutUsPage: React.FC = () => {
         <div className="text-sm sm:text-base text-neutral-600 dark:text-neutral-400 font-medium leading-loose space-y-4 relative z-10">
           <p>
             {lang === 'ar' 
-              ? 'صُمم تطبيق سيتي إيف (CityEve) ليكون الدليل الشامل والموثوق الذي يجمع بين الباحثين عن الترفيه والتعلم وبين منظمي الفعاليات ومقدمي الخدمات في مكان واحد متكامل.' 
+              ? 'سيتي إيف (CityEve) دليلك للحفلات والسهرات والفعاليات في مصر. تقدر تعرف مواعيد الحفلات وأماكنها وتفاصيل الحجز، وتكتشف رحلات وكورسات ومعارض، أو تنشر فعاليتك لو كنت من المنظّمين.' 
               : 'CityEve was designed to be the comprehensive and reliable guide that brings together entertainment and learning seekers with event organizers and service providers in one integrated place.'}
           </p>
           <p>
@@ -110,7 +110,7 @@ export const AboutUsPage: React.FC = () => {
           </h3>
           <p className="text-xs sm:text-sm text-neutral-500 dark:text-neutral-400 font-medium mt-1">
             {lang === 'ar' 
-              ? 'تغطي منصة CityEve منظومة متكاملة من 3 ركائز تجمع الجمهور، مقدمي الخدمات، وسوق العمل.' 
+              ? 'تجمع سيتي إيف بين الجمهور ومنظّمي الفعاليات ومقدمي الخدمات والباحثين عن فرص عمل.' 
               : 'CityEve covers an integrated 3-pillar ecosystem connecting audiences, service providers, and talent.'}
           </p>
         </div>
