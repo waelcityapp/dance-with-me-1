@@ -1,3 +1,4 @@
+import {createHash as identityHash} from 'node:crypto';
 import {randomUUID} from 'node:crypto';
 import {clubOwnerEmail} from './clubClicks.js';
 import {deliverySettings,bindDevice,deliver} from './eliteDelivery.js';
@@ -8,6 +9,17 @@ const firstNumber = 11009995;
 
 function complete(row){
   return !!(row.photo?.public_id && row.gender && (row.approxAge||row.birth) && row.area && row.governorate && row.name && row.phone);
+}
+function identityKey(row){
+  return identityHash('sha256').update(JSON.stringify([row.name,row.completion?.ar,row.completion?.en,row.photo?.public_id,row.photo?.version])).digest('hex');
+}
+function identityState(row){
+  if(!row.identityState)return 'none';
+  if(row.identityState==='verified' && (!row.photo?.public_id || row.identityKey!==identityKey(row)))return 'changed';
+  return row.identityState;
+}
+function identityRevision(row){
+  return [row.identityAt||0,identityState(row),identityKey(row)].join(':');
 }
 function revision(row){
   return row ? String(row.updatedAt || row.createdAt)+':'+(row.photo?.public_id.split('/').pop()||'') : '';
@@ -37,11 +49,24 @@ export async function bronze(req, res, db, actor, owner, service) {
     if(!link||link.key!==key)return res.status(404).end();
     const card=(await members.doc(link.uid).get()).data();
     if(card?.status!=='approved'||card.number!==Number(number))return res.status(404).end();
-    return res.json(publicStatus(card));
+    return res.json({...publicStatus(card),identityVerified:identityState(card)==='verified'});
   }
   if(!actor)return res.status(403).end();
   const self = members.doc(actor.uid);
   const enabled=async tx=>(await (tx?tx.get(root):root.get())).data()?.publicCompletion===true;
+  if(action==='identityRequest' && req.method==='POST'){
+    const ok=await db.runTransaction(async tx=>{
+      if(!owner&&!await enabled(tx))return false;
+      const row=(await tx.get(self)).data();
+      if(!row||!row.number||!(row.expiresAt>Date.now())||publicStatus(row).status!=='approved'||!row.photo?.public_id||!row.completion?.ar||!row.completion?.en||
+        !['none','declined','revoked','changed'].includes(identityState(row))||req.body?.revision!==identityRevision(row))return false;
+      const now=Date.now();
+      tx.update(self,{identityState:'pending',identityVerified:false,identityRequested:now,identityAt:now,identityReason:''});
+      tx.create(self.collection('identityHistory').doc(),{state:'pending',at:now,by:actor.uid});
+      return true;
+    });
+    return ok?res.json({ok:true}):res.status(409).end();
+  }
   if(action==='device' && req.method==='POST'){
     if(!owner && !await enabled())return res.status(403).end();
     if(!await bindDevice(root,actor.uid,req.body))return res.status(400).end();
@@ -74,7 +99,7 @@ export async function bronze(req, res, db, actor, owner, service) {
     const status=applicantStatus(row);
     const active=owner || await enabled();
     if(active && row?.status==='approved' && row.tier==='bronze' && row.number){
-      status.card={identityVerified:row.identityVerified===true,ar:row.completion?.ar||row.name,en:row.completion?.en||'',joined:row.reviewedAt,photo:!!row.photo?.public_id,key:row.cardKey||''};
+      status.card={identityState:identityState(row),identityRevision:identityRevision(row),identityVerified:identityState(row)==='verified',ar:row.completion?.ar||row.name,en:row.completion?.en||'',joined:row.reviewedAt,photo:!!row.photo?.public_id,key:row.cardKey||''};
     }
     if(active)status.pushKey=deliverySettings().pushKey;
     if(active && row?.tier==='bronze' && ['initial','incomplete'].includes(row.status)) {
@@ -138,14 +163,19 @@ export async function bronze(req, res, db, actor, owner, service) {
   }
   if (!owner) return res.status(403).end();
   if(action==='cleanup' && req.method==='POST')return res.json({cleanup:await retryPhotos(root)});
-  if (['pending','initial','incomplete','submitted','approved','rejected'].includes(action)) {
-    let query=members.where('status','==',action).orderBy('__name__');
+  const queueState=({identityPending:'pending',identityHeld:'held',identityDeclined:'declined',identityRevoked:'revoked',identityVerified:'verified'})[action];
+  if (typeof queueState==='string'||['pending','initial','incomplete','submitted','approved','rejected'].includes(action)) {
+    let query=members.where(queueState?'identityState':'status','==',queueState||action).orderBy('__name__');
     if(req.query.after)query=query.startAfter(req.query.after);
     const snap=await query.limit(51).get();
     const rows=snap.docs.slice(0,50).map(doc=>{
       const {photo,birth,...row}=doc.data();
       row.incomplete=!complete(doc.data());
       row.ownerEntry=doc.id===actor.uid;
+      row.identityState=identityState(doc.data());
+      row.identityRevision=identityRevision(doc.data());
+      delete row.cardKey;
+      delete row.identityKey;
       row.revision=revision(doc.data());
       if(birth && !row.approxAge)row.approxAge=age(birth);
       return {id:doc.id,...row,...publicStatus(row),photoVersion:photo?.public_id.split('/').pop()};
@@ -157,6 +187,27 @@ export async function bronze(req, res, db, actor, owner, service) {
   if(req.method!=='POST'||typeof id!=='string'||!id||id.includes('/'))return res.status(400).end();
   const ref=members.doc(id);
   if(action==='photo')return sendPhoto(res,(await ref.get()).data()?.photo);
+  if(action==='identityReview'){
+    const target=({idApprove:'verified',idHold:'held',idDecline:'declined',idRevoke:'revoked'})[decision];
+    const note=typeof reason==='string'?reason.trim():'';
+    if(typeof target!=='string'||note.length>500||(['declined','revoked'].includes(target)&&!note))return res.status(400).end();
+    const ok=await db.runTransaction(async tx=>{
+      if(id!==actor.uid&&!await enabled(tx))return false;
+      const row=(await tx.get(ref)).data();
+      if(row?.status!=='approved'||req.body.identityRevision!==identityRevision(row))return false;
+      const before=identityState(row);
+      if(target==='revoked'?before!=='verified':!['pending','held'].includes(before))return false;
+      if(target==='held'&&before==='held')return false;
+      if(target==='verified'&&(!row.photo?.public_id||!row.completion?.ar||!row.completion?.en||row.expiresAt<=Date.now()))return false;
+      const now=Date.now(),key=identityKey(row);
+      tx.update(ref,{identityState:target,identityVerified:target==='verified',identityKey:key,identityAt:now,identityReason:note});
+      tx.create(ref.collection('identityHistory').doc(),{state:target,at:now,by:actor.uid,reason:note,key});
+      return true;
+    });
+    if(!ok)return res.status(409).end();
+    const delivery=target==='verified'?await deliver(root,service,id,false,'identity').catch(()=>({mail:'failed',notification:'failed'})):null;
+    return res.json({ok:true,delivery});
+  }
   if(action!=='review')return res.status(400).end();
   const reasonText=typeof reason==='string'?reason.trim():'';
   if(decision==='rejected' && (!reasonText || reasonText.length>500))return res.status(400).end();
@@ -173,7 +224,7 @@ export async function bronze(req, res, db, actor, owner, service) {
     }
     if(['removePhoto','replace'].includes(decision) && (open||row.status==='approved')){
       queue(tx,root,row.photo?.public_id);
-      tx.update(ref,{photo});
+      tx.update(ref,{photo,...(row.identityState==='verified'?{identityVerified:false,identityState:'changed',identityAt:Date.now()}:{})});
       if(job)tx.delete(job);
       return publicStatus(row);
     }

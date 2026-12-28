@@ -22,8 +22,8 @@ const entries: Entry[] = [
 ];
 export default function ClubAdmin({en}:{en:boolean}) {
   const t = (ar:string,eng:string) => en ? eng : ar;
-  const labels = en ? ['Overview','Bronze membership requests','Partner venues','Complaints & appeals','Monthly reviews','Subscriptions','Ads & alerts','Business membership requests','Current memberships (individuals)'] :
-    ['نظرة عامة','طلبات العضوية البرونزية','الأماكن الشريكة','الشكاوى والاعتراضات','التقييمات الشهرية','الاشتراكات','الإعلانات والإشعارات','طلبات العضوية التجارية','العضويات الحالية (أفراد)'];
+  const labels = en ? ['Overview','Bronze membership requests','Partner venues','Complaints & appeals','Monthly reviews','Subscriptions','Ads & alerts','Business membership requests','Current memberships (individuals)','Identity verification requests'] :
+    ['نظرة عامة','طلبات العضوية البرونزية','الأماكن الشريكة','الشكاوى والاعتراضات','التقييمات الشهرية','الاشتراكات','الإعلانات والإشعارات','طلبات العضوية التجارية','العضويات الحالية (أفراد)','طلبات توثيق الهوية'];
   const [tab,select] = useState(new URLSearchParams(location.search).get('stage')==='submitted'?1:-1);
   const [filter,setFilter] = useState(0);
   const [query,search] = useState('');
@@ -41,7 +41,7 @@ export default function ClubAdmin({en}:{en:boolean}) {
       <div className="flex items-center gap-3 px-2"><ShieldCheck size={34} className="text-[#f2ca82]"/><div><b dir="ltr" className="text-xl text-[#f2ca82]">CityEve Elite</b><p className="text-sm">{t('لوحة الإدارة','Administration')}</p></div></div>
       <nav className="mt-5 flex gap-1 overflow-auto lg:mt-12 lg:flex-col">
         <button aria-pressed={tab===-1} onClick={()=>go(-1)} className="shrink-0 whitespace-nowrap rounded-xl px-3 py-3 text-start text-sm font-bold aria-pressed:bg-[#f6d69c] aria-pressed:text-[#471225]">{t('تحليلات الزوار والتسويق','Visitors & marketing')}</button>
-        {[0,1,7,8,2,3,4,5,6].map(i=>{
+        {[0,1,7,8,9,2,3,4,5,6].map(i=>{
         const title=labels[i];
         const Icon=icons[i] || Users;
         return <button key={title} aria-pressed={tab===i} onClick={()=>go(i)} className="flex shrink-0 items-center gap-3 whitespace-nowrap rounded-xl px-3 py-3 text-sm font-semibold hover:bg-white/10 aria-pressed:bg-[#f6d69c] aria-pressed:text-[#471225]"><Icon size={18}/>{title}</button>;
@@ -65,9 +65,9 @@ export default function ClubAdmin({en}:{en:boolean}) {
       </div> : <>
       <header className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-3xl font-extrabold">{labels[tab]}</h1>
-        <button onClick={()=>{update({});go(0)}} className="flex items-center gap-2 rounded-full border border-[#d8c8bf] bg-white px-4 py-2 text-sm"><RotateCcw size={15}/>{t('إعادة التجربة','Reset demo')}</button>
+        {![1,8,9].includes(tab)&&<button onClick={()=>{update({});go(0)}} className="flex items-center gap-2 rounded-full border border-[#d8c8bf] bg-white px-4 py-2 text-sm"><RotateCcw size={15}/>{t('إعادة التجربة','Reset demo')}</button>}
       </header>
-      {tab===1 || tab===8 ? <Review key={tab} approved={tab===8} en={en}/> : <>
+      {tab===1 || tab===8 || tab===9 ? <Review identity={tab===9} key={tab} approved={tab===8||tab===9} en={en}/> : <>
       <p className="mt-2 text-sm leading-6 text-[#765e63]">{t('بيانات تجريبية · التغييرات مؤقتة وتختفي عند تحديث الصفحة.','Sample data · Changes reset on page reload.')}</p>
       <div className="my-6 grid grid-cols-2 gap-3 xl:grid-cols-4">
         {[subset.length,count(0),count(1),count(2)].map((value,i)=><button key={i} onClick={()=>setFilter(i)} aria-pressed={filter===i} className="rounded-2xl border border-[#e8ded6] bg-white p-4 text-start shadow-sm aria-pressed:border-[#58132b] aria-pressed:bg-[#58132b] aria-pressed:text-[#ffe1a7] sm:p-5">

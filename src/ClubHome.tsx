@@ -133,10 +133,10 @@ export default function ClubHome({ en, owner, pass }: { en: boolean; owner: bool
           <h1 className="text-3xl font-bold leading-snug md:text-5xl">{t('اعرف المكان قبل ما تروح','Know the venue before you go')}</h1>
           <p className="mt-4 max-w-lg leading-8 text-[#f9e3df]">{t('راجع تقييم الأعضاء وتقييم إدارة CityEve Elite كل واحد لوحده. وعند الدخول، المكان يقدر يتأكد من عضويتك من غير ما تطلب منه يراجع حساباتك الشخصية.','Compare member and Elite reviews. Venues can check your membership at the door without asking for your social profiles.')}</p>
         </div>
-        {member ? <a href={cardUrl} className="mx-auto block w-full max-w-[340px] rounded-2xl transition hover:-translate-y-1">
+        {member ? <div className="mx-auto block w-full max-w-[340px] rounded-2xl transition hover:-translate-y-1">
           {pass}
-          <span className={'mt-3 block text-center text-sm font-bold '+gold}>{t('عرض العضوية','View membership')}</span>
-        </a> : <button onClick={()=>selectTab(1)} className="mx-auto w-full max-w-[340px] rounded-2xl transition hover:-translate-y-1">
+          <a href={cardUrl} className={'mt-3 block text-center text-sm font-bold '+gold}>{t('عرض العضوية','View membership')}</a>
+        </div> : <button onClick={()=>selectTab(1)} className="mx-auto w-full max-w-[340px] rounded-2xl transition hover:-translate-y-1">
           <GoldSample en={en}/>
           <span className="mt-3 flex justify-between text-sm">{t('بطاقة تجريبية','Sample card')}<span className={gold}>{t('عرض العضوية','View membership')}</span></span>
         </button>}

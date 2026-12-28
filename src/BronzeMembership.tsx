@@ -1,11 +1,11 @@
-import { BronzePass } from './BronzePass';
+import { BronzePass, identityLabel } from './BronzePass';
 import { choices, terms, validate, version } from '../shared/bronzeCharter.js';
 import { bronzeFields, parties } from '../shared/bronzeFields.js';
 import { useState, useEffect } from 'react';
 import { onAuthStateChanged } from 'firebase/auth';
 import { auth } from './lib/firebase';
 
-type Entry = {card?:{ar:string;en:string;joined:number;photo:boolean;key:string};delivery?:{mail:string;notification:string};pushKey?:string;ownerEntry?:boolean;canFinish?:boolean;completion?:Completion;updatedAt?:number;revision?:string;submitted?:boolean;hasPhoto?:boolean;incomplete?:boolean;approxAge?:number;gender?:string;governorate?:string;area?:string;interests?:string[];createdAt:number;reason?:string;photoVersion?:string;id:string; name:string; phone:string; status:string; number?:number; expiresAt?:number};
+type Entry = {identityRevision?:string;identityState?:string;identityAt?:number;identityReason?:string;identityRequested?:number;reviewedAt?:number;card?:{identityRevision?:string;identityState?:string;identityVerified?:boolean;ar:string;en:string;joined:number;photo:boolean;key:string};delivery?:{mail:string;notification:string};pushKey?:string;ownerEntry?:boolean;canFinish?:boolean;completion?:Completion;updatedAt?:number;revision?:string;submitted?:boolean;hasPhoto?:boolean;incomplete?:boolean;approxAge?:number;gender?:string;governorate?:string;area?:string;interests?:string[];createdAt:number;reason?:string;photoVersion?:string;id:string; name:string; phone:string; status:string; number?:number; expiresAt?:number};
 async function request(action:string, body?:object, after='') {
   const user = auth.currentUser;
   if (!user) throw Error('401');
@@ -131,8 +131,8 @@ export function Apply({en}:{en:boolean}) {
   const [uid,identify]=useState('');
   const [row,set]=useState<Entry>();
   useEffect(()=>{
-    if(row?.status!=='submitted')return;
-    const refresh=()=>{if(auth.currentUser?.uid===uid)request('status').then(x=>{if(x.status!=='submitted')set(x)}).catch(()=>{})};
+    if(row?.status!=='submitted'&&!row?.card)return;
+    const refresh=()=>{if(auth.currentUser?.uid===uid)request('status').then(x=>{if(x.status!=='submitted')set(prev=>prev?.card&&prev.card.identityRevision===x.card?.identityRevision&&prev.status===x.status?prev:x)}).catch(()=>{})};
     const changed=(event:MessageEvent)=>{if(event.data?.type==='ELITE_STATUS_CHANGED')refresh()};
     navigator.serviceWorker?.addEventListener('message',changed);
     window.addEventListener('focus',refresh);
@@ -173,6 +173,7 @@ export function Apply({en}:{en:boolean}) {
     });
     return ()=>{current=false;stop()};
   },[]);
+  if(row?.card && new URLSearchParams(location.search).get('identity')==='1')return <IdentityRequest key={uid} row={row} en={en}/>;
   const field='mt-2 block w-full rounded-xl border border-neutral-300 bg-white p-3 text-base text-neutral-950 focus:outline-amber-600 aria-invalid:border-red-500';
   return <main className="min-h-dvh bg-[#f9f5f0] px-4 py-8 text-[#421b0e] dark:bg-[#210912] dark:text-white">
     <div className="mx-auto max-w-3xl">
@@ -270,12 +271,14 @@ function Portrait({id,en}:{id:string;en:boolean}){
 }
 
 type Act=(entry:Entry,decision:string,reason:string,photo:string)=>Promise<void>;
-function RecordView({row,en,act,busy,publicMode}:{publicMode?:boolean;row:Entry;en:boolean;act:Act;busy:boolean}){
+function RecordView({row,en,act,busy,publicMode,identity}:{identity?:boolean;publicMode?:boolean;row:Entry;en:boolean;act:Act;busy:boolean}){
   const [decision,choose]=useState('');
   const [reason,explain]=useState('');
   const [photo,change]=useState('');
   const t=(ar:string,eng:string)=>en?eng:ar;
   const options:Record<string,string>={
+    idApprove:t('اعتماد توثيق الهوية','Verify identity'),idHold:t('تأجيل للمراجعة','Defer review'),
+    idDecline:t('رفض التوثيق','Decline verification'),idRevoke:t('سحب التوثيق','Withdraw verification'),
     initial:t('موافقة مبدئية','Preliminary approval'),incomplete:t('طلب استكمال البيانات','Awaiting further details'),
     approved:t('تأكيد اكتمال البيانات وإصدار العضوية لسنة','Confirm completion and issue one-year membership'),
     rejected:t('رفض وحذف الصورة','Decline and remove photo'),replace:t('رفع صورة بديلة','Replace photo'),
@@ -283,7 +286,10 @@ function RecordView({row,en,act,busy,publicMode}:{publicMode?:boolean;row:Entry;
   };
   const next:Record<string,string>={pending:'initial',initial:'incomplete',incomplete:'approved',submitted:'approved'};
   const phone=row.phone?.replace(/^00/,'').replace(/^0(?=1)/,'20').replace(/\D/g,'');
-  const actions=[...(next[row.status]?[...(row.photoVersion&&!row.incomplete&&!((row.ownerEntry||publicMode)&&['initial','incomplete'].includes(row.status))?[next[row.status]]:[]),'rejected','delete']:[]),
+  const idActions=!(row.ownerEntry||publicMode)?[]:row.identityState==='verified'?['idRevoke']:
+    ['pending','held'].includes(row.identityState||'')?[...(row.status==='approved'&&row.photoVersion?['idApprove']:[]),...(row.identityState==='pending'?['idHold']:[]),'idDecline']:[];
+  const needsReason=['rejected','idRevoke','idDecline'].includes(decision);
+  const actions=identity?idActions:[...(row.identityState==='verified'?idActions:[]),...(next[row.status]?[...(row.photoVersion&&!row.incomplete&&!((row.ownerEntry||publicMode)&&['initial','incomplete'].includes(row.status))?[next[row.status]]:[]),'rejected','delete']:[]),
     ...(row.status==='rejected'?[]:['replace',...(row.photoVersion?['removePhoto']:[])])];
   return <article className="space-y-3 rounded-2xl border border-amber-900/20 bg-white p-4 text-neutral-900">
     <div className="flex flex-wrap items-start gap-4">
@@ -313,27 +319,35 @@ function RecordView({row,en,act,busy,publicMode}:{publicMode?:boolean;row:Entry;
       <p>{t('الحالة الاجتماعية','Marital status')} · {choices[row.completion.social as keyof typeof choices]?.[en?1:0]}</p>
       <p>{t('إقرار بصحة البيانات وقبول الميثاق، إصدار ','Details confirmed and charter accepted, version ')}{row.completion.version} · {new Date(row.completion.acceptedAt).toLocaleString(en?'en-GB':'ar-EG',{timeZone:'Africa/Cairo'})}</p>
     </section>}
+    {row.number&&<div className="rounded-xl border border-blue-200 bg-blue-50 p-3 text-blue-950">
+      <strong>{identityLabel(row.identityState,en)}</strong>
+      {row.reviewedAt&&<p>{t('تاريخ العضوية','Joined')} · {new Date(row.reviewedAt).toLocaleDateString(en?'en-GB':'ar-EG',{timeZone:'Africa/Cairo'})}</p>}
+      {row.identityRequested&&<p>{t('طلب التوثيق','Verification requested')} · {new Date(row.identityRequested).toLocaleString(en?'en-GB':'ar-EG',{timeZone:'Africa/Cairo'})}</p>}
+      {row.identityReason&&<p className="break-words">{t('السبب الداخلي','Internal reason')} · {row.identityReason}</p>}
+    </div>}
     {row.reason && <p className="break-words text-red-800">{t('سبب الرفض','Reason')} · {row.reason}</p>}
     <fieldset disabled={busy} className="flex flex-wrap gap-2">
-      {actions.map(a=><button key={a} onClick={()=>{choose(a);change('');explain('')}} className={'rounded-lg border p-2 text-sm font-semibold '+(['delete','removePhoto','rejected'].includes(a)?'text-red-800':'text-green-900')}>{options[a]}</button>)}
+      {actions.map(a=><button key={a} onClick={()=>{choose(a);change('');explain('')}} className={'rounded-lg border p-2 text-sm font-semibold '+(['delete','removePhoto','rejected','idRevoke','idDecline'].includes(a)?'text-red-800':'text-green-900')}>{options[a]}</button>)}
     </fieldset>
     {decision && <form className="grid gap-3 rounded-xl bg-stone-100 p-3" onSubmit={async e=>{
       e.preventDefault(); if(busy)return;
       await act(row,decision,reason,photo);
     }}>
       <b>{options[decision]}</b>
-      {decision==='rejected' && <label>{t('سبب الرفض مطلوب وسيُحفظ للإدارة','Reason required for the admin record')}<textarea required maxLength={500} className="block w-full rounded-lg border bg-white p-3" value={reason} onChange={e=>explain(e.target.value)}/></label>}
+      {row.identityState==='verified'&&['replace','removePhoto'].includes(decision)&&<p>{t('سيتم إيقاف التوثيق لحين مراجعة جديدة.','This will clear verification until a new review.')}</p>}
+      {needsReason && <label>{t('السبب مطلوب وسيُحفظ للإدارة','Reason required for the admin record')}<textarea required maxLength={500} className="block w-full rounded-lg border bg-white p-3" value={reason} onChange={e=>explain(e.target.value)}/></label>}
       {decision==='replace' && <PhotoPicker en={en} busy={busy} value={photo} change={change}/>}
-      <div className="flex gap-4"><button disabled={busy||(decision==='rejected'&&!reason.trim())||(decision==='replace'&&!photo)} className="rounded-lg bg-[#471225] px-4 py-2 text-white disabled:opacity-50">{t('تأكيد','Confirm')}</button>
+      <div className="flex gap-4"><button disabled={busy||(needsReason&&!reason.trim())||(decision==='replace'&&!photo)} className="rounded-lg bg-[#471225] px-4 py-2 text-white disabled:opacity-50">{t('تأكيد','Confirm')}</button>
       <button type="button" disabled={busy} onClick={()=>choose('')}>{t('إلغاء','Cancel')}</button></div>
     </form>}
   </article>
 }
 
-export function Review({en,approved}:{en:boolean;approved:boolean}){
+export function Review({en,approved,identity=false}:{en:boolean;approved:boolean;identity?:boolean}){
   const [settings,configure]=useState<{active:boolean;mailReady:boolean;pushKey:string}>();
   const [notice,report]=useState('');
-  const [stage,select]=useState(approved?'approved':new URLSearchParams(location.search).get('stage')==='submitted'?'submitted':'pending');
+  const [filter,filterBy]=useState('all');
+  const [stage,select]=useState(identity?'identityPending':approved?'approved':new URLSearchParams(location.search).get('stage')==='submitted'?'submitted':'pending');
   const [rows,set]=useState<Entry[]>([]);
   const [next,page]=useState('');
   const [busy,wait]=useState(true);
@@ -352,12 +366,13 @@ export function Review({en,approved}:{en:boolean;approved:boolean}){
   const act:Act=async(row,decision,reason,photo)=>{
     wait(true);fail(false);
     try{
-      const result=await request('review',{id:row.id,revision:row.revision,expected:row.status==='expired'?'approved':row.status,decision,reason,photo,photoVersion:row.photoVersion});
-      report(result.delivery?deliveryText(result.delivery,en):decision==='initial'?t('تمت الموافقة دون إرسال تنبيهات في وضع التجربة','Approved without alerts in test mode'):'');
+      const result=await request(decision.startsWith('id')?'identityReview':'review',{id:row.id,identityRevision:row.identityRevision,revision:row.revision,expected:row.status==='expired'?'approved':row.status,decision,reason,photo,photoVersion:row.photoVersion});
+      report(result.delivery?(decision==='idApprove'?t('تم توثيق الهوية. ','Identity verified. '):'')+deliveryText(result.delivery,en):decision.startsWith('id')?t('تم حفظ قرار التوثيق','Verification decision saved'):decision==='initial'?t('تمت الموافقة دون إرسال تنبيهات في وضع التجربة','Approved without alerts in test mode'):'');
       if(result.cleanup)warn(true);
       await read();
     }catch{fail(true)}finally{wait(false)}
   };
+  const visible=approved&&!identity&&filter!=='all'?rows.filter(row=>(row.identityState==='verified')===(filter==='verified')):rows;
   return <section className="space-y-4 py-4">
     {!approved && settings && <div className="grid gap-3 rounded-2xl border border-amber-600 bg-amber-50 p-4 text-stone-900">
       <strong>{t('استكمال البرونزية وتنبيهات الموافقة المبدئية','Bronze completion and approval alerts')}</strong>
@@ -380,16 +395,21 @@ export function Review({en,approved}:{en:boolean;approved:boolean}){
       <p role="status">{notice}</p>
     </div>}
     <nav className="flex flex-wrap gap-2">
+      {identity&&[['identityPending','بانتظار المراجعة','Pending'],['identityHeld','مؤجلة','Deferred'],['identityVerified','موثّقة','Verified'],['identityDeclined','مرفوضة','Declined'],['identityRevoked','مسحوبة','Withdrawn']].map(([id,ar,eng])=>
+        <button key={id} disabled={busy} aria-pressed={stage===id} className="rounded-xl border p-3 aria-pressed:bg-[#471225] aria-pressed:text-white" onClick={()=>{select(id);set([]);page('');report('');void read('',id)}}>{t(ar,eng)}</button>)}
+      {approved&&!identity&&[['all','الكل','All'],['verified','موثّقون','Verified'],['other','غير موثّقين','Unverified']].map(([id,ar,eng])=>
+        <button key={id} aria-pressed={filter===id} className="rounded-xl border p-3 aria-pressed:bg-[#471225] aria-pressed:text-white" onClick={()=>filterBy(id)}>{t(ar,eng)}</button>)}
       {!approved && [['pending','بانتظار المراجعة','Pending'],['initial','موافقة مبدئية','Preliminary'],['incomplete','بانتظار البيانات','Awaiting details'],['submitted','بانتظار الاعتماد النهائي','Final review'],['rejected','المرفوضة','Declined']].map(([id,ar,eng])=>
         <button key={id} disabled={busy} aria-pressed={stage===id} className="rounded-xl border p-3 aria-pressed:bg-[#471225] aria-pressed:text-white" onClick={()=>{select(id);set([]);page('');void read('',id)}}>{t(ar,eng)}</button>)}
       <button disabled={busy} className="underline" onClick={()=>read()}>{t('تحديث','Refresh')}</button>
     </nav>
+    {approved&&notice&&<p role="status" className="rounded-lg bg-blue-50 p-3 text-blue-950">{notice}</p>}
     {cleanup && <p className="rounded-lg bg-amber-100 p-3">{t('يوجد حذف صور لم يتم تأكيده بعد. ','Some photo deletions are unconfirmed. ')}
       <button disabled={busy} className="underline" onClick={async()=>{wait(true);fail(false);try{warn((await request('cleanup',{})).cleanup)}catch{fail(true)}finally{wait(false)}}}>{t('إعادة محاولة الحذف','Retry cleanup')}</button></p>}
     {error && <p role="alert">{t('تعذر إتمام العملية. حدّث القائمة وتأكد من الحالة قبل إعادة المحاولة.','Could not complete the action. Refresh to check before retrying.')}</p>}
     {busy && <p role="status">…</p>}
-    {!busy&&!error&&!rows.length&&<p>{t('لا توجد سجلات حاليًا','No records yet')}</p>}
-    {rows.map(row=><RecordView key={row.id+row.revision+stage+(row.photoVersion||'')} row={row} en={en} publicMode={settings?.active} act={act} busy={busy}/>)}
+    {!busy&&!error&&!visible.length&&<p>{next?t('لا نتائج ضمن المجموعة المعروضة. اضغط المزيد.','No matches in loaded records. Select More.'):t('لا توجد سجلات حاليًا','No records yet')}</p>}
+    {visible.map(row=><RecordView identity={identity} key={row.id+row.identityRevision+row.revision+stage+(row.photoVersion||'')} row={row} en={en} publicMode={settings?.active} act={act} busy={busy}/>)}
     {next && <button disabled={busy} onClick={()=>read(next)}>{t('المزيد','More')}</button>}
   </section>
 }
@@ -504,3 +524,33 @@ function Device({pushKey,en}:{pushKey:string;en:boolean}){
   </div>
 }
 export { request as bronzeRequest };
+
+function IdentityRequest({row,en}:{row:Entry;en:boolean}){
+  const [busy,wait]=useState(false);
+  const [error,fail]=useState('');
+  const [sent,done]=useState('');
+  const t=(ar:string,eng:string)=>en?eng:ar;
+  const state=sent&&sent===row.card?.identityRevision?'pending':row.card?.identityState;
+  const link='/elite?view=bronze-application&lang='+(en?'en':'ar');
+  return <main dir={en?'ltr':'rtl'} className="min-h-dvh bg-[#faf6ef] px-4 py-10 text-[#431522] dark:bg-[#210912] dark:text-white">
+    <section className="mx-auto max-w-xl space-y-5 rounded-2xl border border-amber-600/40 bg-white p-6 leading-8 shadow-sm dark:bg-[#391323]">
+      <a className="underline" href={link}>{t('العودة إلى بطاقتي','Back to my card')}</a>
+      <h1 className="text-2xl font-bold">{t('طلب توثيق الهوية','Identity verification')}</h1>
+      <p>{row.card?.[en?'en':'ar']} · <bdi>{row.number}</bdi></p>
+      {state==='verified'||state==='pending'||state==='held'?<p role="status" className="rounded-xl bg-blue-50 p-4 font-bold text-blue-950">
+        {state==='verified'?identityLabel(state,en):sent?t('تم إرسال طلب التوثيق للإدارة. طلبك قيد المراجعة.','Request sent. Your identity verification is under review.'):identityLabel('pending',en)}
+      </p>:row.status!=='approved'||!row.card?.photo?<p>{t('يلزم وجود عضوية سارية وصورة شخصية. تواصل مع الإدارة.','An active membership and photo are required. Contact the team.')}</p>:<>
+        <p>{t('علامة التوثيق بتوضح للأماكن المشاركة إن إدارة CityEve Elite تحققت من هويتك. التوثيق مجاني حاليًا.','The badge lets participating venues know that CityEve Elite has verified your identity. Verification is currently free.')}</p>
+        <p>{t('هنراجع بيانات عضويتك الحالية وممكن نتواصل معاك. مش مطلوب ترفع أي مستندات دلوقتي. تغيير الاسم أو الصورة يتطلب مراجعة جديدة.','We will review your membership details and may contact you. No documents are required now. A name or photo change requires a new review.')}</p>
+        <button disabled={busy} className="w-full rounded-xl bg-[#173e83] p-3 font-bold text-white disabled:opacity-50" onClick={async()=>{
+          if(busy)return;
+          wait(true);fail('');
+          try{await request('identityRequest',{revision:row.card?.identityRevision});done(row.card?.identityRevision||'')}
+          catch(e:any){fail(e.message==='409'?t('تغيّرت حالة الطلب. ارجع للبطاقة لمراجعتها.','Status changed. Return to your card.'):t('تعذر تأكيد الإرسال. راجع بطاقتك قبل المحاولة مجددًا.','Could not confirm submission. Check your card before retrying.'))}
+          finally{wait(false)}
+        }}>{busy?'…':t('إرسال طلب التوثيق','Submit verification request')}</button>
+        {error&&<p role="alert">{error}</p>}
+      </>}
+    </section>
+  </main>
+}
