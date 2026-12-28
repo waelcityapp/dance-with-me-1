@@ -33,7 +33,7 @@ function Face({card,number,expires,en,photo}:{card:Pass;number:number;expires:nu
     <span className="absolute bottom-[8%] right-[7%] rounded-full border border-current px-[2cqw] py-[1cqw] text-[3cqw]">{en?'Bronze · Free year':'برونزية · سنة مجانًا'}</span>
   </div>;
 }
-export function BronzePass({card,number,expires,en,loadPhoto}:{card:Pass;number:number;expires:number;en:boolean;loadPhoto:()=>Promise<Blob>}){
+export function BronzePass({card,number,expires,en,loadPhoto,compact=false}:{compact?:boolean;card:Pass;number:number;expires:number;en:boolean;loadPhoto:()=>Promise<Blob>}){
   const [photo,set]=useState('');
   const [failed,fail]=useState(false);
   useEffect(()=>{
@@ -41,6 +41,7 @@ export function BronzePass({card,number,expires,en,loadPhoto}:{card:Pass;number:
     if(card.photo)loadPhoto().then(blob=>{if(live){url=URL.createObjectURL(blob);set(url)}}).catch(()=>{if(live)fail(true)});
     return ()=>{live=false;if(url)URL.revokeObjectURL(url)};
   },[card]);
+  if(compact)return <Face {...{card,number,expires,en,photo}}/>;
   const valid=expires>Date.now();
   return <section className="mx-auto mt-6 max-w-[410px] space-y-5 text-center">
     <Face {...{card,number,expires,en,photo}}/>

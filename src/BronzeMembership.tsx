@@ -133,8 +133,10 @@ export function Apply({en}:{en:boolean}) {
   useEffect(()=>{
     if(row?.status!=='submitted')return;
     const refresh=()=>{if(auth.currentUser?.uid===uid)request('status').then(x=>{if(x.status!=='submitted')set(x)}).catch(()=>{})};
+    const changed=(event:MessageEvent)=>{if(event.data?.type==='ELITE_STATUS_CHANGED')refresh()};
+    navigator.serviceWorker?.addEventListener('message',changed);
     window.addEventListener('focus',refresh);
-    return ()=>window.removeEventListener('focus',refresh);
+    return ()=>{window.removeEventListener('focus',refresh);navigator.serviceWorker?.removeEventListener('message',changed)};
   },[row?.status,uid]);
   const [busy,wait]=useState(false);
   const [error,fail]=useState('');
@@ -174,7 +176,7 @@ export function Apply({en}:{en:boolean}) {
   const field='mt-2 block w-full rounded-xl border border-neutral-300 bg-white p-3 text-base text-neutral-950 focus:outline-amber-600 aria-invalid:border-red-500';
   return <main className="min-h-dvh bg-[#f9f5f0] px-4 py-8 text-[#421b0e] dark:bg-[#210912] dark:text-white">
     <div className="mx-auto max-w-3xl">
-      <a className="underline underline-offset-4" href={'/elite?lang='+(en?'en':'ar')+'#membership'}>{en?'Back to memberships':'العودة إلى العضويات'}</a>
+      <a className="underline underline-offset-4" href={'/elite?lang='+(en?'en':'ar')+(row?.card?'#individuals':'#membership')}>{row?.card?(en?'Back to partner directory':'العودة إلى دليل الشركاء'):en?'Back to memberships':'العودة إلى العضويات'}</a>
       <h1 className="mt-8 text-2xl font-bold">{row?.card?(en?'My CityEve Elite membership':'عضويتي في CityEve Elite'):en?'Bronze membership application':'طلب العضوية البرونزية'}</h1>
       {!row?.card && <p className="my-4">{en?'One year free from approval. No automatic charges.':'سنة مجانًا من تاريخ موافقة الإدارة، بدون خصم تلقائي.'}</p>}
       {!guest && row?.pushKey && <Device en={en} pushKey={row.pushKey}/>}
