@@ -1,5 +1,5 @@
 import { validPhoto, withPhoto, queue, retryPhotos, sendPhoto } from './bronzePhotos.js';
-import { bronzeFields } from '../../shared/bronzeFields.js';
+import { bronzeFields, age } from '../../shared/bronzeFields.js';
 const firstNumber = 11009995;
 
 function publicStatus(row) {
@@ -42,7 +42,8 @@ export async function bronze(req, res, db, actor, owner) {
     if(req.query.after)query=query.startAfter(req.query.after);
     const snap=await query.limit(51).get();
     const rows=snap.docs.slice(0,50).map(doc=>{
-      const {photo,...row}=doc.data();
+      const {photo,birth,...row}=doc.data();
+      if(birth && !row.approxAge)row.approxAge=age(birth);
       return {id:doc.id,...row,...publicStatus(row),photoVersion:photo?.public_id.split('/').pop()};
     });
     const due=await root.collection('photoCleanup').where('due','<=',Date.now()).limit(1).get();

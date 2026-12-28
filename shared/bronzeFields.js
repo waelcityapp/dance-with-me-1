@@ -10,16 +10,16 @@ export function bronzeFields(input) {
   else if (/^(01|\+201|00201)/.test(phone) && !/^(0|\+20|0020)1[0125]\d{8}$/.test(phone)) errors.phone = 'egypt';
   else if (!/^\+?\d{8,15}$/.test(phone)) errors.phone = 'length';
   const clean = v => typeof v==='string' ? v.trim() : '';
-  const gender=clean(input?.gender), birth=clean(input?.birth);
+  const gender=clean(input?.gender), years=String(input?.approxAge ?? '').trim().replace(/[٠-٩۰-۹]/g,c=>String(c.charCodeAt(0)%16));
   const governorate=clean(input?.governorate), area=clean(input?.area);
   if(!['male','female'].includes(gender)) errors.gender='gender';
-  if(!/^\d{4}-\d{2}-\d{2}$/.test(birth) || birth<'1900-01-01' || birth>today()
-      || !Number.isFinite(Date.parse(birth)) || new Date(birth).toISOString().slice(0,10)!==birth) errors.birth='birth';
+  const approxAge=Number(years);
+  if(!/^\d{1,3}$/.test(years) || approxAge<1 || approxAge>125) errors.approxAge='approxAge';
   if(!governorate || governorate.length>80) errors.governorate='governorate';
   if(!area || area.length>100) errors.area='area';
   const interests=input?.interests ?? [];
   if(!Array.isArray(interests) || interests.length>parties.length || interests.some(i=>!parties.some(p=>p[0]===i))) errors.interests='interests';
-  return { name, phone, gender, birth, governorate, area, interests:errors.interests?[]:[...new Set(interests)], errors };
+  return { name, phone, gender, approxAge, governorate, area, interests:errors.interests?[]:[...new Set(interests)], errors };
 }
 
 export const parties=[

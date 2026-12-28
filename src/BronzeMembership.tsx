@@ -1,9 +1,9 @@
-import { bronzeFields, age, parties, today } from '../shared/bronzeFields.js';
+import { bronzeFields, parties } from '../shared/bronzeFields.js';
 import { useState, useEffect } from 'react';
 import { onAuthStateChanged } from 'firebase/auth';
 import { auth } from './lib/firebase';
 
-type Entry = {birth?:string;gender?:string;governorate?:string;area?:string;interests?:string[];createdAt:number;reason?:string;photoVersion?:string;id:string; name:string; phone:string; status:string; number?:number; expiresAt?:number};
+type Entry = {approxAge?:number;gender?:string;governorate?:string;area?:string;interests?:string[];createdAt:number;reason?:string;photoVersion?:string;id:string; name:string; phone:string; status:string; number?:number; expiresAt?:number};
 async function request(action:string, body?:object, after='') {
   const user = auth.currentUser;
   if (!user) throw Error('401');
@@ -30,9 +30,9 @@ function details(row:Entry,en:boolean) {
   return (en?'Bronze #':'البرونزية رقم ')+row.number+(en?' · Valid until ':' · سارية حتى ')+date;
 }
 
-const labels={name:['الاسم بالكامل','Full name'],phone:['رقم الموبايل','Mobile number'],gender:['الجنس','Gender'],birth:['تاريخ الميلاد','Date of birth'],governorate:['محافظة السكن','Governorate'],area:['منطقة السكن','Area']};
+const labels={name:['الاسم بالكامل','Full name'],phone:['رقم الموبايل','Mobile number'],gender:['الجنس','Gender'],approxAge:['السن التقريبي بالسنوات','Approximate age in years'],governorate:['محافظة السكن','Governorate'],area:['منطقة السكن','Area']};
 const messages:Record<string,[string,string]> = {
-  gender:['اختار الجنس.','Select a gender.'], birth:['اكتب تاريخ ميلاد صحيح.','Enter a valid birth date.'],
+  gender:['اختار الجنس.','Select a gender.'], approxAge:['اكتب السن بالسنوات كرقم صحيح من 1 إلى 125، مثل ٣٠.','Enter your age in whole years (1–125), e.g. 30.'],
   governorate:['اكتب المحافظة في حدود 80 حرف.','Enter a governorate up to 80 characters.'],
   area:['اكتب المنطقة في حدود 100 حرف.','Enter an area up to 100 characters.'],
   photo:['اختار صورة شخصية واضحة قبل الإرسال.','Choose your portrait before submitting.'],
@@ -52,12 +52,17 @@ const messages:Record<string,[string,string]> = {
 };
 
 const draftKey = 'cityeve:bronze:application:v1';
-const emptyDraft = {name:'',phone:'',gender:'',birth:'',governorate:'',area:'',interests:[] as string[]};
+const emptyDraft = {name:'',phone:'',gender:'',approxAge:'',governorate:'',area:'',interests:[] as string[]};
 function readDraft(uid:string) {
   try {
     const draft = JSON.parse(sessionStorage.getItem(draftKey) || 'null');
     if (uid && draft?.uid === uid && typeof draft.name === 'string' && typeof draft.phone === 'string')
-      return {...emptyDraft,...draft,interests:Array.isArray(draft.interests)?draft.interests:[]} as typeof emptyDraft;
+      {
+        const {birth, ...rest}=draft;
+        const restored={...emptyDraft,...rest,interests:Array.isArray(draft.interests)?draft.interests:[]};
+        if(birth!==undefined)saveDraft(uid,restored);
+        return restored as typeof emptyDraft;
+      }
     sessionStorage.removeItem(draftKey);
   } catch { /* Storage may be disabled. */ }
   return emptyDraft;
@@ -172,15 +177,14 @@ export function Apply({en}:{en:boolean}) {
         } finally {if(auth.currentUser?.uid===uid)wait(false)}
       }}>
         <fieldset disabled={busy} className="grid gap-5 sm:grid-cols-2">
-          {(['name','phone','gender','birth','governorate','area'] as const).map(key=><div key={key} className="min-w-0">
+          {(['name','phone','gender','approxAge','governorate','area'] as const).map(key=><div key={key} className="min-w-0">
             <label htmlFor={key}>{labels[key][en?1:0]}</label>
             {key==='gender'?<select id={key} name={key} required className={field} value={draft.gender} onChange={e=>update(key,e.target.value)}>
               <option value="">{en?'Select':'اختار'}</option><option value="male">{en?'Male':'ذكر'}</option><option value="female">{en?'Female':'أنثى'}</option>
-            </select>:<input required id={key} name={key} type={key==='phone'?'tel':key==='birth'?'date':'text'}
-              autoComplete={{name:'name',phone:'tel',birth:'bday',governorate:'address-level1',area:'address-level2'}[key]}
-              min={key==='birth'?'1900-01-01':undefined} max={key==='birth'?today():undefined} dir={key==='phone'?'ltr':'auto'}
+            </select>:<input required id={key} name={key} type={key==='phone'?'tel':'text'}
+              autoComplete={{name:'name',phone:'tel',approxAge:'off',governorate:'address-level1',area:'address-level2'}[key]}
+              inputMode={key==='approxAge'?'numeric':undefined} placeholder={key==='approxAge'?(en?'e.g. 30':'مثال ٣٠'):undefined} dir={key==='phone'?'ltr':'auto'}
               aria-invalid={!!issues[key]} aria-describedby={key+'-error'} className={field+' min-w-0 max-w-full'} value={draft[key]} onChange={e=>update(key,e.target.value)}/>}
-            {key==='birth' && draft.birth && !issues.birth && draft.birth<=today() && <small>{en?'Age: ':'السن '}{age(draft.birth)}</small>}
             <p id={key+'-error'} role="alert" className="mt-1 text-sm font-semibold text-red-700 dark:text-red-200">{issues[key] && message(issues[key])}</p>
           </div>)}
         </fieldset>
@@ -266,7 +270,7 @@ function RecordView({row,en,act,busy}:{row:Entry;en:boolean;act:Act;busy:boolean
         </div>
       </div>
     </div>
-    <p>{row.gender==='male'?t('ذكر','Male'):row.gender==='female'?t('أنثى','Female'):'—'} · {row.birth && <>{row.birth} · {t('السن ','Age ')}{age(row.birth)}</>}</p>
+    <p>{row.gender==='male'?t('ذكر','Male'):row.gender==='female'?t('أنثى','Female'):'—'} · {t('السن التقريبي ','Approximate age ')}{row.approxAge ?? '—'}</p>
     <p className="break-words">{row.governorate} · {row.area}</p>
     <p>{t('الحفلات المفضلة','Favorite parties')} · {parties.filter(p=>row.interests?.includes(p[0])).map(p=>p[en?2:1]).join(en?', ':'، ')||'—'}</p>
     {row.reason && <p className="break-words text-red-800">{t('سبب الرفض','Reason')} · {row.reason}</p>}
