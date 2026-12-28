@@ -40,8 +40,8 @@ service cloud.firestore {
       return mode in ['ar', 'en', 'both']
         && validAdText(data.get('titleAr', null), mode != 'en', 180)
         && validAdText(data.get('titleEn', null), mode != 'ar', 180)
-        && validAdText(data.get('descriptionAr', null), mode != 'en', 500)
-        && validAdText(data.get('descriptionEn', null), mode != 'ar', 500);
+        && validAdText(data.get('descriptionAr', null), mode != 'en', 1500)
+        && validAdText(data.get('descriptionEn', null), mode != 'ar', 1500);
     }
     function validSubmissionContent(data) {
       let event = data.get('eventData', {});

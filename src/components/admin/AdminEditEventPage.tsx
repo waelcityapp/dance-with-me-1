@@ -403,20 +403,20 @@ export const AdminEditEventPage: React.FC<AdminEditEventPageProps> = ({ onComple
                 rows={3}
                 value={descAr}
                 onChange={e => {
-                  if (e.target.value.length <= 500) {
+                  if (e.target.value.length <= 1500) {
                     setDescAr(e.target.value);
                   }
                 }}
-                maxLength={500}
+                maxLength={1500}
                 className="w-full bg-neutral-50 dark:bg-neutral-950 border border-neutral-300 dark:border-neutral-800 rounded-xl px-4 py-3 text-neutral-900 dark:text-white focus:outline-none focus:border-blue-500 transition-all resize-none"
               />
               <div className="flex justify-between items-center mt-1 px-1">
-                <span className={`text-[11px] transition-colors duration-200 ${500 - descAr.length <= 50 ? 'text-red-500 font-bold' : 'text-blue-600 dark:text-blue-400 font-medium'}`}>
+                <span className={`text-[11px] transition-colors duration-200 ${1500 - descAr.length <= 50 ? 'text-red-500 font-bold' : 'text-blue-600 dark:text-blue-400 font-medium'}`}>
                   {lang === 'ar'
-                    ? `الحد الأقصى 500 حرف | الحروف المتبقية: ${500 - descAr.length}`
-                    : `Maximum 500 characters | Remaining: ${500 - descAr.length} characters`}
+                    ? `الحد الأقصى 1500 حرف | الحروف المتبقية: ${1500 - descAr.length}`
+                    : `Maximum 1500 characters | Remaining: ${1500 - descAr.length} characters`}
                 </span>
-                {500 - descAr.length === 0 && (
+                {1500 - descAr.length === 0 && (
                   <span className="text-[10px] text-red-500 font-bold animate-pulse">
                     {lang === 'ar' ? '⚠️ تم الوصول للحد الأقصى' : '⚠️ Max limit reached'}
                   </span>
@@ -444,21 +444,21 @@ export const AdminEditEventPage: React.FC<AdminEditEventPageProps> = ({ onComple
                 rows={3}
                 value={descEn}
                 onChange={e => {
-                  if (e.target.value.length <= 500) {
+                  if (e.target.value.length <= 1500) {
                     setDescEn(e.target.value);
                   }
                 }}
-                maxLength={500}
+                maxLength={1500}
                 className="w-full bg-neutral-50 dark:bg-neutral-950 border border-neutral-300 dark:border-neutral-800 rounded-xl px-4 py-3 text-neutral-900 dark:text-white focus:outline-none focus:border-blue-500 transition-all resize-none text-left"
                 dir="ltr"
               />
               <div className="flex justify-between items-center mt-1 px-1">
-                <span className={`text-[11px] transition-colors duration-200 ${500 - descEn.length <= 50 ? 'text-red-500 font-bold' : 'text-blue-600 dark:text-blue-400 font-medium'}`}>
+                <span className={`text-[11px] transition-colors duration-200 ${1500 - descEn.length <= 50 ? 'text-red-500 font-bold' : 'text-blue-600 dark:text-blue-400 font-medium'}`}>
                   {lang === 'ar'
-                    ? `الحد الأقصى 500 حرف | الحروف المتبقية: ${500 - descEn.length}`
-                    : `Maximum 500 characters | Remaining: ${500 - descEn.length} characters`}
+                    ? `الحد الأقصى 1500 حرف | الحروف المتبقية: ${1500 - descEn.length}`
+                    : `Maximum 1500 characters | Remaining: ${1500 - descEn.length} characters`}
                 </span>
-                {500 - descEn.length === 0 && (
+                {1500 - descEn.length === 0 && (
                   <span className="text-[10px] text-red-500 font-bold animate-pulse">
                     {lang === 'ar' ? '⚠️ تم الوصول للحد الأقصى' : '⚠️ Max limit reached'}
                   </span>
