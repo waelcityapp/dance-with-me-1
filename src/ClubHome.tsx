@@ -69,7 +69,7 @@ export default function ClubHome({ en, owner }: { en: boolean; owner: boolean })
     <header className="border-b border-white/15">
       <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-4 py-5">
         <div dir="ltr" className="flex items-center gap-2 text-lg font-bold text-[#efca81] md:text-2xl"><ShieldCheck/> CityEve Elite</div>
-        <strong className="rounded-xl border border-[#efca81]/50 bg-[#efca81]/10 px-4 py-2 text-center text-lg text-[#ffda88]">{t('الموقع تحت التأسيس – قريبًا','Under construction – Coming soon')}</strong>
+        <button type="button" onClick={()=>selectTab(1)} className="rounded-xl border border-[#efca81]/50 bg-[#efca81]/10 px-4 py-2 text-center text-lg text-[#ffda88]">{t('التقديم للعضوية البرونزية مفتوح','Bronze applications are open')}</button>
         {demo ? <button type="button" onClick={()=>{selectTab(1);window.scrollTo(0,0)}} className="flex items-center gap-2 text-[#ffda99]">
           <span className="relative size-12 overflow-hidden rounded-full border-[3px] border-[#da9564]"><DemoPortrait/></span>{t('ملفي الشخصي','My profile')}
         </button> : <ShareElite en={en} />}
@@ -159,7 +159,7 @@ export default function ClubHome({ en, owner }: { en: boolean; owner: boolean })
               <details><summary className="flex cursor-pointer list-none items-center justify-between text-sm">{t('مزيد من التفاصيل','More details')}<ChevronDown size={16}/></summary>
                 <p className="mt-3 text-sm leading-7 text-white/75">{t('مراجعة الإدارة الشهرية تشمل النظافة وجودة الخدمة ووضوح الأسعار. تقييم الأعضاء يعكس تجربتهم بعد الزيارة.','Monthly reviews cover cleanliness, service and price transparency. Members rate their own visit.')}</p>
                 <button type="button" onClick={()=>setMembershipPrompt(partnerId)} className="mt-4 w-full rounded-xl border border-[#efca81]/60 px-4 py-3 text-sm font-bold text-[#ffda88] hover:bg-white/10 focus-visible:outline focus-visible:outline-offset-4">{t('الدخول لصفحة المعلن','Visit partner page')}</button>
-                {membershipPrompt===partnerId && <div role="status" className="mt-3 rounded-xl border border-[#efca81]/30 bg-[#210912] p-4 text-sm leading-7"><p>{demo?t('هذه العضوية للمعاينة فقط.','This membership is for preview only.'):t('الدخول لصفحة المعلن يتطلب عضوية شخصية في CityEve Elite.','A personal CityEve Elite membership is required to visit the partner page.')}</p><p className="mt-1 text-white/70">{t('صفحات الشركاء ونظام العضوية قيد التجهيز.','Partner pages and membership are under development.')}</p><button type="button" onClick={()=>selectTab(1)} className={linkStyle}>{tabs[1]}</button></div>}
+                {membershipPrompt===partnerId && <div role="status" className="mt-3 rounded-xl border border-[#efca81]/30 bg-[#210912] p-4 text-sm leading-7"><p>{demo?t('هذه العضوية للمعاينة فقط.','This membership is for preview only.'):t('الدخول لصفحة المعلن يتطلب عضوية شخصية في CityEve Elite.','A personal CityEve Elite membership is required to visit the partner page.')}</p><p className="mt-1 text-white/70">{t('صفحات الشركاء قيد التجهيز.','Partner pages are under development.')}</p><button type="button" onClick={()=>selectTab(1)} className={linkStyle}>{tabs[1]}</button></div>}
               </details>
             </div>
           </article>)}
@@ -171,7 +171,6 @@ export default function ClubHome({ en, owner }: { en: boolean; owner: boolean })
           {previewHost && owner && <a href={bronzeLink(en?'en':'ar')} className={linkStyle}>{t('معاينة ملف عضو برونزي','Preview a Bronze profile')}</a>}
           <EliteCards en={en}/>
           <p>{t('فئة عضويتك بتحدد الدعوات المتاحة ليك. تقييم الثقة ومراجعة الشكاوى مستقلين عن قيمة الاشتراك.','Your tier determines invitations. Trust ratings and complaint reviews are independent of your subscription.')}</p>
-          <p className="rounded-2xl border border-[#efca81]/35 bg-[#efca81]/5 px-4 py-3 text-center text-lg font-bold text-[#ffda88]">{t('جميع الامتيازات والأسعار قريبًا','All benefits and prices coming soon')}</p>
       </section> : <section className="mt-6 space-y-5">
         <div className="grid overflow-hidden rounded-3xl border border-[#efca81]/30 bg-gradient-to-bl from-[#702238] to-[#2e0b18] md:grid-cols-2">
           <div className="self-center p-6 lg:p-10">
