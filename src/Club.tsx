@@ -1,3 +1,4 @@
+import { VerifyPass } from './BronzePass';
 import { BronzeLabel } from './BronzeLabel';
 import { bronzeRequest } from './BronzeMembership';
 import { auth as eliteAuth } from './lib/firebase';
@@ -83,6 +84,7 @@ function useEliteAccess() {
 }
 
 function ClubContent({en,owner,failed,pending}:{en:boolean} & ReturnType<typeof useEliteAccess>) {
+  if(new URLSearchParams(location.search).get('view')==='verify')return <VerifyPass en={en}/>;
   if (new URLSearchParams(location.search).get('view') === 'bronze-application') return <Apply en={en}/>;
   const admin = /^\/club\/?$/.test(location.pathname) && new URLSearchParams(location.search).get('view') === 'admin';
   if (admin && !owner && (failed || pending)) {

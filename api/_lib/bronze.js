@@ -1,3 +1,5 @@
+import {randomUUID} from 'node:crypto';
+import {clubOwnerEmail} from './clubClicks.js';
 import {deliverySettings,bindDevice,deliver} from './eliteDelivery.js';
 import {validate,version,terms} from '../../shared/bronzeCharter.js';
 import { validPhoto, withPhoto, queue, retryPhotos, sendPhoto } from './bronzePhotos.js';
@@ -28,11 +30,26 @@ export async function bronze(req, res, db, actor, owner, service) {
   const production = process.env.VERCEL_ENV === 'production';
   const root = db.collection('eliteMemberships').doc(production ? 'production' : 'preview');
   const members = root.collection('members');
+  if(action==='verify' && req.method==='POST'){
+    const {number,key}=req.body||{};
+    if(!/^\d{8,15}$/.test(String(number))||typeof key!=='string'||key.length!==36)return res.status(400).end();
+    const link=(await root.collection('numbers').doc(String(number)).get()).data();
+    if(!link||link.key!==key)return res.status(404).end();
+    const card=(await members.doc(link.uid).get()).data();
+    if(card?.status!=='approved'||card.number!==Number(number))return res.status(404).end();
+    return res.json(publicStatus(card));
+  }
+  if(!actor)return res.status(403).end();
   const self = members.doc(actor.uid);
   const enabled=async tx=>(await (tx?tx.get(root):root.get())).data()?.publicCompletion===true;
   if(action==='device' && req.method==='POST'){
     if(!owner && !await enabled())return res.status(403).end();
-    return await bindDevice(root,actor.uid,req.body)?res.json({ok:true}):res.status(400).end();
+    if(!await bindDevice(root,actor.uid,req.body))return res.status(400).end();
+    if(owner&&!req.body.remove){
+      const delivery=await deliver(root,service,actor.uid,true,'',{subscription:req.body.subscription,en:req.body.en===true});
+      return res.json({ok:true,delivery});
+    }
+    return res.json({ok:true});
   }
   if(owner && req.method==='POST' && action==='mode' && typeof req.body?.active==='boolean'){
     await root.set({publicCompletion:req.body.active},{merge:true});
@@ -47,10 +64,18 @@ export async function bronze(req, res, db, actor, owner, service) {
     if(!allowed)return res.status(429).end();
     return res.json(await deliver(root,service,actor.uid,true));
   }
+  if(action==='myPhoto' && req.method==='POST'){
+    const row=(await self.get()).data();
+    if(row?.status!=='approved'||(!owner&&!await enabled()))return res.status(403).end();
+    return sendPhoto(res,row.photo);
+  }
   if (action === 'status') {
     const row=(await self.get()).data();
     const status=applicantStatus(row);
     const active=owner || await enabled();
+    if(active && row?.status==='approved' && row.tier==='bronze' && row.number){
+      status.card={ar:row.completion?.ar||row.name,en:row.completion?.en||'',joined:row.reviewedAt,photo:!!row.photo?.public_id,key:row.cardKey||''};
+    }
     if(active)status.pushKey=deliverySettings().pushKey;
     if(active && row?.tier==='bronze' && ['initial','incomplete'].includes(row.status)) {
       return res.json({...status,canFinish:true,revision:revision(row),name:row.name});
@@ -74,7 +99,10 @@ export async function bronze(req, res, db, actor, owner, service) {
       tx.create(self.collection('charterHistory').doc(),{...completion,terms:terms.map(([ar,en])=>({ar,en}))});
       return true;
     });
-    return saved?res.json({status:'submitted'}):res.status(409).end();
+    if(!saved)return res.status(409).end();
+    const delivery=await service.getUserByEmail(clubOwnerEmail()).then(user=>
+      user.emailVerified&&!user.disabled?deliver(root,service,user.uid,false,'submitted'):null).catch(()=>null);
+    return res.json({status:'submitted',...(owner?{delivery}:{})});
   }
   if (action === 'apply' && req.method === 'POST') {
     const {errors,...fields}=bronzeFields(req.body);
@@ -167,7 +195,8 @@ export async function bronze(req, res, db, actor, owner, service) {
       const expiry = new Date(reviewedAt);
       expiry.setUTCFullYear(expiry.getUTCFullYear() + 1);
       if (expiry.getUTCMonth() !== new Date(reviewedAt).getUTCMonth()) expiry.setUTCDate(0);
-      tx.create(root.collection('numbers').doc(String(number)), { uid: id });
+      update.cardKey=randomUUID();
+      tx.create(root.collection('numbers').doc(String(number)), { uid: id,key:update.cardKey });
       tx.set(root, { nextNumber: number + 1 }, { merge: true });
       Object.assign(update, { number, expiresAt: expiry.getTime(), price: 0 });
     }
@@ -182,8 +211,8 @@ export async function bronze(req, res, db, actor, owner, service) {
     }else result=await review();
     const cleanup=['delete','replace','rejected','removePhoto'].includes(decision)
       ? await retryPhotos(root,obsolete).catch(()=>true) : false;
-    const delivery=decision==='initial' && (id===actor.uid || await enabled().catch(()=>false))
-      ? await deliver(root,service,id) : null;
+    const delivery=['initial','approved'].includes(decision) && (id===actor.uid || await enabled().catch(()=>false))
+      ? await deliver(root,service,id,false,decision) : null;
     return res.json({...result,cleanup,delivery});
   } catch(e) {
     if(e.message==='Stale')return res.status(409).end();
