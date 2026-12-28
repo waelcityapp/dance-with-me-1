@@ -751,8 +751,8 @@ export const CreateEventPage: React.FC<CreateEventPageProps> = ({ onComplete, on
     try {
       return normalizeAdContent(contentLangMode, { titleAr, titleEn, descriptionAr: descAr, descriptionEn: descEn });
     } catch {
-      alert(lang === 'ar' ? 'اختر اللغة وأكمل العنوان والوصف لكل لغة مختارة (١٨٠ حرفًا للعنوان و٥٠٠ للوصف).'
-        : 'Choose the language and complete its title and description (180 characters for titles and 500 for descriptions).');
+      alert(lang === 'ar' ? 'اختر اللغة وأكمل العنوان والوصف لكل لغة مختارة (١٨٠ حرفًا للعنوان و١٥٠٠ للوصف).'
+        : 'Choose the language and complete its title and description (180 characters for titles and 1500 for descriptions).');
       setCreateTab('form');
       return null;
     }
@@ -1853,21 +1853,21 @@ export const CreateEventPage: React.FC<CreateEventPageProps> = ({ onComplete, on
                     rows={4}
                     value={descAr}
                     onChange={e => {
-                      if (e.target.value.length <= 500) {
+                      if (e.target.value.length <= 1500) {
                         setDescAr(e.target.value);
                       }
                     }}
-                    maxLength={500}
+                    maxLength={1500}
                     placeholder={lang === 'ar' ? 'اكتب أهم التفاصيل اللي محتاج الناس تعرفها...' : 'Add the important details people need to know...'}
                     className={`w-full rounded-xl border ${urlRegex.test(descAr) ? 'border-red-500 bg-red-950/20 text-red-500' : 'border-neutral-200 bg-white text-neutral-900 focus:border-[#78101F] dark:border-neutral-800 dark:bg-neutral-950 dark:text-white dark:focus:border-amber-500'} py-3 px-4 text-base sm:text-sm outline-none transition-colors shadow-inner leading-relaxed`}
                   />
                   <div className="flex justify-between items-center mt-1 px-1">
-                    <span className={`text-[11px] transition-colors duration-200 ${500 - descAr.length <= 50 ? 'text-red-500 font-bold' : 'text-amber-700 dark:text-amber-400 font-medium'}`}>
+                    <span className={`text-[11px] transition-colors duration-200 ${1500 - descAr.length <= 50 ? 'text-red-500 font-bold' : 'text-amber-700 dark:text-amber-400 font-medium'}`}>
                       {lang === 'ar' 
-                        ? `متبقي من 500 حرف: ${500 - descAr.length}` 
-                        : `Remaining of 500: ${500 - descAr.length} characters`}
+                        ? `متبقي من 1500 حرف: ${1500 - descAr.length}` 
+                        : `Remaining of 1500: ${1500 - descAr.length} characters`}
                     </span>
-                    {500 - descAr.length === 0 && (
+                    {1500 - descAr.length === 0 && (
                       <span className="text-[10px] text-red-500 font-bold animate-pulse">
                         {lang === 'ar' ? '⚠️ تم الوصول للحد الأقصى' : '⚠️ Max limit reached'}
                       </span>
@@ -1897,21 +1897,21 @@ export const CreateEventPage: React.FC<CreateEventPageProps> = ({ onComplete, on
                     rows={4}
                     value={descEn}
                     onChange={e => {
-                      if (e.target.value.length <= 500) {
+                      if (e.target.value.length <= 1500) {
                         setDescEn(e.target.value);
                       }
                     }}
-                    maxLength={500}
+                    maxLength={1500}
                     placeholder="Add the important details people need to know..."
                     className={`w-full rounded-xl border ${urlRegex.test(descEn) ? 'border-red-500 bg-red-950/20 text-red-500' : 'border-neutral-200 bg-white text-neutral-900 focus:border-[#78101F] dark:border-neutral-800 dark:bg-neutral-950 dark:text-white dark:focus:border-amber-500'} py-3 px-4 text-base sm:text-sm outline-none transition-colors shadow-inner leading-relaxed`}
                   />
                   <div className="flex justify-between items-center mt-1 px-1">
-                    <span className={`text-[11px] transition-colors duration-200 ${500 - descEn.length <= 50 ? 'text-red-500 font-bold' : 'text-amber-700 dark:text-amber-400 font-medium'}`}>
+                    <span className={`text-[11px] transition-colors duration-200 ${1500 - descEn.length <= 50 ? 'text-red-500 font-bold' : 'text-amber-700 dark:text-amber-400 font-medium'}`}>
                       {lang === 'ar' 
-                        ? `متبقي من 500 حرف: ${500 - descEn.length}` 
-                        : `Remaining of 500: ${500 - descEn.length} characters`}
+                        ? `متبقي من 1500 حرف: ${1500 - descEn.length}` 
+                        : `Remaining of 1500: ${1500 - descEn.length} characters`}
                     </span>
-                    {500 - descEn.length === 0 && (
+                    {1500 - descEn.length === 0 && (
                       <span className="text-[10px] text-red-500 font-bold animate-pulse">
                         {lang === 'ar' ? '⚠️ تم الوصول للحد الأقصى' : '⚠️ Max limit reached'}
                       </span>

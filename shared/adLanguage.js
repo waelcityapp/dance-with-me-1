@@ -128,7 +128,7 @@ export function resolveEventLanguage(event, originalSubmission) {
 
 export const adContentLanguages = /** @type {const} */ (['ar', 'en', 'both']);
 export const adTitleLimit = 180;
-export const adDescriptionLimit = 500;
+export const adDescriptionLimit = 1500;
 export const adTextFields = /** @type {const} */ (['titleAr', 'titleEn', 'descriptionAr', 'descriptionEn']);
 
 /** Returns the locales eligible for display. Unresolved historic ads retain their visibility. */
