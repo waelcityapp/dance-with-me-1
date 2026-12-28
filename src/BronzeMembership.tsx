@@ -3,7 +3,7 @@ import { useState, useEffect } from 'react';
 import { onAuthStateChanged } from 'firebase/auth';
 import { auth } from './lib/firebase';
 
-type Entry = {approxAge?:number;gender?:string;governorate?:string;area?:string;interests?:string[];createdAt:number;reason?:string;photoVersion?:string;id:string; name:string; phone:string; status:string; number?:number; expiresAt?:number};
+type Entry = {updatedAt?:number;revision?:string;submitted?:boolean;hasPhoto?:boolean;incomplete?:boolean;approxAge?:number;gender?:string;governorate?:string;area?:string;interests?:string[];createdAt:number;reason?:string;photoVersion?:string;id:string; name:string; phone:string; status:string; number?:number; expiresAt?:number};
 async function request(action:string, body?:object, after='') {
   const user = auth.currentUser;
   if (!user) throw Error('401');
@@ -41,6 +41,7 @@ const messages:Record<string,[string,string]> = {
   PHOTO_UPLOAD:['تعذر رفع الصورة لخدمة الصور. لم يُحفظ الطلب. حاول مرة أخرى.','Photo upload failed. The application was not saved. Try again.'],
   PHOTO_CONFIRM:['لم تؤكد خدمة الصور الحفظ الخاص للصورة. لم يُرسل الطلب.','Private photo storage could not be confirmed. Application not submitted.'],
   APPLICATION_SAVE:['تم رفع الصورة لكن تعذر حفظ الطلب. أعد المحاولة.','Photo upload succeeded but the application could not be saved. Please retry.'],
+  '409':['حالة الطلب اتغيّرت. حدّث الصفحة لمراجعة آخر بيانات محفوظة.','Application changed. Refresh to see its current status.'],
   '502':['تعذر تأكيد رفع الصورة وحفظ الطلب. أعد المحاولة أو تواصل مع الإدارة.','Upload or submission failed. Retry or contact support.'],
   nameRequired:['اكتب اسمك بالكامل.','Enter your full name.'],
   nameLength:['الاسم لازم يكون من حرفين إلى 100 حرف.','Use 2–100 characters for your name.'],
@@ -57,7 +58,7 @@ const messages:Record<string,[string,string]> = {
 };
 
 const draftKey = 'cityeve:bronze:application:v1';
-const emptyDraft = {name:'',phone:'',gender:'',approxAge:'',governorate:'',area:'',interests:[] as string[]};
+const emptyDraft = {revision:'',name:'',phone:'',gender:'',approxAge:'',governorate:'',area:'',interests:[] as string[]};
 function readDraft(uid:string) {
   try {
     const draft = JSON.parse(sessionStorage.getItem(draftKey) || 'null');
@@ -122,6 +123,7 @@ function PhotoPicker({en,value,change,busy}:{en:boolean;value:string;change:(s:s
 }
 
 export function Apply({en}:{en:boolean}) {
+  const [editing,changeMode]=useState(false);
   const [draft,edit]=useState(emptyDraft);
   const [uid,identify]=useState('');
   const [row,set]=useState<Entry>();
@@ -144,11 +146,16 @@ export function Apply({en}:{en:boolean}) {
       const id=user?.uid || '';
       if(id===lastUid)return;
       lastUid=id;
-      setPhoto(""); identify(id); edit(readDraft(id)); wait(false);
+      changeMode(false); setPhoto(""); identify(id); edit(readDraft(id)); wait(false);
       login(!user); set(undefined); fail(''); mark({});
       if(user) request('status').then(x=>{
         if(!current || user!==auth.currentUser)return;
-        if(x.status!=='new'){saveDraft(id); edit(emptyDraft)}
+        if(x.status==='pending'){
+          const saved=readDraft(id);
+          const restore=(saved as any).revision===x.revision;
+          edit(restore?saved:{...emptyDraft,...x.fields,revision:x.revision});
+          changeMode(x.incomplete||restore);
+        }else if(x.status!=='new'){saveDraft(id);edit(emptyDraft)}
         set(x);
       })
         .catch(e=>{if(current && user===auth.currentUser)fail(e.message || 'unknown')});
@@ -162,25 +169,27 @@ export function Apply({en}:{en:boolean}) {
       <h1 className="mt-8 text-2xl font-bold">{en?'Bronze membership application':'طلب العضوية البرونزية'}</h1>
       <p className="my-4">{en?'One year free from approval. No automatic charges.':'سنة مجانًا من تاريخ موافقة الإدارة، بدون خصم تلقائي.'}</p>
       {guest ? <a className="underline" href={signin}>{en?'Sign in to apply':'سجّل الدخول لتقديم الطلب'}</a>
-      : row?.status==='new' ? <form noValidate className="grid gap-6 rounded-2xl border border-amber-700/30 bg-white p-5 dark:bg-[#37101d] sm:p-8" onSubmit={async e=>{
+      : row && (row.status==='new'||(row.status==='pending' && editing)) ? <form noValidate className="grid gap-6 rounded-2xl border border-amber-700/30 bg-white p-5 dark:bg-[#37101d] sm:p-8" onSubmit={async e=>{
         e.preventDefault();
         if(busy || !uid || auth.currentUser?.uid!==uid)return;
         const form=e.currentTarget;
         const {errors,...fields}=bronzeFields(draft);
-        if(!photo)Object.assign(errors,{photo:'photo'});
+        if(!photo && !row.hasPhoto)Object.assign(errors,{photo:'photo'});
         mark(errors); fail('');
         const first=Object.keys(errors)[0];
         if(first){form.querySelector<HTMLInputElement>('[name="'+first+'"]')?.focus();return}
         wait(true);
         try {
-          const result=await request('apply',{...fields,photo});
+          const result=await request('apply',{...fields,photo,revision:row.revision});
+          if(!result.submitted)throw Error('409');
           if(auth.currentUser?.uid!==uid)return;
-          saveDraft(uid); setPhoto(""); edit(emptyDraft); set(result);
+          saveDraft(uid); setPhoto(""); edit({...emptyDraft,...result.fields,revision:result.revision}); changeMode(false); set(result);
         } catch(e:any){
           if(auth.currentUser?.uid!==uid)return;
           if(e.fields)mark(e.fields);else fail(e.message || 'unknown')
         } finally {if(auth.currentUser?.uid===uid)wait(false)}
       }}>
+        {row.status==='pending' && <p className="rounded-xl bg-amber-100 p-3 text-amber-950">{row.incomplete?(en?'Your earlier Bronze application is incomplete. Complete it below.':'طلب البرونزية السابق غير مكتمل. استكمل البيانات وراجع رقم الموبايل.'):(en?'Editing the same pending application.':'بتعدّل نفس الطلب المعلّق.')} {row.hasPhoto && (en?'Your existing portrait will stay unless replaced.':'صورتك المحفوظة هتفضل موجودة لو ما اخترتش صورة بديلة.')}</p>}
         <fieldset disabled={busy} className="grid gap-5 sm:grid-cols-2">
           {(['name','phone','gender','approxAge','governorate','area'] as const).map(key=><div key={key} className="min-w-0">
             <label htmlFor={key}>{labels[key][en?1:0]}</label>
@@ -210,11 +219,13 @@ export function Apply({en}:{en:boolean}) {
             })}
           </div>
         </fieldset>
-        <button disabled={busy} className="rounded-xl bg-amber-200 p-3 font-bold text-neutral-950">{busy?(en?'Uploading and submitting…':'جارٍ رفع الصورة وإرسال الطلب…'):en?'Submit for review':'إرسال الطلب للمراجعة'}</button>
+        <button disabled={busy} className="rounded-xl bg-amber-200 p-3 font-bold text-neutral-950">{busy?(en?'Uploading and submitting…':'جارٍ رفع الصورة وإرسال الطلب…'):row.status==='pending'?(en?'Save and resubmit':'حفظ التعديلات وإعادة الإرسال'):en?'Submit for review':'إرسال الطلب للمراجعة'}</button>
       </form> : row?.status==='pending' ? <section role="status" className="rounded-2xl border border-green-600 bg-green-50 p-6 text-center leading-8 text-green-950">
         <div className="text-3xl text-green-700">✓</div>
-        <h2 className="text-xl font-bold">{en?'Application sent to the membership team':'تم إرسال طلب العضوية إلى الإدارة بنجاح'}</h2>
-        <p>{en?'Expect a call within 48 hours of submission.':'توقّع اتصالًا من مسؤول العضويات خلال 48 ساعة من تقديم الطلب.'}</p>
+        <h2 className="text-xl font-bold">{row.submitted?(en?'Bronze application saved and sent for review':'تم حفظ طلب البرونزية وإرساله للمراجعة بنجاح'):(en?'Existing Bronze application awaiting review':'عندك طلب عضوية برونزية سابق بانتظار المراجعة')}</h2>
+        <p>{en?'Last submission: ':'آخر إرسال '}{new Date(row.updatedAt||row.createdAt).toLocaleString(en?'en-GB':'ar-EG',{timeZone:'Africa/Cairo'})}</p>
+        {row.submitted && <p>{en?'Expect a call within 48 hours.':'توقّع اتصالًا من مسؤول العضويات خلال 48 ساعة.'}</p>}
+        <button type="button" className="font-bold underline" onClick={()=>changeMode(true)}>{en?'Review or edit application':'مراجعة وتعديل الطلب'}</button>
         <p>{en?'We’ll complete the remaining details after preliminary approval.':'يتم استكمال باقي البيانات بعد الموافقة المبدئية.'}</p>
       </section> : row ? <p role="status">{details(row,en)}</p> : !error && '…'}
       {error && <div role="alert" className="mt-4 text-red-700 dark:text-red-200">{message(error)}{' '}
@@ -259,14 +270,16 @@ function RecordView({row,en,act,busy}:{row:Entry;en:boolean;act:Act;busy:boolean
   };
   const next:Record<string,string>={pending:'initial',initial:'incomplete',incomplete:'approved'};
   const phone=row.phone?.replace(/^00/,'').replace(/^0(?=1)/,'20').replace(/\D/g,'');
-  const actions=[...(next[row.status]?[...(row.photoVersion?[next[row.status]]:[]),'rejected','delete']:[]),
+  const actions=[...(next[row.status]?[...(row.photoVersion&&!row.incomplete?[next[row.status]]:[]),'rejected','delete']:[]),
     ...(row.status==='rejected'?[]:['replace',...(row.photoVersion?['removePhoto']:[])])];
   return <article className="space-y-3 rounded-2xl border border-amber-900/20 bg-white p-4 text-neutral-900">
     <div className="flex flex-wrap items-start gap-4">
       {row.photoVersion?<Portrait id={row.id} en={en}/>:<span>{t('بدون صورة','No photo')}</span>}
       <div className="min-w-0 flex-1 space-y-1">
         <h3 className="break-words text-lg font-bold">{row.name}</h3>
-        <p className="font-bold text-amber-900">{details(row,en)}</p>
+        <p className="font-bold text-amber-900">{t('برونزية','Bronze')} · {details(row,en)}</p>
+        {row.incomplete && row.status==='pending' && <p className="text-red-800">{t('طلب غير مكتمل · في انتظار تحديث بيانات العضو','Incomplete · Awaiting applicant update')}</p>}
+        {row.updatedAt && <p>{t('آخر تعديل ','Last edited ')}{new Date(row.updatedAt).toLocaleString(en?'en-GB':'ar-EG',{timeZone:'Africa/Cairo'})}</p>}
         <p>{new Date(row.createdAt).toLocaleString(en?'en-GB':'ar-EG',{timeZone:'Africa/Cairo'})}</p>
         <bdi dir="ltr">{row.phone}</bdi>
         <div className="flex flex-wrap gap-4 font-bold underline">
@@ -314,7 +327,7 @@ export function Review({en,approved}:{en:boolean;approved:boolean}){
   const act:Act=async(row,decision,reason,photo)=>{
     wait(true);fail(false);
     try{
-      const result=await request('review',{id:row.id,expected:row.status==='expired'?'approved':row.status,decision,reason,photo,photoVersion:row.photoVersion});
+      const result=await request('review',{id:row.id,revision:row.revision,expected:row.status==='expired'?'approved':row.status,decision,reason,photo,photoVersion:row.photoVersion});
       if(result.cleanup)warn(true);
       await read();
     }catch{fail(true)}finally{wait(false)}
@@ -330,7 +343,7 @@ export function Review({en,approved}:{en:boolean;approved:boolean}){
     {error && <p role="alert">{t('تعذر إتمام العملية. حدّث القائمة وتأكد من الحالة قبل إعادة المحاولة.','Could not complete the action. Refresh to check before retrying.')}</p>}
     {busy && <p role="status">…</p>}
     {!busy&&!error&&!rows.length&&<p>{t('لا توجد سجلات حاليًا','No records yet')}</p>}
-    {rows.map(row=><RecordView key={row.id+stage+(row.photoVersion||'')} row={row} en={en} act={act} busy={busy}/>)}
+    {rows.map(row=><RecordView key={row.id+row.revision+stage+(row.photoVersion||'')} row={row} en={en} act={act} busy={busy}/>)}
     {next && <button disabled={busy} onClick={()=>read(next)}>{t('المزيد','More')}</button>}
   </section>
 }

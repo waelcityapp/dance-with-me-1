@@ -2,6 +2,19 @@ import { validPhoto, withPhoto, queue, retryPhotos, sendPhoto } from './bronzePh
 import { bronzeFields, age } from '../../shared/bronzeFields.js';
 const firstNumber = 11009995;
 
+function complete(row){
+  return !!(row.photo?.public_id && row.gender && (row.approxAge||row.birth) && row.area && row.governorate && row.name && row.phone);
+}
+function revision(row){
+  return row ? String(row.updatedAt || row.createdAt)+':'+(row.photo?.public_id.split('/').pop()||'') : '';
+}
+function applicantStatus(row){
+  if(row?.status!=='pending')return publicStatus(row);
+  const {name,phone,gender,governorate,area,interests,createdAt,updatedAt}=row;
+  return {status:'pending',createdAt,updatedAt,revision:revision(row),incomplete:!complete(row),hasPhoto:!!row.photo?.public_id,
+    fields:{name,phone,gender,governorate,area,interests:interests||[],approxAge:String(row.approxAge || (row.birth?age(row.birth):''))}};
+}
+
 function publicStatus(row) {
   if (!row) return { status: 'new' };
   const { status, number, expiresAt } = row;
@@ -14,25 +27,34 @@ export async function bronze(req, res, db, actor, owner) {
   const root = db.collection('eliteMemberships').doc(production ? 'production' : 'preview');
   const members = root.collection('members');
   const self = members.doc(actor.uid);
-  if (action === 'status') return res.json(publicStatus((await self.get()).data()));
+  if (action === 'status') return res.json(applicantStatus((await self.get()).data()));
   if (action === 'apply' && req.method === 'POST') {
     const {errors,...fields}=bronzeFields(req.body);
-    if(!validPhoto(req.body?.photo))errors.photo='photo';
-    if(Object.keys(errors).length)return res.status(400).json({errors});
     const prior=(await self.get()).data();
-    if(prior)return res.json(publicStatus(prior));
+    const same=row=>!row ? !req.body?.revision : row.status==='pending' && revision(row)===req.body?.revision;
+    if(!same(prior))return res.status(409).end();
+    const replace=!!req.body?.photo;
+    if((replace || !prior?.photo?.public_id) && !validPhoto(req.body?.photo))errors.photo='photo';
+    if(Object.keys(errors).length)return res.status(400).json({errors});
+    const save=(photo,job)=>db.runTransaction(async tx=>{
+      const current=(await tx.get(self)).data();
+      if(!same(current))throw Error('Stale');
+      const now=Date.now();
+      const row={...fields,photo,status:'pending',createdAt:current?.createdAt??now,tier:'bronze'};
+      if(current){
+        row.updatedAt=Math.max(now,(current.updatedAt||current.createdAt||0)+1);
+        if(job)queue(tx,root,current.photo?.public_id);
+        tx.update(self,row);
+      }else tx.create(self,row);
+      if(job)tx.delete(job);
+      return {...applicantStatus(row),submitted:true};
+    });
     try {
-      const result=await withPhoto(root,req.body.photo,(photo,job)=>db.runTransaction(async tx=>{
-        if((await tx.get(self)).exists)throw Error('Duplicate');
-        const row={...fields,photo,status:'pending',createdAt:Date.now(),tier:'bronze'};
-        tx.create(self,row);
-        tx.delete(job);
-        return publicStatus(row);
-      }));
+      const result=replace ? await withPhoto(root,req.body.photo,save) : await save(prior.photo);
+      if(replace && prior?.photo?.public_id)await retryPhotos(root,prior.photo.public_id).catch(()=>false);
       return res.json(result);
     } catch (error) {
-      const saved=(await self.get()).data();
-      if(saved)return res.json(publicStatus(saved));
+      if(error.message==='Stale')return res.status(409).end();
       const stage=['PHOTO_CONFIG','PHOTO_PREPARE','PHOTO_UPLOAD','PHOTO_CONFIRM','APPLICATION_SAVE'].includes(error?.stage)?error.stage:'APPLICATION_UNKNOWN';
       console.warn('Bronze application failed',stage);
       return res.status(stage==='PHOTO_CONFIG'?503:502).json({stage});
@@ -46,6 +68,8 @@ export async function bronze(req, res, db, actor, owner) {
     const snap=await query.limit(51).get();
     const rows=snap.docs.slice(0,50).map(doc=>{
       const {photo,birth,...row}=doc.data();
+      row.incomplete=!complete(doc.data());
+      row.revision=revision(doc.data());
       if(birth && !row.approxAge)row.approxAge=age(birth);
       return {id:doc.id,...row,...publicStatus(row),photoVersion:photo?.public_id.split('/').pop()};
     });
@@ -62,7 +86,7 @@ export async function bronze(req, res, db, actor, owner) {
   let obsolete;
   const review=(photo=null,job=null)=>db.runTransaction(async tx=>{
     const row=(await tx.get(ref)).data();
-    if(!row || row.status!==expected || (row.photo?.public_id.split('/').pop()||'')!==(req.body.photoVersion||''))throw Error('Stale');
+    if(!row || (row.updatedAt && req.body.revision!==revision(row)) || row.status!==expected || (row.photo?.public_id.split('/').pop()||'')!==(req.body.photoVersion||''))throw Error('Stale');
     obsolete=row.photo?.public_id;
     const open=['pending','initial','incomplete'].includes(row.status);
     if(decision==='delete' && open){
@@ -77,7 +101,7 @@ export async function bronze(req, res, db, actor, owner) {
       return publicStatus(row);
     }
     const next={pending:'initial',initial:'incomplete',incomplete:'approved'};
-    if(!open || (decision!=='rejected' && (decision!==next[row.status] || !row.photo)))throw Error('Stale');
+    if(!open || (decision!=='rejected' && (decision!==next[row.status] || !complete(row))))throw Error('Stale');
     const reviewedAt=Date.now();
     const update={status:decision,reviewedAt,reviewedBy:actor.uid};
     if(decision==='rejected'){
