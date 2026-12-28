@@ -24,7 +24,7 @@ export default function ClubAdmin({en}:{en:boolean}) {
   const t = (ar:string,eng:string) => en ? eng : ar;
   const labels = en ? ['Overview','Bronze membership requests','Partner venues','Complaints & appeals','Monthly reviews','Subscriptions','Ads & alerts','Business membership requests','Current memberships (individuals)'] :
     ['نظرة عامة','طلبات العضوية البرونزية','الأماكن الشريكة','الشكاوى والاعتراضات','التقييمات الشهرية','الاشتراكات','الإعلانات والإشعارات','طلبات العضوية التجارية','العضويات الحالية (أفراد)'];
-  const [tab,select] = useState(-1);
+  const [tab,select] = useState(new URLSearchParams(location.search).get('stage')==='submitted'?1:-1);
   const [filter,setFilter] = useState(0);
   const [query,search] = useState('');
   const [states,update] = useState<Record<string,number>>({});

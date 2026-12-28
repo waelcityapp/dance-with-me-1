@@ -1,10 +1,11 @@
+import { BronzePass } from './BronzePass';
 import { choices, terms, validate, version } from '../shared/bronzeCharter.js';
 import { bronzeFields, parties } from '../shared/bronzeFields.js';
 import { useState, useEffect } from 'react';
 import { onAuthStateChanged } from 'firebase/auth';
 import { auth } from './lib/firebase';
 
-type Entry = {pushKey?:string;ownerEntry?:boolean;canFinish?:boolean;completion?:Completion;updatedAt?:number;revision?:string;submitted?:boolean;hasPhoto?:boolean;incomplete?:boolean;approxAge?:number;gender?:string;governorate?:string;area?:string;interests?:string[];createdAt:number;reason?:string;photoVersion?:string;id:string; name:string; phone:string; status:string; number?:number; expiresAt?:number};
+type Entry = {card?:{ar:string;en:string;joined:number;photo:boolean;key:string};delivery?:{mail:string;notification:string};pushKey?:string;ownerEntry?:boolean;canFinish?:boolean;completion?:Completion;updatedAt?:number;revision?:string;submitted?:boolean;hasPhoto?:boolean;incomplete?:boolean;approxAge?:number;gender?:string;governorate?:string;area?:string;interests?:string[];createdAt:number;reason?:string;photoVersion?:string;id:string; name:string; phone:string; status:string; number?:number; expiresAt?:number};
 async function request(action:string, body?:object, after='') {
   const user = auth.currentUser;
   if (!user) throw Error('401');
@@ -18,7 +19,7 @@ async function request(action:string, body?:object, after='') {
     const data=await res.json().catch(()=>null);
     throw Object.assign(Error(data?.stage || String(res.status)),{fields:data?.errors});
   }
-  return action==='photo'?res.blob():res.json();
+  return (action==='photo'||action==='myPhoto')?res.blob():res.json();
 }
 
 function details(row:Entry,en:boolean) {
@@ -129,6 +130,12 @@ export function Apply({en}:{en:boolean}) {
   const [draft,edit]=useState(emptyDraft);
   const [uid,identify]=useState('');
   const [row,set]=useState<Entry>();
+  useEffect(()=>{
+    if(row?.status!=='submitted')return;
+    const refresh=()=>{if(auth.currentUser?.uid===uid)request('status').then(x=>{if(x.status!=='submitted')set(x)}).catch(()=>{})};
+    window.addEventListener('focus',refresh);
+    return ()=>window.removeEventListener('focus',refresh);
+  },[row?.status,uid]);
   const [busy,wait]=useState(false);
   const [error,fail]=useState('');
   const [guest,login]=useState(false);
@@ -168,10 +175,11 @@ export function Apply({en}:{en:boolean}) {
   return <main className="min-h-dvh bg-[#f9f5f0] px-4 py-8 text-[#421b0e] dark:bg-[#210912] dark:text-white">
     <div className="mx-auto max-w-3xl">
       <a className="underline underline-offset-4" href={'/elite?lang='+(en?'en':'ar')+'#membership'}>{en?'Back to memberships':'العودة إلى العضويات'}</a>
-      <h1 className="mt-8 text-2xl font-bold">{en?'Bronze membership application':'طلب العضوية البرونزية'}</h1>
-      <p className="my-4">{en?'One year free from approval. No automatic charges.':'سنة مجانًا من تاريخ موافقة الإدارة، بدون خصم تلقائي.'}</p>
+      <h1 className="mt-8 text-2xl font-bold">{row?.card?(en?'My CityEve Elite membership':'عضويتي في CityEve Elite'):en?'Bronze membership application':'طلب العضوية البرونزية'}</h1>
+      {!row?.card && <p className="my-4">{en?'One year free from approval. No automatic charges.':'سنة مجانًا من تاريخ موافقة الإدارة، بدون خصم تلقائي.'}</p>}
       {!guest && row?.pushKey && <Device en={en} pushKey={row.pushKey}/>}
-      {guest ? <a className="underline" href={signin}>{en?'Sign in to apply':'سجّل الدخول لتقديم الطلب'}</a>
+      {row?.delivery&&<p role="status">{deliveryText(row.delivery,en)}</p>}
+      {row?.card ? <BronzePass key={uid} card={row.card} number={row.number!} expires={row.expiresAt!} en={en} loadPhoto={()=>request('myPhoto',{})}/> : guest ? <a className="underline" href={signin}>{en?'Sign in to apply':'سجّل الدخول لتقديم الطلب'}</a>
       : row && (row.status==='new'||(row.status==='pending' && editing)) ? <form noValidate className="grid gap-6 rounded-2xl border border-amber-700/30 bg-white p-5 dark:bg-[#37101d] sm:p-8" onSubmit={async e=>{
         e.preventDefault();
         if(busy || !uid || auth.currentUser?.uid!==uid)return;
@@ -323,7 +331,7 @@ function RecordView({row,en,act,busy,publicMode}:{publicMode?:boolean;row:Entry;
 export function Review({en,approved}:{en:boolean;approved:boolean}){
   const [settings,configure]=useState<{active:boolean;mailReady:boolean;pushKey:string}>();
   const [notice,report]=useState('');
-  const [stage,select]=useState(approved?'approved':'pending');
+  const [stage,select]=useState(approved?'approved':new URLSearchParams(location.search).get('stage')==='submitted'?'submitted':'pending');
   const [rows,set]=useState<Entry[]>([]);
   const [next,page]=useState('');
   const [busy,wait]=useState(true);
@@ -457,10 +465,10 @@ function FinishBronze({en,row,done}:{en:boolean;row:Entry;done:(v:Entry)=>void})
 }
 
 function deliveryText(result:{mail:string;notification:string},en:boolean){
-  const labels:Record<string,string>=en?{accepted:'Accepted by provider',unverified:'Verified email required',setup:'Not configured',device:'No device enabled'}:
-    {accepted:'قبلته خدمة الإرسال',unverified:'يلزم بريد موثّق',setup:'غير مهيأ',device:'لا يوجد جهاز مفعّل'};
+  const labels:Record<string,string>=en?{accepted:'Accepted by provider',unverified:'Verified email required',setup:'Not configured',device:'No device enabled',expired:'Subscription expired. Re-enable notifications.',key:'Push key rejected'}:
+    {accepted:'قبلته خدمة الإرسال',unverified:'يلزم بريد موثّق',setup:'غير مهيأ',device:'لا يوجد جهاز مفعّل',expired:'انتهى اشتراك الجهاز. أعد تفعيل الإشعارات.',key:'رفضت خدمة الإشعارات مفتاح الإرسال'};
   const label=(key:string)=>labels[key]||(en?'Failed':'تعذر الإرسال');
-  return (en?'Push: ':'الإشعار: ')+label(result.notification)+(en?' · Email: ':' · البريد: ')+label(result.mail);
+  return (en?'Push: ':'الإشعار: ')+label(result.notification)+(result.mail==='skip'?'':(en?' · Email: ':' · البريد: ')+label(result.mail));
 }
 
 function Device({pushKey,en}:{pushKey:string;en:boolean}){
@@ -479,7 +487,10 @@ function Device({pushKey,en}:{pushKey:string;en:boolean}){
       let subscription=await reg.pushManager.getSubscription();
       if(!remove && !subscription)subscription=await reg.pushManager.subscribe({userVisibleOnly:true,
         applicationServerKey:Uint8Array.from(atob(pushKey.replace(/-/g,'+').replace(/_/g,'/')),c=>c.charCodeAt(0))});
-      if(subscription)await request('device',{subscription,en,remove});
+      if(subscription){
+        const result=await request('device',{subscription,en,remove});
+        if(result.delivery){show((en?'Device registered. Test · ':'تم تسجيل الجهاز. نتيجة التجربة · ')+deliveryText(result.delivery,en));return}
+      }
       show(remove?(en?'Disabled':'تم إيقاف إشعارات العضوية على الجهاز'):(en?'Device enabled':'تم تفعيل الجهاز'));
     }catch{show(en?'Check browser support and reload':'تأكد من دعم المتصفح للإشعارات وأعد فتح الصفحة')}
     finally{setBusy(false)}

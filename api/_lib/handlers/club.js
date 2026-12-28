@@ -22,14 +22,17 @@ export async function handleClub(req, res, auth, db) {
       return res.status(503).end();
     }
   }
+  if(req.query?.bronze==='verify' && req.method==='POST'){
+    try{return await bronze(req,res,db(),null,false,null)}catch{return res.status(503).end()}
+  }
   const token = /^Bearer (\S+)$/i.exec(req.headers.authorization || '')?.[1];
   if (!token) return res.status(401).end();
   try {
     const service = auth();
     const actor = await service.verifyIdToken(token, true);
-    const ownerStatus = ['status','finish','device'].includes(req.query?.bronze) && actor.email_verified===true &&
+    const ownerStatus = ['status','finish','device','myPhoto'].includes(req.query?.bronze) && actor.email_verified===true &&
       !!clubOwnerEmail() && actor.email?.trim().toLowerCase()===clubOwnerEmail();
-    if (membership && !ownerStatus && ['status','apply','finish','device'].includes(req.query.bronze)) {
+    if (membership && !ownerStatus && ['status','apply','finish','device','myPhoto'].includes(req.query.bronze)) {
       if (!actor.uid) return res.status(403).end();
       const member = await db().collection('users').doc(actor.uid).get();
       if (!member.exists || member.data()?.isSuspended) return res.status(403).end();
