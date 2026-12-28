@@ -15,7 +15,7 @@ async function request(action:string, body?:object, after='') {
   if(user!==auth.currentUser) throw Error('401');
   if(!res.ok) {
     const data=await res.json().catch(()=>null);
-    throw Object.assign(Error(String(res.status)),{fields:data?.errors});
+    throw Object.assign(Error(data?.stage || String(res.status)),{fields:data?.errors});
   }
   return action==='photo'?res.blob():res.json();
 }
@@ -36,6 +36,11 @@ const messages:Record<string,[string,string]> = {
   governorate:['اكتب المحافظة في حدود 80 حرف.','Enter a governorate up to 80 characters.'],
   area:['اكتب المنطقة في حدود 100 حرف.','Enter an area up to 100 characters.'],
   photo:['اختار صورة شخصية واضحة قبل الإرسال.','Choose your portrait before submitting.'],
+  PHOTO_CONFIG:['رفع الصور الخاصة غير مفعّل على هذه النسخة. لم تُرفع الصورة ولم يُرسل الطلب. تواصل مع الإدارة.','Private photo uploads are not configured here. No photo or application was submitted. Contact support.'],
+  PHOTO_PREPARE:['تعذر تجهيز مساحة حفظ الصورة. لم يبدأ الرفع. حاول لاحقًا.','Could not prepare photo storage. Upload did not start. Try later.'],
+  PHOTO_UPLOAD:['تعذر رفع الصورة لخدمة الصور. لم يُحفظ الطلب. حاول مرة أخرى.','Photo upload failed. The application was not saved. Try again.'],
+  PHOTO_CONFIRM:['لم تؤكد خدمة الصور الحفظ الخاص للصورة. لم يُرسل الطلب.','Private photo storage could not be confirmed. Application not submitted.'],
+  APPLICATION_SAVE:['تم رفع الصورة لكن تعذر حفظ الطلب. أعد المحاولة.','Photo upload succeeded but the application could not be saved. Please retry.'],
   '502':['تعذر تأكيد رفع الصورة وحفظ الطلب. أعد المحاولة أو تواصل مع الإدارة.','Upload or submission failed. Retry or contact support.'],
   nameRequired:['اكتب اسمك بالكامل.','Enter your full name.'],
   nameLength:['الاسم لازم يكون من حرفين إلى 100 حرف.','Use 2–100 characters for your name.'],

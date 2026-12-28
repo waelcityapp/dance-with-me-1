@@ -30,9 +30,12 @@ export async function bronze(req, res, db, actor, owner) {
         return publicStatus(row);
       }));
       return res.json(result);
-    } catch {
+    } catch (error) {
       const saved=(await self.get()).data();
-      return saved ? res.json(publicStatus(saved)) : res.status(502).end();
+      if(saved)return res.json(publicStatus(saved));
+      const stage=['PHOTO_CONFIG','PHOTO_PREPARE','PHOTO_UPLOAD','PHOTO_CONFIRM','APPLICATION_SAVE'].includes(error?.stage)?error.stage:'APPLICATION_UNKNOWN';
+      console.warn('Bronze application failed',stage);
+      return res.status(stage==='PHOTO_CONFIG'?503:502).json({stage});
     }
   }
   if (!owner) return res.status(403).end();
