@@ -1,5 +1,3 @@
-import { Apply } from './BronzeMembership';
-import { useState } from 'react';
 import { Award, Crown, Gem, ShieldCheck, Star, UserRound } from 'lucide-react';
 
 const tiers = [
@@ -52,7 +50,6 @@ export function GoldSample({ en }: { en: boolean }) {
 }
 
 export default function EliteCards({ en }: { en: boolean }) {
-  const [open,setOpen]=useState(false);
   const prices: Record<string,number> = {Silver:250, Gold:500, Diamond:1000};
   return <div className="mx-auto max-w-4xl">
     <p className="mb-4 text-sm">{en?'Sample cards · Numbers for illustration only':'بطاقات تجريبية · الأرقام المعروضة للتوضيح فقط'}</p>
@@ -61,10 +58,9 @@ export default function EliteCards({ en }: { en: boolean }) {
         <div className="motion-safe:transition-transform motion-safe:hover:scale-[1.03]"><Card tier={tier} en={en}/></div>
         {tier.name==='Bronze' ? <>
           <p className="mt-3 font-bold text-[#ffda88]">{en?'Limited-time offer · Bronze free for one year':'عرض لفترة محدودة · البرونزية مجانًا لمدة سنة'}</p>
-          <button type="button" aria-expanded={open} onClick={()=>setOpen(!open)} className="mt-2 min-h-12 w-full rounded-xl bg-gradient-to-r from-[#efb477] via-[#ffe1a7] to-[#efb477] px-3 py-2 font-bold text-[#421b0e]">
-            {open ? (en?'Close':'إغلاق') : (en?'Create your free Bronze membership':'أنشئ عضويتك البرونزية المجانية الآن')}
-          </button>
-          {open && <Apply en={en}/>}
+          <a href={'/elite?view=bronze-application&lang='+(en?'en':'ar')} className="flex items-center justify-center mt-2 min-h-12 w-full rounded-xl bg-gradient-to-r from-[#efb477] via-[#ffe1a7] to-[#efb477] px-3 py-2 font-bold text-[#421b0e]">
+            {(en?'Create your free Bronze membership':'أنشئ عضويتك البرونزية المجانية الآن')}
+          </a>
         </> : <>
           <p className="mt-3 text-xl font-bold text-[#ffda88]">{en?'EGP '+prices[tier.name]+' per month':prices[tier.name]+' جنيه شهريًا'}</p>
           <p className="mt-2 rounded-xl border border-white/20 bg-white/5 p-2 text-sm text-white">{en?'Subscriptions are currently unavailable. Coming soon.':'الاشتراك غير متاح حاليًا، وسيتم التفعيل قريبًا.'}</p>
