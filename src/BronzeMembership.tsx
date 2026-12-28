@@ -1,9 +1,9 @@
-import { bronzeFields } from '../shared/bronzeFields.js';
+import { bronzeFields, age, parties, today } from '../shared/bronzeFields.js';
 import { useState, useEffect } from 'react';
 import { onAuthStateChanged } from 'firebase/auth';
 import { auth } from './lib/firebase';
 
-type Entry = {id:string; name:string; phone:string; status:string; number?:number; expiresAt?:number};
+type Entry = {birth?:string;gender?:string;governorate?:string;area?:string;interests?:string[];createdAt:number;reason?:string;photoVersion?:string;id:string; name:string; phone:string; status:string; number?:number; expiresAt?:number};
 async function request(action:string, body?:object, after='') {
   const user = auth.currentUser;
   if (!user) throw Error('401');
@@ -17,10 +17,12 @@ async function request(action:string, body?:object, after='') {
     const data=await res.json().catch(()=>null);
     throw Object.assign(Error(String(res.status)),{fields:data?.errors});
   }
-  return res.json();
+  return action==='photo'?res.blob():res.json();
 }
 
 function details(row:Entry,en:boolean) {
+  if(row.status==='initial')return en?'Preliminary approval granted':'تمت الموافقة المبدئية';
+  if(row.status==='incomplete')return en?'Awaiting remaining details':'في انتظار استكمال البيانات';
   if (row.status==='pending') return en?'Application awaiting approval':'طلبك في انتظار موافقة الإدارة';
   if (row.status==='rejected') return en?'Application declined':'لم تتم الموافقة على طلبك';
   if (row.status==='expired') return en?'Membership expired':'انتهت صلاحية العضوية';
@@ -28,7 +30,13 @@ function details(row:Entry,en:boolean) {
   return (en?'Bronze #':'البرونزية رقم ')+row.number+(en?' · Valid until ':' · سارية حتى ')+date;
 }
 
+const labels={name:['الاسم بالكامل','Full name'],phone:['رقم الموبايل','Mobile number'],gender:['الجنس','Gender'],birth:['تاريخ الميلاد','Date of birth'],governorate:['محافظة السكن','Governorate'],area:['منطقة السكن','Area']};
 const messages:Record<string,[string,string]> = {
+  gender:['اختار الجنس.','Select a gender.'], birth:['اكتب تاريخ ميلاد صحيح.','Enter a valid birth date.'],
+  governorate:['اكتب المحافظة في حدود 80 حرف.','Enter a governorate up to 80 characters.'],
+  area:['اكتب المنطقة في حدود 100 حرف.','Enter an area up to 100 characters.'],
+  photo:['اختار صورة شخصية واضحة قبل الإرسال.','Choose your portrait before submitting.'],
+  '502':['تعذر تأكيد رفع الصورة وحفظ الطلب. أعد المحاولة أو تواصل مع الإدارة.','Upload or submission failed. Retry or contact support.'],
   nameRequired:['اكتب اسمك بالكامل.','Enter your full name.'],
   nameLength:['الاسم لازم يكون من حرفين إلى 100 حرف.','Use 2–100 characters for your name.'],
   phoneRequired:['اكتب رقم الموبايل.','Enter your mobile number.'],
@@ -44,21 +52,63 @@ const messages:Record<string,[string,string]> = {
 };
 
 const draftKey = 'cityeve:bronze:application:v1';
-const emptyDraft = {name:'', phone:''};
+const emptyDraft = {name:'',phone:'',gender:'',birth:'',governorate:'',area:'',interests:[] as string[]};
 function readDraft(uid:string) {
   try {
     const draft = JSON.parse(sessionStorage.getItem(draftKey) || 'null');
     if (uid && draft?.uid === uid && typeof draft.name === 'string' && typeof draft.phone === 'string')
-      return { name:draft.name, phone:draft.phone };
+      return {...emptyDraft,...draft,interests:Array.isArray(draft.interests)?draft.interests:[]} as typeof emptyDraft;
     sessionStorage.removeItem(draftKey);
   } catch { /* Storage may be disabled. */ }
   return emptyDraft;
 }
 function saveDraft(uid:string, values?:typeof emptyDraft) {
   try {
-    if (values && (values.name || values.phone)) sessionStorage.setItem(draftKey, JSON.stringify({uid,...values}));
+    if (values && Object.values(values).some(x=>x.length)) sessionStorage.setItem(draftKey, JSON.stringify({uid,...values}));
     else sessionStorage.removeItem(draftKey);
   } catch { /* Keep the form usable in memory. */ }
+}
+
+async function shrink(file:File){
+  if(!file.type.startsWith('image/') || file.size>15*1024*1024)throw Error();
+  const img=new Image(), url=URL.createObjectURL(file);
+  try{
+    img.src=url; await img.decode();
+    const canvas=document.createElement('canvas');
+    const scale=Math.min(1,1024/Math.max(img.naturalWidth,img.naturalHeight));
+    canvas.width=Math.round(img.naturalWidth*scale);
+    canvas.height=Math.round(img.naturalHeight*scale);
+    const ctx=canvas.getContext('2d')!;
+    ctx.fillStyle='white'; ctx.fillRect(0,0,canvas.width,canvas.height);
+    ctx.drawImage(img,0,0,canvas.width,canvas.height);
+    const data=canvas.toDataURL('image/jpeg',0.84);
+    if(data.length>1899999 || !data.startsWith('data:image/jpeg;base64,'))throw Error();
+    return data;
+  }finally{URL.revokeObjectURL(url)}
+}
+function PhotoPicker({en,value,change,busy}:{en:boolean;value:string;change:(s:string)=>void;busy:boolean}){
+  const [loading,setLoading]=useState(false);
+  const [bad,setBad]=useState(false);
+  async function pick(file?:File){
+    if(!file)return;
+    change('');setLoading(true);setBad(false);
+    try{change(await shrink(file))}catch{setBad(true)}finally{setLoading(false)}
+  }
+  return <fieldset disabled={busy||loading} className="min-w-0 space-y-2">
+    <legend className="font-bold">{en?'Recent portrait':'صورة شخصية حديثة'}</legend>
+    <p className="text-sm">{en?'Use a clear face photo without filters or sunglasses for membership review.':'ارفع صورة حديثة وواضحة للوجه بدون فلاتر أو نظارة شمسية لمراجعة طلب العضوية.'}</p>
+    {value && <img className="mx-auto h-44 max-w-full rounded-xl object-contain" src={value} alt={en?'Preview':'معاينة الصورة'}/>}
+    <div className="flex flex-wrap gap-2">
+      {[false,true].map(camera=><label key={String(camera)} className="cursor-pointer rounded-xl border border-amber-600/60 p-3 text-sm focus-within:ring-2">
+        {camera?(en?'Camera':'التقاط صورة'):(value?(en?'Change photo':'تغيير الصورة'):(en?'Choose from device':'اختيار من الجهاز'))}
+        <input type="file" name={camera?'camera':'photo'} accept="image/jpeg,image/png,image/webp" capture={camera?'user':undefined}
+          className="sr-only" onChange={e=>{void pick(e.target.files?.[0]);e.target.value=''}}/>
+      </label>)}
+      {value && <button type="button" onClick={()=>change('')}>{en?'Remove':'إزالة'}</button>}
+    </div>
+    {loading && <p role="status">{en?'Preparing image…':'جارٍ تجهيز الصورة…'}</p>}
+    {bad && <p role="alert">{en?'Choose a readable JPG, PNG or WebP up to 15 MB.':'تعذر فتح الصورة. اختر JPG أو PNG أو WebP حتى 15 ميجابايت.'}</p>}
+  </fieldset>
 }
 
 export function Apply({en}:{en:boolean}) {
@@ -70,6 +120,12 @@ export function Apply({en}:{en:boolean}) {
   const [guest,login]=useState(false);
   const [issues,mark]=useState<Record<string,string>>({});
   const message=(key:string)=>(messages[key] || messages.unknown)[en?1:0];
+  const [photo,setPhoto]=useState('');
+  function update(key:keyof typeof emptyDraft,value:string|string[]){
+    if(auth.currentUser?.uid!==uid)return;
+    const next={...draft,[key]:value};
+    edit(next); saveDraft(uid,next); mark(old=>({...old,[key]:''}));fail('');
+  }
   const signin='/login?lang='+(en?'en':'ar');
   useEffect(()=>{
     let current=true;
@@ -78,7 +134,7 @@ export function Apply({en}:{en:boolean}) {
       const id=user?.uid || '';
       if(id===lastUid)return;
       lastUid=id;
-      identify(id); edit(readDraft(id)); wait(false);
+      setPhoto(""); identify(id); edit(readDraft(id)); wait(false);
       login(!user); set(undefined); fail(''); mark({});
       if(user) request('status').then(x=>{
         if(!current || user!==auth.currentUser)return;
@@ -100,35 +156,58 @@ export function Apply({en}:{en:boolean}) {
         e.preventDefault();
         if(busy || !uid || auth.currentUser?.uid!==uid)return;
         const form=e.currentTarget;
-        const {name,phone,errors}=bronzeFields(Object.fromEntries(new FormData(form)));
+        const {errors,...fields}=bronzeFields(draft);
+        if(!photo)Object.assign(errors,{photo:'photo'});
         mark(errors); fail('');
         const first=Object.keys(errors)[0];
         if(first){form.querySelector<HTMLInputElement>('[name="'+first+'"]')?.focus();return}
         wait(true);
         try {
-          const result=await request('apply',{name,phone});
+          const result=await request('apply',{...fields,photo});
           if(auth.currentUser?.uid!==uid)return;
-          saveDraft(uid); edit(emptyDraft); set(result);
+          saveDraft(uid); setPhoto(""); edit(emptyDraft); set(result);
         } catch(e:any){
           if(auth.currentUser?.uid!==uid)return;
           if(e.fields)mark(e.fields);else fail(e.message || 'unknown')
         } finally {if(auth.currentUser?.uid===uid)wait(false)}
       }}>
-        {(['name','phone'] as const).map(key=><div key={key}>
-          <label htmlFor={key}>{key==='name'?(en?'Full name':'الاسم بالكامل'):(en?'Mobile number':'رقم الموبايل')}</label>
-          <input required id={key} name={key} type={key==='name'?'text':'tel'} autoComplete={key==='name'?'name':'tel'} dir={key==='name'?'auto':'ltr'}
-            aria-invalid={!!issues[key]} aria-describedby={key+'-error'} className={field} readOnly={busy}
-            value={draft[key]} onChange={e=>{
-              if(auth.currentUser?.uid!==uid)return;
-              const next={...draft,[key]:e.currentTarget.value};
-              edit(next); saveDraft(uid,next);
-              if(issues[key])mark(old=>({...old,[key]:''}));
-              fail('');
-            }}/>
-          <p id={key+'-error'} role="alert" className="mt-1 text-sm font-semibold text-red-700 dark:text-red-200">{issues[key] && message(issues[key])}</p>
-        </div>)}
-        <button disabled={busy} className="rounded-xl bg-amber-200 p-3 font-bold text-neutral-950">{busy?'…':en?'Submit for review':'إرسال الطلب للمراجعة'}</button>
-      </form> : row ? <p role="status">{details(row,en)}</p> : !error && '…'}
+        <fieldset disabled={busy} className="grid gap-5 sm:grid-cols-2">
+          {(['name','phone','gender','birth','governorate','area'] as const).map(key=><div key={key} className="min-w-0">
+            <label htmlFor={key}>{labels[key][en?1:0]}</label>
+            {key==='gender'?<select id={key} name={key} required className={field} value={draft.gender} onChange={e=>update(key,e.target.value)}>
+              <option value="">{en?'Select':'اختار'}</option><option value="male">{en?'Male':'ذكر'}</option><option value="female">{en?'Female':'أنثى'}</option>
+            </select>:<input required id={key} name={key} type={key==='phone'?'tel':key==='birth'?'date':'text'}
+              autoComplete={{name:'name',phone:'tel',birth:'bday',governorate:'address-level1',area:'address-level2'}[key]}
+              min={key==='birth'?'1900-01-01':undefined} max={key==='birth'?today():undefined} dir={key==='phone'?'ltr':'auto'}
+              aria-invalid={!!issues[key]} aria-describedby={key+'-error'} className={field+' min-w-0 max-w-full'} value={draft[key]} onChange={e=>update(key,e.target.value)}/>}
+            {key==='birth' && draft.birth && !issues.birth && draft.birth<=today() && <small>{en?'Age: ':'السن '}{age(draft.birth)}</small>}
+            <p id={key+'-error'} role="alert" className="mt-1 text-sm font-semibold text-red-700 dark:text-red-200">{issues[key] && message(issues[key])}</p>
+          </div>)}
+        </fieldset>
+        <div>
+          <PhotoPicker key={uid} en={en} busy={busy} value={photo} change={v=>{setPhoto(v);mark(old=>({...old,photo:''}))}}/>
+          <p className="mt-2 text-sm">{en?'Only uploaded on submission. Reselect after refreshing.':'الصورة بتترفع عند الإرسال فقط. لو حدّثت الصفحة اختارها تاني.'}</p>
+          {issues.photo && <p role="alert" className="font-bold text-red-700 dark:text-red-200">{message('photo')}</p>}
+        </div>
+        <fieldset disabled={busy}>
+          <legend className="font-bold">{en?'Favorite parties · Optional, select any':'الحفلات المفضلة · اختياري، ممكن تختار أكتر من نوع'}</legend>
+          <div className="mt-3 grid grid-cols-2 gap-2">
+            {parties.map(([id,ar,eng])=>{
+              const on=draft.interests.includes(id);
+              return <label key={id} className={'flex cursor-pointer items-center gap-2 rounded-xl border p-3 text-sm '+(on?'border-green-600 bg-green-100 text-green-950':'border-neutral-400/50')}>
+                <input type="checkbox" checked={on} className="size-5 shrink-0 accent-green-700" onChange={()=>update('interests',on?draft.interests.filter(x=>x!==id):[...draft.interests,id])}/>
+                {en?eng:ar}
+              </label>
+            })}
+          </div>
+        </fieldset>
+        <button disabled={busy} className="rounded-xl bg-amber-200 p-3 font-bold text-neutral-950">{busy?(en?'Uploading and submitting…':'جارٍ رفع الصورة وإرسال الطلب…'):en?'Submit for review':'إرسال الطلب للمراجعة'}</button>
+      </form> : row?.status==='pending' ? <section role="status" className="rounded-2xl border border-green-600 bg-green-50 p-6 text-center leading-8 text-green-950">
+        <div className="text-3xl text-green-700">✓</div>
+        <h2 className="text-xl font-bold">{en?'Application sent to the membership team':'تم إرسال طلب العضوية إلى الإدارة بنجاح'}</h2>
+        <p>{en?'Expect a call within 48 hours of submission.':'توقّع اتصالًا من مسؤول العضويات خلال 48 ساعة من تقديم الطلب.'}</p>
+        <p>{en?'We’ll complete the remaining details after preliminary approval.':'يتم استكمال باقي البيانات بعد الموافقة المبدئية.'}</p>
+      </section> : row ? <p role="status">{details(row,en)}</p> : !error && '…'}
       {error && <div role="alert" className="mt-4 text-red-700 dark:text-red-200">{message(error)}{' '}
         {error==='401'?<a href={signin} className="underline">{en?'Sign in':'تسجيل الدخول'}</a>:!row&&<button className="underline" onClick={()=>location.reload()}>{en?'Retry':'إعادة المحاولة'}</button>}
       </div>}
@@ -136,36 +215,113 @@ export function Apply({en}:{en:boolean}) {
   </main>;
 }
 
-export function Review({en,approved}:{en:boolean;approved:boolean}) {
+
+function Portrait({id,en}:{id:string;en:boolean}){
+  const [url,set]=useState('');
+  const [large,zoom]=useState(false);
+  const [failed,fail]=useState(false);
+  const [attempt,retry]=useState(0);
+  useEffect(()=>{
+    let live=true,local='';
+    fail(false);
+    request('photo',{id}).then(blob=>{
+      if(live){local=URL.createObjectURL(blob);set(local)}
+    }).catch(()=>{if(live)fail(true)});
+    return ()=>{live=false;if(local)URL.revokeObjectURL(local)};
+  },[id,attempt]);
+  if(failed)return <button className="underline" onClick={()=>retry(attempt+1)}>{en?'Image failed · Retry':'تعذر عرض الصورة · إعادة المحاولة'}</button>;
+  return url?<button className="block max-w-full" onClick={()=>zoom(!large)} aria-expanded={large}>
+    <img alt={en?'Applicant portrait':'صورة المتقدم'} src={url} className={'rounded-xl object-contain '+(large?'max-h-[75vh] w-full':'size-28')}/>
+    <span className="text-xs underline">{large?(en?'Reduce':'تصغير'):(en?'Enlarge':'تكبير')}</span>
+  </button>:<span>…</span>
+}
+
+type Act=(entry:Entry,decision:string,reason:string,photo:string)=>Promise<void>;
+function RecordView({row,en,act,busy}:{row:Entry;en:boolean;act:Act;busy:boolean}){
+  const [decision,choose]=useState('');
+  const [reason,explain]=useState('');
+  const [photo,change]=useState('');
+  const t=(ar:string,eng:string)=>en?eng:ar;
+  const options:Record<string,string>={
+    initial:t('موافقة مبدئية','Preliminary approval'),incomplete:t('طلب استكمال البيانات','Awaiting further details'),
+    approved:t('تأكيد اكتمال البيانات وإصدار العضوية لسنة','Confirm completion and issue one-year membership'),
+    rejected:t('رفض وحذف الصورة','Decline and remove photo'),replace:t('رفع صورة بديلة','Replace photo'),
+    removePhoto:t('حذف الصورة فقط','Remove photo only'),delete:t('حذف الطلب والصورة نهائيًا','Delete application and photo permanently')
+  };
+  const next:Record<string,string>={pending:'initial',initial:'incomplete',incomplete:'approved'};
+  const phone=row.phone?.replace(/^00/,'').replace(/^0(?=1)/,'20').replace(/\D/g,'');
+  const actions=[...(next[row.status]?[...(row.photoVersion?[next[row.status]]:[]),'rejected','delete']:[]),
+    ...(row.status==='rejected'?[]:['replace',...(row.photoVersion?['removePhoto']:[])])];
+  return <article className="space-y-3 rounded-2xl border border-amber-900/20 bg-white p-4 text-neutral-900">
+    <div className="flex flex-wrap items-start gap-4">
+      {row.photoVersion?<Portrait id={row.id} en={en}/>:<span>{t('بدون صورة','No photo')}</span>}
+      <div className="min-w-0 flex-1 space-y-1">
+        <h3 className="break-words text-lg font-bold">{row.name}</h3>
+        <p className="font-bold text-amber-900">{details(row,en)}</p>
+        <p>{new Date(row.createdAt).toLocaleString(en?'en-GB':'ar-EG',{timeZone:'Africa/Cairo'})}</p>
+        <bdi dir="ltr">{row.phone}</bdi>
+        <div className="flex flex-wrap gap-4 font-bold underline">
+          <a href={'tel:'+row.phone}>{t('اتصال','Call')}</a>
+          <a className="text-green-800" href={'https://wa.me/'+phone} target="_blank" rel="noreferrer">{t('واتساب','WhatsApp')}</a>
+        </div>
+      </div>
+    </div>
+    <p>{row.gender==='male'?t('ذكر','Male'):row.gender==='female'?t('أنثى','Female'):'—'} · {row.birth && <>{row.birth} · {t('السن ','Age ')}{age(row.birth)}</>}</p>
+    <p className="break-words">{row.governorate} · {row.area}</p>
+    <p>{t('الحفلات المفضلة','Favorite parties')} · {parties.filter(p=>row.interests?.includes(p[0])).map(p=>p[en?2:1]).join(en?', ':'، ')||'—'}</p>
+    {row.reason && <p className="break-words text-red-800">{t('سبب الرفض','Reason')} · {row.reason}</p>}
+    <fieldset disabled={busy} className="flex flex-wrap gap-2">
+      {actions.map(a=><button key={a} onClick={()=>{choose(a);change('');explain('')}} className={'rounded-lg border p-2 text-sm font-semibold '+(['delete','removePhoto','rejected'].includes(a)?'text-red-800':'text-green-900')}>{options[a]}</button>)}
+    </fieldset>
+    {decision && <form className="grid gap-3 rounded-xl bg-stone-100 p-3" onSubmit={async e=>{
+      e.preventDefault(); if(busy)return;
+      await act(row,decision,reason,photo);
+    }}>
+      <b>{options[decision]}</b>
+      {decision==='rejected' && <label>{t('سبب الرفض مطلوب وسيُحفظ للإدارة','Reason required for the admin record')}<textarea required maxLength={500} className="block w-full rounded-lg border bg-white p-3" value={reason} onChange={e=>explain(e.target.value)}/></label>}
+      {decision==='replace' && <PhotoPicker en={en} busy={busy} value={photo} change={change}/>}
+      <div className="flex gap-4"><button disabled={busy||(decision==='rejected'&&!reason.trim())||(decision==='replace'&&!photo)} className="rounded-lg bg-[#471225] px-4 py-2 text-white disabled:opacity-50">{t('تأكيد','Confirm')}</button>
+      <button type="button" disabled={busy} onClick={()=>choose('')}>{t('إلغاء','Cancel')}</button></div>
+    </form>}
+  </article>
+}
+
+export function Review({en,approved}:{en:boolean;approved:boolean}){
+  const [stage,select]=useState(approved?'approved':'pending');
   const [rows,set]=useState<Entry[]>([]);
   const [next,page]=useState('');
   const [busy,wait]=useState(true);
   const [error,fail]=useState(false);
-  async function read(after='') {
-    wait(true); fail(false);
-    try {
-      const data=await request(approved?'approved':'pending',undefined,after);
-      set(old=>after?[...old,...data.rows]:data.rows); page(data.next);
-    } catch {fail(true)} finally {wait(false)}
+  const [cleanup,warn]=useState(false);
+  const t=(ar:string,eng:string)=>en?eng:ar;
+  async function read(after='',stageName=stage){
+    wait(true);fail(false);
+    try{
+      const data=await request(stageName,undefined,after);
+      set(old=>after?[...old,...data.rows]:data.rows);page(data.next);warn(data.cleanup);
+    }catch{fail(true)}finally{wait(false)}
   }
   useEffect(()=>{void read()},[]);
-  async function decide(row:Entry,ok:boolean) {
-    if(!window.confirm((ok?(en?'Approve ':'موافقة على عضوية '):(en?'Decline ':'رفض عضوية '))+row.name+'?'))return;
-    wait(true); fail(false);
-    try {
-      await request('review',{id:row.id,decision:ok?'approved':'rejected'});
-      set(old=>old.filter(x=>x.id!==row.id));
-    } catch {fail(true)} finally {wait(false)}
-  }
-  return <div className="space-y-3 py-4">
-    <button disabled={busy} className="underline" onClick={()=>read()}>{en?'Refresh':'تحديث'}</button>
-    {rows.map(row=><div key={row.id} className="flex flex-wrap items-center gap-4 rounded-xl bg-white p-4 text-neutral-900">
-      <b className="break-all">{row.name}</b><bdi dir="ltr">{row.phone}</bdi>
-      {details(row,en)}
-      {!approved && <><button disabled={busy} onClick={()=>decide(row,true)} className="rounded-xl bg-green-800 p-2 text-white">{en?'Approve Bronze · 1 year free':'قبول البرونزية · سنة مجانًا'}</button>
-      <button disabled={busy} onClick={()=>decide(row,false)} className="text-red-800">{en?'Decline':'رفض'}</button></>}
-    </div>)}
-    {busy?'…':error?<p>{en?'Refresh and try again':'حدث خطأ، حدّث القائمة وحاول مجددًا'}</p>:!rows.length&&!next?<p>{en?'No records yet':'لا توجد سجلات حاليًا'}</p>:null}
-    {next && <button disabled={busy} onClick={()=>read(next)}>{en?'More':'المزيد'}</button>}
-  </div>
+  const act:Act=async(row,decision,reason,photo)=>{
+    wait(true);fail(false);
+    try{
+      const result=await request('review',{id:row.id,expected:row.status==='expired'?'approved':row.status,decision,reason,photo,photoVersion:row.photoVersion});
+      if(result.cleanup)warn(true);
+      await read();
+    }catch{fail(true)}finally{wait(false)}
+  };
+  return <section className="space-y-4 py-4">
+    <nav className="flex flex-wrap gap-2">
+      {!approved && [['pending','بانتظار المراجعة','Pending'],['initial','موافقة مبدئية','Preliminary'],['incomplete','بانتظار البيانات','Awaiting details'],['rejected','المرفوضة','Declined']].map(([id,ar,eng])=>
+        <button key={id} disabled={busy} aria-pressed={stage===id} className="rounded-xl border p-3 aria-pressed:bg-[#471225] aria-pressed:text-white" onClick={()=>{select(id);set([]);page('');void read('',id)}}>{t(ar,eng)}</button>)}
+      <button disabled={busy} className="underline" onClick={()=>read()}>{t('تحديث','Refresh')}</button>
+    </nav>
+    {cleanup && <p className="rounded-lg bg-amber-100 p-3">{t('يوجد حذف صور لم يتم تأكيده بعد. ','Some photo deletions are unconfirmed. ')}
+      <button disabled={busy} className="underline" onClick={async()=>{wait(true);fail(false);try{warn((await request('cleanup',{})).cleanup)}catch{fail(true)}finally{wait(false)}}}>{t('إعادة محاولة الحذف','Retry cleanup')}</button></p>}
+    {error && <p role="alert">{t('تعذر إتمام العملية. حدّث القائمة وتأكد من الحالة قبل إعادة المحاولة.','Could not complete the action. Refresh to check before retrying.')}</p>}
+    {busy && <p role="status">…</p>}
+    {!busy&&!error&&!rows.length&&<p>{t('لا توجد سجلات حاليًا','No records yet')}</p>}
+    {rows.map(row=><RecordView key={row.id+stage+(row.photoVersion||'')} row={row} en={en} act={act} busy={busy}/>)}
+    {next && <button disabled={busy} onClick={()=>read(next)}>{t('المزيد','More')}</button>}
+  </section>
 }
