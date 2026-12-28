@@ -1,3 +1,4 @@
+import { Apply } from './BronzeMembership';
 import { OwnerShare } from './ShareElite';
 import { AppProvider, useApp } from './context/AppContext';
 import { Header } from './components/navbar/Header';
@@ -78,6 +79,7 @@ function useEliteAccess() {
 }
 
 function ClubContent({en,owner,failed,pending}:{en:boolean} & ReturnType<typeof useEliteAccess>) {
+  if (new URLSearchParams(location.search).get('view') === 'bronze-application') return <Apply en={en}/>;
   const admin = /^\/club\/?$/.test(location.pathname) && new URLSearchParams(location.search).get('view') === 'admin';
   if (admin && !owner && (failed || pending)) {
     return <main dir={en?'ltr':'rtl'} className="grid min-h-dvh place-items-center bg-[#290610] text-white">

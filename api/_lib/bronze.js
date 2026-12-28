@@ -1,3 +1,4 @@
+import { bronzeFields } from '../../shared/bronzeFields.js';
 const firstNumber = 11009995;
 
 function publicStatus(row) {
@@ -14,10 +15,8 @@ export async function bronze(req, res, db, actor, owner) {
   const self = members.doc(actor.uid);
   if (action === 'status') return res.json(publicStatus((await self.get()).data()));
   if (action === 'apply' && req.method === 'POST') {
-    const name = String(req.body?.name ?? '').trim();
-    const phone = String(req.body?.phone ?? '').trim().replace(/[ ()-]/g, '');
-    if (name.length < 2 || name.length > 100 || !/^\+?[0-9]{8,15}$/.test(phone))
-      return res.status(400).end();
+    const {name,phone,errors}=bronzeFields(req.body);
+    if(Object.keys(errors).length) return res.status(400).json({errors});
     const result = await db.runTransaction(async tx => {
       const prior = (await tx.get(self)).data();
       if (prior) return publicStatus(prior);
