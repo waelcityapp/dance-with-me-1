@@ -43,7 +43,27 @@ const messages:Record<string,[string,string]> = {
   unknown:['تعذر تأكيد حالة الطلب. حدّث الصفحة للتحقق قبل إعادة المحاولة.','Could not confirm your application status. Refresh to check before retrying.']
 };
 
+const draftKey = 'cityeve:bronze:application:v1';
+const emptyDraft = {name:'', phone:''};
+function readDraft(uid:string) {
+  try {
+    const draft = JSON.parse(sessionStorage.getItem(draftKey) || 'null');
+    if (uid && draft?.uid === uid && typeof draft.name === 'string' && typeof draft.phone === 'string')
+      return { name:draft.name, phone:draft.phone };
+    sessionStorage.removeItem(draftKey);
+  } catch { /* Storage may be disabled. */ }
+  return emptyDraft;
+}
+function saveDraft(uid:string, values?:typeof emptyDraft) {
+  try {
+    if (values && (values.name || values.phone)) sessionStorage.setItem(draftKey, JSON.stringify({uid,...values}));
+    else sessionStorage.removeItem(draftKey);
+  } catch { /* Keep the form usable in memory. */ }
+}
+
 export function Apply({en}:{en:boolean}) {
+  const [draft,edit]=useState(emptyDraft);
+  const [uid,identify]=useState('');
   const [row,set]=useState<Entry>();
   const [busy,wait]=useState(false);
   const [error,fail]=useState('');
@@ -53,9 +73,18 @@ export function Apply({en}:{en:boolean}) {
   const signin='/login?lang='+(en?'en':'ar');
   useEffect(()=>{
     let current=true;
+    let lastUid:string|undefined;
     const stop=onAuthStateChanged(auth,user=>{
+      const id=user?.uid || '';
+      if(id===lastUid)return;
+      lastUid=id;
+      identify(id); edit(readDraft(id)); wait(false);
       login(!user); set(undefined); fail(''); mark({});
-      if(user) request('status').then(x=>{if(current && user===auth.currentUser)set(x)})
+      if(user) request('status').then(x=>{
+        if(!current || user!==auth.currentUser)return;
+        if(x.status!=='new'){saveDraft(id); edit(emptyDraft)}
+        set(x);
+      })
         .catch(e=>{if(current && user===auth.currentUser)fail(e.message || 'unknown')});
     });
     return ()=>{current=false;stop()};
@@ -69,21 +98,33 @@ export function Apply({en}:{en:boolean}) {
       {guest ? <a className="underline" href={signin}>{en?'Sign in to apply':'سجّل الدخول لتقديم الطلب'}</a>
       : row?.status==='new' ? <form noValidate className="grid gap-6 rounded-2xl border border-amber-700/30 bg-white p-5 dark:bg-[#37101d] sm:p-8" onSubmit={async e=>{
         e.preventDefault();
-        if(busy)return;
+        if(busy || !uid || auth.currentUser?.uid!==uid)return;
         const form=e.currentTarget;
         const {name,phone,errors}=bronzeFields(Object.fromEntries(new FormData(form)));
         mark(errors); fail('');
         const first=Object.keys(errors)[0];
         if(first){form.querySelector<HTMLInputElement>('[name="'+first+'"]')?.focus();return}
         wait(true);
-        try {set(await request('apply',{name,phone}))}
-        catch(e:any){if(e.fields)mark(e.fields);else fail(e.message || 'unknown')} finally {wait(false)}
+        try {
+          const result=await request('apply',{name,phone});
+          if(auth.currentUser?.uid!==uid)return;
+          saveDraft(uid); edit(emptyDraft); set(result);
+        } catch(e:any){
+          if(auth.currentUser?.uid!==uid)return;
+          if(e.fields)mark(e.fields);else fail(e.message || 'unknown')
+        } finally {if(auth.currentUser?.uid===uid)wait(false)}
       }}>
-        {['name','phone'].map(key=><div key={key}>
+        {(['name','phone'] as const).map(key=><div key={key}>
           <label htmlFor={key}>{key==='name'?(en?'Full name':'الاسم بالكامل'):(en?'Mobile number':'رقم الموبايل')}</label>
           <input required id={key} name={key} type={key==='name'?'text':'tel'} autoComplete={key==='name'?'name':'tel'} dir={key==='name'?'auto':'ltr'}
             aria-invalid={!!issues[key]} aria-describedby={key+'-error'} className={field} readOnly={busy}
-            onChange={()=>{if(issues[key])mark(old=>({...old,[key]:''}));fail('')}}/>
+            value={draft[key]} onChange={e=>{
+              if(auth.currentUser?.uid!==uid)return;
+              const next={...draft,[key]:e.currentTarget.value};
+              edit(next); saveDraft(uid,next);
+              if(issues[key])mark(old=>({...old,[key]:''}));
+              fail('');
+            }}/>
           <p id={key+'-error'} role="alert" className="mt-1 text-sm font-semibold text-red-700 dark:text-red-200">{issues[key] && message(issues[key])}</p>
         </div>)}
         <button disabled={busy} className="rounded-xl bg-amber-200 p-3 font-bold text-neutral-950">{busy?'…':en?'Submit for review':'إرسال الطلب للمراجعة'}</button>
