@@ -1,3 +1,5 @@
+import { Apply } from './BronzeMembership';
+import { useState } from 'react';
 import { Award, Crown, Gem, ShieldCheck, Star, UserRound } from 'lucide-react';
 
 const tiers = [
@@ -11,7 +13,7 @@ const tiers = [
 function Card({ tier, en }: { tier: typeof tiers[number]; en: boolean }) {
   const { name, ar, icon: Icon, ink, edge, metal } = tier;
   const royal = name === 'Royal Elite';
-  const label = name === 'Bronze' ? (en ? 'Free' : 'مجانية') : royal ? (en ? 'By invitation' : 'بدعوة خاصة') : (en ? 'Monthly' : 'اشتراك شهري');
+  const label = name === 'Bronze' ? (en ? '1 year free' : 'سنة مجانًا') : royal ? (en ? 'By invitation' : 'بدعوة خاصة') : (en ? 'Monthly' : 'اشتراك شهري');
   return <div dir="ltr" className="relative isolate mx-auto aspect-[1.78] w-full max-w-[410px] overflow-hidden rounded-[1.15rem] border text-left leading-none shadow-xl [container-type:inline-size]"
     style={{ color: ink, borderColor: edge, background: 'repeating-linear-gradient(0deg, transparent 0 2px, #ffffff0d 2px 3px), linear-gradient(123deg,'+metal+')', boxShadow: 'inset 0 1px 2px '+edge+', inset 0 -2px 4px #0004, 0 12px 25px #10000666' }}>
     <div aria-hidden="true" className="absolute inset-[3%] rounded-[.8rem] border border-current opacity-40"/>
@@ -38,7 +40,7 @@ function Card({ tier, en }: { tier: typeof tiers[number]; en: boolean }) {
       <div dir={en?'ltr':'rtl'} className="w-[56%] text-[3cqw] font-semibold leading-tight"><span>{en?'Sample Member':'عضو تجريبي'}</span><br/><span>{en?'Joined: 01 Jan 2027':'تاريخ الانضمام: ١ يناير ٢٠٢٧'}</span></div>
       <svg aria-label={en?'Illustrative barcode':'باركود توضيحي'} viewBox="0 0 112 22" className="h-[6cqw] w-[34cqw] rounded-sm bg-white" preserveAspectRatio="none"><path fill="#111" d="M6 2h2v18H6z M10 2h1v18h-1z M13 2h3v18h-3z M18 2h1v18h-1z M22 2h2v18h-2z M26 2h4v18h-4z M32 2h1v18h-1z M36 2h3v18h-3z M41 2h2v18h-2z M45 2h1v18h-1z M49 2h4v18h-4z M55 2h2v18h-2z M60 2h1v18h-1z M64 2h3v18h-3z M69 2h1v18h-1z M73 2h4v18h-4z M79 2h2v18h-2z M84 2h1v18h-1z M88 2h3v18h-3z M93 2h1v18h-1z M97 2h2v18h-2z M102 2h3v18h-3z"/></svg>
       <div className="flex items-end justify-between">
-        <span className="font-mono text-[4.4cqw] tracking-[.13em]">1 000 001</span>
+        <span className="font-mono text-[4.4cqw] tracking-[.13em]">11 009 995</span>
         <span dir={en?'ltr':'rtl'} className="rounded-full border border-current bg-black/5 px-[2.7cqw] py-[1.4cqw] text-[3.3cqw] font-bold">{en?label:ar+' · '+label}</span>
       </div>
     </div>
@@ -50,10 +52,24 @@ export function GoldSample({ en }: { en: boolean }) {
 }
 
 export default function EliteCards({ en }: { en: boolean }) {
+  const [open,setOpen]=useState(false);
+  const prices: Record<string,number> = {Silver:250, Gold:500, Diamond:1000};
   return <div className="mx-auto max-w-4xl">
-    <p className="mb-5 text-sm text-[#ead6ce]">{en?'Sample cards · The number shown is for illustration only.':'بطاقات تجريبية · رقم العضوية المعروض للتوضيح فقط.'}</p>
-    <div className="grid gap-6 md:grid-cols-2">
-      {tiers.slice(0,4).map(tier=><div key={tier.name} className={tier.name === 'Bronze' ? 'relative z-10 rounded-2xl transition-transform duration-300 hover:scale-105 motion-reduce:transition-none motion-reduce:hover:scale-100' : undefined}><Card tier={tier} en={en}/></div>)}
+    <p className="mb-4 text-sm">{en?'Sample cards · Numbers for illustration only':'بطاقات تجريبية · الأرقام المعروضة للتوضيح فقط'}</p>
+    <div className="grid items-start gap-6 md:grid-cols-2">
+      {tiers.slice(0,4).map(tier=><div key={tier.name} className="mx-auto w-full min-w-0 max-w-[410px] text-center">
+        <div className="motion-safe:transition-transform motion-safe:hover:scale-[1.03]"><Card tier={tier} en={en}/></div>
+        {tier.name==='Bronze' ? <>
+          <p className="mt-3 font-bold text-[#ffda88]">{en?'Limited-time offer · Bronze free for one year':'عرض لفترة محدودة · البرونزية مجانًا لمدة سنة'}</p>
+          <button type="button" aria-expanded={open} onClick={()=>setOpen(!open)} className="mt-2 min-h-12 w-full rounded-xl bg-gradient-to-r from-[#efb477] via-[#ffe1a7] to-[#efb477] px-3 py-2 font-bold text-[#421b0e]">
+            {open ? (en?'Close':'إغلاق') : (en?'Create your free Bronze membership':'أنشئ عضويتك البرونزية المجانية الآن')}
+          </button>
+          {open && <Apply en={en}/>}
+        </> : <>
+          <p className="mt-3 text-xl font-bold text-[#ffda88]">{en?'EGP '+prices[tier.name]+' per month':prices[tier.name]+' جنيه شهريًا'}</p>
+          <p className="mt-2 rounded-xl border border-white/20 bg-white/5 p-2 text-sm text-white">{en?'Subscriptions are currently unavailable. Coming soon.':'الاشتراك غير متاح حاليًا، وسيتم التفعيل قريبًا.'}</p>
+        </>}
+      </div>)}
     </div>
     <section className="mt-8 rounded-3xl border border-[#e9c47a]/40 bg-[radial-gradient(ellipse_at_top,#3a1016,#090809_75%)] px-3 py-6 text-center sm:p-8">
       <h3 dir="ltr" className="mb-5 flex items-center justify-center gap-3 font-serif text-2xl tracking-wider text-[#ffdf94]"><span className="h-px w-10 bg-current"/>{en ? "Royal Elite" : "النخبة الملكية"}<span className="h-px w-10 bg-current"/></h3>
