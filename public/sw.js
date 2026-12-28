@@ -190,7 +190,7 @@ self.addEventListener('push', (event) => {
       eventId: payload.eventId
     },
     actions: [
-      { action: 'open', title: payload.lang === 'en' ? 'Open ad 🎟️' : 'فتح الإعلان 🎟️' },
+      { action: 'open', title: payload.elite ? (payload.lang==='en'?'Open membership':'فتح العضوية') : payload.lang === 'en' ? 'Open ad 🎟️' : 'فتح الإعلان 🎟️' },
       { action: 'close', title: payload.lang === 'en' ? 'Close ✕' : 'إغلاق ✕' }
     ]
   };

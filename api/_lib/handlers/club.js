@@ -27,13 +27,13 @@ export async function handleClub(req, res, auth, db) {
   try {
     const service = auth();
     const actor = await service.verifyIdToken(token, true);
-    const ownerStatus = req.query?.bronze==='status' && actor.email_verified===true &&
+    const ownerStatus = ['status','finish','device'].includes(req.query?.bronze) && actor.email_verified===true &&
       !!clubOwnerEmail() && actor.email?.trim().toLowerCase()===clubOwnerEmail();
-    if (membership && !ownerStatus && ['status','apply'].includes(req.query.bronze)) {
+    if (membership && !ownerStatus && ['status','apply','finish','device'].includes(req.query.bronze)) {
       if (!actor.uid) return res.status(403).end();
       const member = await db().collection('users').doc(actor.uid).get();
       if (!member.exists || member.data()?.isSuspended) return res.status(403).end();
-      return await bronze(req,res,db(),actor,false);
+      return await bronze(req,res,db(),actor,false,service);
     }
     const email = clubOwnerEmail();
     if (!email || !actor.uid || actor.email_verified !== true || actor.email?.trim().toLowerCase() !== email) {
@@ -43,7 +43,7 @@ export async function handleClub(req, res, auth, db) {
     if (owner.uid !== actor.uid || !owner.emailVerified || owner.disabled) return res.status(403).end();
     const profile = await db().collection('users').doc(actor.uid).get();
     if (!profile.exists || profile.data()?.isSuspended) return res.status(403).end();
-    if (membership) return await bronze(req,res,db(),actor,true);
+    if (membership) return await bronze(req,res,db(),actor,true,service);
     if (req.query?.marketing !== undefined) return await marketing(req.query.marketing,res,db,actor.uid);
     if (req.query?.range !== undefined) return reportClicks(req.query.range, res, db);
     return res.status(200).json({

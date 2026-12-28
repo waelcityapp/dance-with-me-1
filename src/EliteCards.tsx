@@ -1,3 +1,4 @@
+import { BronzeLabel } from './BronzeLabel';
 import { Award, Crown, Gem, ShieldCheck, Star, UserRound } from 'lucide-react';
 
 const tiers = [
@@ -60,7 +61,7 @@ export default function EliteCards({ en }: { en: boolean }) {
         {tier.name==='Bronze' ? <>
           <p className="mt-3 font-bold text-[#ffda88]">{en?'Limited-time offer · Bronze free for one year':'عرض لفترة محدودة · البرونزية مجانًا لمدة سنة'}</p>
           <a href={'/elite?view=bronze-application&lang='+(en?'en':'ar')} className="flex items-center justify-center mt-2 min-h-12 w-full rounded-xl bg-gradient-to-r from-[#efb477] via-[#ffe1a7] to-[#efb477] px-3 py-2 font-bold text-[#421b0e]">
-            {(en?'Create your free Bronze membership':'أنشئ عضويتك البرونزية المجانية الآن')}
+            <BronzeLabel.Consumer>{label=>label||(en?'Create your free Bronze membership':'أنشئ عضويتك البرونزية المجانية الآن')}</BronzeLabel.Consumer>
           </a>
         </> : <>
           <p className="mt-3 text-xl font-bold text-[#ffda88]">{en?'EGP '+prices[tier.name]+' per month':prices[tier.name]+' جنيه شهريًا'}</p>
