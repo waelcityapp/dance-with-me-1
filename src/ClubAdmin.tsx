@@ -69,7 +69,6 @@ export default function ClubAdmin({en}:{en:boolean}) {
       </header>
       {tab===1 || tab===8 ? <Review key={tab} approved={tab===8} en={en}/> : <>
       <p className="mt-2 text-sm leading-6 text-[#765e63]">{t('بيانات تجريبية · التغييرات مؤقتة وتختفي عند تحديث الصفحة.','Sample data · Changes reset on page reload.')}</p>
-      <>
       <div className="my-6 grid grid-cols-2 gap-3 xl:grid-cols-4">
         {[subset.length,count(0),count(1),count(2)].map((value,i)=><button key={i} onClick={()=>setFilter(i)} aria-pressed={filter===i} className="rounded-2xl border border-[#e8ded6] bg-white p-4 text-start shadow-sm aria-pressed:border-[#58132b] aria-pressed:bg-[#58132b] aria-pressed:text-[#ffe1a7] sm:p-5">
           <span className="text-sm font-semibold">{i?status[i-1]:t('كل الطلبات','All requests')}</span>
