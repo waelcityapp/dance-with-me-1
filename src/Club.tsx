@@ -111,7 +111,7 @@ function EliteHome({en,owner}:{en:boolean;owner:boolean}){
         set({status:x.status,canFinish:!!x.canFinish});
         const uid=eliteAuth.currentUser?.uid;
         if(uid && x.status==='approved' && x.card){
-          setPass(old=>old?.uid===uid && old.number===x.number && old.expires===x.expiresAt && old.card.photo===x.card.photo?old:{uid,card:x.card,number:x.number,expires:x.expiresAt});
+          setPass(old=>old?.uid===uid && old.number===x.number && old.expires===x.expiresAt && old.card.photo===x.card.photo && old.card.identityRevision===x.card.identityRevision?old:{uid,card:x.card,number:x.number,expires:x.expiresAt});
         }else setPass(null);
       }).catch(()=>{});
     }

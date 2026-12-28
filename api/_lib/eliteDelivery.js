@@ -21,11 +21,11 @@ export async function bindDevice(root,uid,data){
 }
 export async function deliver(root,service,uid,test=false,kind="",single=null){
   const {mailReady,pushKey}=deliverySettings();
-  const final=kind==='approved',admin=kind==='submitted';
+  const identity=kind==='identity',final=kind==='approved',admin=kind==='submitted';
   const path=admin?'/club?view=admin&stage=submitted&lang=':'/elite?view=bronze-application&lang=';
-  const title=final?'CityEve Elite | تم تفعيل عضويتك · Membership active':admin?'CityEve Elite | طلب للاعتماد النهائي':test?'CityEve Elite | تجربة التنبيهات':'CityEve Elite | موافقة مبدئية';
-  const english=final?'Congratulations! Your Bronze membership is active. Open your card.':admin?'A Bronze application is ready for final review.':test?'Test only. Your status has not changed.':'Preliminary approval. Complete your details and review the charter.';
-  const body=final?'مبروك! تم تفعيل عضويتك البرونزية في CityEve Elite. اضغط لعرض بطاقة عضويتك الشخصية.':admin?'تم استكمال بيانات طلب عضوية برونزية. افتح الطلبات للاعتماد النهائي.':test?'دي رسالة تجريبية فقط. حالة طلبك لم تتغير.':'تمت الموافقة المبدئية على طلبك. استكمل بياناتك وراجع ميثاق العضوية.';
+  const title=identity?'CityEve Elite | تم توثيق هويتك · Identity verified':final?'CityEve Elite | تم تفعيل عضويتك · Membership active':admin?'CityEve Elite | طلب للاعتماد النهائي':test?'CityEve Elite | تجربة التنبيهات':'CityEve Elite | موافقة مبدئية';
+  const english=identity?'Your identity has been verified. Open your card to see your badge.':final?'Congratulations! Your Bronze membership is active. Open your card.':admin?'A Bronze application is ready for final review.':test?'Test only. Your status has not changed.':'Preliminary approval. Complete your details and review the charter.';
+  const body=identity?'تم توثيق هويتك بنجاح. افتح بطاقتك لمشاهدة علامة التوثيق.':final?'مبروك! تم تفعيل عضويتك البرونزية في CityEve Elite. اضغط لعرض بطاقة عضويتك الشخصية.':admin?'تم استكمال بيانات طلب عضوية برونزية. افتح الطلبات للاعتماد النهائي.':test?'دي رسالة تجريبية فقط. حالة طلبك لم تتغير.':'تمت الموافقة المبدئية على طلبك. استكمل بياناتك وراجع ميثاق العضوية.';
   async function email(){
     if(!mailReady)return 'setup';
     const user=await service.getUser(uid);

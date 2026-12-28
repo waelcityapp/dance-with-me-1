@@ -1,8 +1,8 @@
 import {useState,useEffect} from 'react';
 import {QRCodeSVG} from 'qrcode.react';
-import {UserRound} from 'lucide-react';
+import {UserRound,BadgeCheck} from 'lucide-react';
 
-type Pass={ar:string;en:string;joined:number;photo:boolean;key:string;identityVerified?:boolean};
+type Pass={ar:string;en:string;joined:number;photo:boolean;key:string;identityState?:string;identityRevision?:string;identityVerified?:boolean};
 function date(time:number,en:boolean){
   return new Date(time).toLocaleDateString(en?'en-GB':'ar-EG',{timeZone:'Africa/Cairo'});
 }
@@ -29,7 +29,11 @@ function Barcode({number,en}:{number:number;en:boolean}){
   </svg>;
 }
 
+function IdentityBadge({en}:{en:boolean}){
+  return <span className="inline-flex items-center justify-center gap-1"><BadgeCheck className="size-[1.4em] fill-blue-600 text-white" aria-hidden/>{en?'Identity verified':'هوية موثّقة'}</span>
+}
 function Face({card,number,expires,en,photo}:{card:Pass;number:number;expires:number;en:boolean;photo:string}){
+  const badge='absolute bottom-[6%] right-[4.5%] w-[43%] rounded-full py-[1.3cqw] text-center text-[3.05cqw] font-bold leading-tight shadow-sm';
   const ink='#421b0e',edge='#ffe0bd',metal='#ac5937, #ffd2a7 33%, #cf8559 59%, #af603f 78%, #f1b689';
   return <div dir="ltr" className="relative isolate mx-auto aspect-[1.78] w-full max-w-[410px] overflow-hidden rounded-[1.15rem] border text-left leading-none shadow-xl [container-type:inline-size]"
     style={{ color: ink, borderColor: edge, background: 'repeating-linear-gradient(0deg, transparent 0 2px, #ffffff0d 2px 3px), linear-gradient(123deg,'+metal+')', boxShadow: 'inset 0 1px 2px '+edge+', inset 0 -2px 4px #0004, 0 12px 25px #10000666' }}>
@@ -56,9 +60,9 @@ function Face({card,number,expires,en,photo}:{card:Pass;number:number;expires:nu
       <div className="h-[7cqw] w-full"><Barcode number={number} en={en}/></div>
       <span className="font-mono text-[4cqw] tracking-[.12em]">{String(number).replace(/(\d)(?=(\d{3})+$)/g,'$1 ')}</span>
     </div>
-    <span dir={en?'ltr':'rtl'} className={'absolute bottom-[7%] right-[5%] w-[42%] rounded-full border py-[1cqw] text-center text-[3.15cqw] font-bold '+(card.identityVerified?'border-green-900 bg-green-100 text-green-950':'border-[#743c21] bg-[#ffe6c8] text-[#55200c]')}>
-      {card.identityVerified?(en?'Identity verified':'الهوية موثّقة'):(en?'Identity unverified':'الهوية غير موثّقة')}
-    </span>
+    {card.identityVerified?<span dir={en?'ltr':'rtl'} className={badge+' bg-blue-50 text-blue-950'}><IdentityBadge en={en}/></span>
+      : ['pending','held'].includes(card.identityState||'')?<span className={badge+' bg-amber-100 text-amber-950'}>{en?'Under review':'التوثيق قيد المراجعة'}</span>
+      : expires>Date.now()?<a className={badge+' bg-[#193a76] text-white hover:bg-blue-900 focus-visible:ring-2'} href={'/elite?view=bronze-application&identity=1&lang='+(en?'en':'ar')}>{en?'Get verified':'احصل على علامة التوثيق'}</a>:null}
   </div>;
 }
 export function BronzePass({card,number,expires,en,loadPhoto,compact=false}:{compact?:boolean;card:Pass;number:number;expires:number;en:boolean;loadPhoto:()=>Promise<Blob>}){
@@ -73,6 +77,7 @@ export function BronzePass({card,number,expires,en,loadPhoto,compact=false}:{com
   const valid=expires>Date.now();
   return <section className="mx-auto mt-6 max-w-[410px] space-y-5 text-center">
     <Face {...{card,number,expires,en,photo}}/>
+    {!card.identityVerified&&['declined','changed','revoked'].includes(card.identityState||'')&&<p>{identityLabel(card.identityState,en)}</p>}
     {failed&&<p>{en?'Could not load photo':'تعذر تحميل الصورة'}</p>}
     <strong className={'block rounded-xl p-3 '+(valid?'bg-green-100 text-green-900':'bg-red-100 text-red-900')}>{valid?(en?'● Active membership':'● عضوية سارية'):(en?'Expired':'عضوية منتهية')}</strong>
     {valid&&<details className="rounded-xl bg-white p-3 text-stone-900"><summary className="cursor-pointer">{en?'Enlarge barcode':'تكبير الباركود'}</summary><div className="mt-3 h-20"><Barcode number={number} en={en}/></div><bdi>{number}</bdi></details>}
@@ -84,14 +89,20 @@ export function BronzePass({card,number,expires,en,loadPhoto,compact=false}:{com
 }
 export function VerifyPass({en}:{en:boolean}){
   const [status,set]=useState('');
+  const [verified,verify]=useState(false);
   useEffect(()=>{
     const [number,key]=location.hash.slice(1).split('.');
     const controller=new AbortController();
     fetch('/api/club?bronze=verify',{method:'POST',cache:'no-store',headers:{'Content-Type':'application/json'},body:JSON.stringify({number,key}),signal:controller.signal})
       .then(async r=>{if(!r.ok)throw Error();return r.json()})
-      .then(x=>set((x.status==='approved'?(en?'Active membership':'عضوية سارية'):(en?'Expired membership':'عضوية منتهية'))+' · '+x.number+' · '+(en?'Expiry ':'تاريخ الانتهاء ')+date(x.expiresAt,en)))
+      .then(x=>{verify(x.identityVerified===true);set((x.status==='approved'?(en?'Active membership':'عضوية سارية'):(en?'Expired membership':'عضوية منتهية'))+' · '+x.number+' · '+(en?'Expiry ':'تاريخ الانتهاء ')+date(x.expiresAt,en))})
       .catch(()=>{if(!controller.signal.aborted)set(en?'Unable to verify membership':'تعذر التحقق من العضوية')});
     return ()=>controller.abort();
   },[en]);
-  return <main className="mx-auto my-12 max-w-md rounded-2xl bg-amber-50 p-8 text-center text-stone-900"><h1 className="text-2xl font-bold">CityEve Elite · Bronze</h1><p role="status" className="mt-5">{status||'…'}</p></main>;
+  return <main className="mx-auto my-12 max-w-md rounded-2xl bg-amber-50 p-8 text-center text-stone-900"><h1 className="text-2xl font-bold">CityEve Elite · Bronze</h1><p role="status" className="mt-5">{status||'…'}</p>{verified&&<div className="mt-4 text-blue-900"><IdentityBadge en={en}/></div>}</main>;
+}
+
+export function identityLabel(state:string|undefined,en:boolean){
+  const labels:Record<string,string[]>={pending:['طلب التوثيق قيد المراجعة','Verification pending'],held:['المراجعة مؤجلة','Review deferred'],verified:['هوية موثّقة','Identity verified'],declined:['لم تتم الموافقة على طلب التوثيق','Verification declined'],revoked:['تم سحب التوثيق','Verification withdrawn'],changed:['تغيّرت بيانات الهوية. اطلب التوثيق من جديد.','Identity details changed. Please reapply.']};
+  return (labels[state||'']||['غير موثّق','Unverified'])[en?1:0];
 }

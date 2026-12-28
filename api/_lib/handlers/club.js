@@ -30,9 +30,9 @@ export async function handleClub(req, res, auth, db) {
   try {
     const service = auth();
     const actor = await service.verifyIdToken(token, true);
-    const ownerStatus = ['status','finish','device','myPhoto'].includes(req.query?.bronze) && actor.email_verified===true &&
+    const ownerStatus = ['status','finish','device','myPhoto','identityRequest'].includes(req.query?.bronze) && actor.email_verified===true &&
       !!clubOwnerEmail() && actor.email?.trim().toLowerCase()===clubOwnerEmail();
-    if (membership && !ownerStatus && ['status','apply','finish','device','myPhoto'].includes(req.query.bronze)) {
+    if (membership && !ownerStatus && ['status','apply','finish','device','myPhoto','identityRequest'].includes(req.query.bronze)) {
       if (!actor.uid) return res.status(403).end();
       const member = await db().collection('users').doc(actor.uid).get();
       if (!member.exists || member.data()?.isSuspended) return res.status(403).end();
