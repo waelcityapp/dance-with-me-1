@@ -1,3 +1,4 @@
+import {accountChanged,deviceAction} from '../../eliteDevice';
 import { auth } from '../../lib/firebase';
 import { onAuthStateChanged } from 'firebase/auth';
 import React, { useState, useRef, useEffect } from 'react';
@@ -42,6 +43,22 @@ export const Header: React.FC<HeaderProps> = ({
   } = useApp();
 
   const [copied, setCopied] = useState(false);
+  useEffect(()=>{
+    let sync=()=>{};
+    const focus=()=>sync();
+    const stop=onAuthStateChanged(auth,actor=>{
+    sync=()=>{};
+    void accountChanged(actor?.uid||'').catch(()=>{});
+    if(!actor)return;
+    sync=()=>{
+      if(auth.currentUser===actor&&'Notification' in window&&Notification.permission==='granted')
+        void deviceAction(lang==='en','auto').catch(()=>{});
+    };
+    sync();
+    });
+    window.addEventListener('focus',focus);
+    return ()=>{stop();window.removeEventListener('focus',focus)};
+  },[lang,elite]);
   const [showToolsMenu, setShowToolsMenu] = useState(false);
   const [checkedOwner, setEliteOwner] = useState('');
   useEffect(() => {
@@ -274,6 +291,7 @@ export const Header: React.FC<HeaderProps> = ({
                     }}
                   >
                     <a className="block rounded-xl border border-amber-500/50 p-3 text-center font-bold" href={'/elite?view=bronze-application&lang='+lang}>{lang==='ar'?'عضويتي في CityEve Elite':'My CityEve Elite membership'}</a>
+                    {user&&<a className="block rounded-xl border border-amber-500/50 p-3 text-center font-bold" href={'/elite?view=bronze-application&alerts=1&lang='+lang}>{lang==='ar'?'إشعارات العضوية':'Membership notifications'}</a>}
                     {/* Section 1: Appearance & Theme */}
                     <div className="p-2 rounded-xl bg-[#240105]/70 border border-[#78101F]/50 shadow-inner">
                       <div className="flex items-center justify-between text-[11px] font-bold text-[#E8D3C0] mb-1.5 px-1">
