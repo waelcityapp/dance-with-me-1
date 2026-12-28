@@ -132,13 +132,15 @@ function Controls({ card, shareTarget, eventId, edition, lang, uid }: Props & { 
       {choices.map(key => {
         const Icon = icons[key];
         const active = selected === key;
+        const hasReactions = (counts?.[key] ?? 0) > 0;
         return <button key={key} type="button" title={labels[key]} aria-label={labels[key]} aria-pressed={active}
           disabled={disabled} onClick={() => save('react', active ? null : key)}
-          className={'flex h-10 w-10 min-w-6 cursor-pointer items-center justify-center rounded-xl transition-colors hover:bg-neutral-500/10 disabled:opacity-60 ' +
-            (active ? colors[key] : 'text-neutral-500 dark:text-neutral-400')}>
+          className={'flex h-10 w-10 min-w-6 cursor-pointer items-center justify-center rounded-xl transition-colors disabled:opacity-60 ' +
+            (hasReactions ? colors[key] : 'text-neutral-500 dark:text-neutral-400') +
+            (active ? ' bg-current/10 dark:bg-current/20' : ' hover:bg-neutral-500/10')}>
           <motion.span initial={false} animate={{ scale: active && !reduceMotion ? [1, 1.22, 1] : 1 }}
             transition={{ duration: 0.22 }}>
-            <Icon aria-hidden="true" size={20} fill={active ? 'currentColor' : 'none'} />
+            <Icon aria-hidden="true" size={20} fill={hasReactions ? 'currentColor' : 'none'} />
           </motion.span>
         </button>;
       })}
