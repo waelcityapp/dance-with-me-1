@@ -2,35 +2,63 @@ import {useState,useEffect} from 'react';
 import {QRCodeSVG} from 'qrcode.react';
 import {UserRound} from 'lucide-react';
 
-type Pass={ar:string;en:string;joined:number;photo:boolean;key:string};
+type Pass={ar:string;en:string;joined:number;photo:boolean;key:string;identityVerified?:boolean};
 function date(time:number,en:boolean){
   return new Date(time).toLocaleDateString(en?'en-GB':'ar-EG',{timeZone:'Africa/Cairo'});
 }
+// Code 128 standard alternating bar/space widths, symbols 0–106.
+const widths='212222 222122 222221 121223 121322 131222 122213 122312 132212 221213 221312 231212 112232 122132 122231 113222 123122 123221 223211 221132 221231 213212 223112 312131 311222 321122 321221 312212 322112 322211 212123 212321 232121 111323 131123 131321 112313 132113 132311 211313 231113 231311 112133 112331 132131 113123 113321 133121 313121 211331 231131 213113 213311 213131 311123 311321 331121 312113 312311 332111 314111 221411 431111 111224 111422 121124 121421 141122 141221 112214 112412 122114 122411 142112 142211 241211 221114 413111 241112 134111 111242 121142 121241 114212 124112 124211 411212 421112 421211 212141 214121 412121 111143 111341 131141 114113 114311 411113 411311 113141 114131 311141 411131 211412 211214 211232 2331112'.split(' ');
+function encodeNumber(value:string){
+  const symbols=[105]; // Start C, two digits per symbol
+  for(let i=0;i+1<value.length;i+=2)symbols.push(Number(value.slice(i,i+2)));
+  if(value.length%2)symbols.push(100,16+Number(value.slice(-1))); // switch to B
+  const check=symbols.reduce((sum,n,i)=>sum+n*(i||1),0)%103;
+  let x=10,path='';
+  for(const symbol of [...symbols,check,106]){
+    [...widths[symbol]].forEach((w,i)=>{
+      if(i%2===0)path+='M'+x+' 0h'+w+'v24h-'+w+'z';
+      x+=Number(w);
+    });
+  }
+  return {path,width:x+10};
+}
+function Barcode({number,en}:{number:number;en:boolean}){
+  const {path,width}=encodeNumber(String(number));
+  return <svg dir="ltr" role="img" aria-label={(en?'Membership barcode ':'باركود العضوية ')+number} className="block w-full rounded-sm bg-white" viewBox={'0 -2 '+width+' 28'} preserveAspectRatio="none" style={{height:'100%'}}>
+    <path d={path} fill="#000" shapeRendering="crispEdges"/>
+  </svg>;
+}
+
 function Face({card,number,expires,en,photo}:{card:Pass;number:number;expires:number;en:boolean;photo:string}){
   const ink='#421b0e',edge='#ffe0bd',metal='#ac5937, #ffd2a7 33%, #cf8559 59%, #af603f 78%, #f1b689';
   return <div dir="ltr" className="relative isolate mx-auto aspect-[1.78] w-full max-w-[410px] overflow-hidden rounded-[1.15rem] border text-left leading-none shadow-xl [container-type:inline-size]"
     style={{ color: ink, borderColor: edge, background: 'repeating-linear-gradient(0deg, transparent 0 2px, #ffffff0d 2px 3px), linear-gradient(123deg,'+metal+')', boxShadow: 'inset 0 1px 2px '+edge+', inset 0 -2px 4px #0004, 0 12px 25px #10000666' }}>
     <div aria-hidden="true" className="absolute inset-[3%] rounded-[.8rem] border border-current opacity-40"/>
-    <svg aria-hidden="true" viewBox="-100 -100 200 200" className="absolute -right-[11%] top-1/2 w-[70%] -translate-y-1/2" fill="none" stroke="currentColor">
+    <svg aria-hidden="true" viewBox="-100 -100 200 200" className="absolute -right-[9%] top-[43%] w-[70%] -translate-y-1/2" fill="none" stroke="currentColor">
       {Array.from({length:36},(_,i)=><ellipse key={i} rx="95" ry={41} strokeWidth=".46" opacity={.26} transform={'rotate('+i*5+')'}/>)}
       <circle r="32" strokeWidth=".8"/><circle r="29" strokeWidth=".35"/>
     </svg>
 
-    <div className="absolute right-[11%] top-[52%] flex size-[27cqw] -translate-y-1/2 items-center justify-center overflow-hidden rounded-full border border-current bg-white/20">
+    <div className="absolute right-[6%] top-[43%] flex size-[40cqw] -translate-y-1/2 items-center justify-center overflow-hidden rounded-full border-[.6cqw] border-[#ffe0bd] bg-white/20 shadow-[0_0_0_.35cqw_#75361b,0_1cqw_2cqw_#421b0e55]">
       {photo?<img className="size-full object-cover" alt={en?'Member':'صورة العضو'} src={photo}/>:<UserRound className="size-[20cqw]"/>}
     </div>
-    <div className="absolute inset-y-[10%] left-[7%] flex w-[51%] flex-col justify-between">
-      <strong className="font-serif text-[5.6cqw]">CityEve Elite</strong>
-      <div className="font-serif text-[5cqw]">Bronze</div>
-      {[card.ar,card.en].map((name,i)=><svg key={i} viewBox="0 0 200 23" className="w-full" role="img" aria-label={name}>
-        <text x={i?0:199} y="17" direction={i?'ltr':'rtl'} fill="currentColor" fontWeight="bold" fontSize={Math.min(16,290/Math.max(1,name.length))}>{name}</text>
-      </svg>)}
-      <div dir={en?'ltr':'rtl'} className="text-[3.1cqw] font-semibold leading-snug">
+    <div className="absolute inset-y-[8%] left-[5.5%] flex w-[46%] flex-col items-center justify-between text-center">
+      <strong className="font-serif text-[5.4cqw] tracking-tight">CityEve Elite</strong>
+      <div className="text-[3.2cqw] font-semibold">{en?'Bronze · Free year':'برونزية · سنة مجانًا'}</div>
+      <div className="w-full">
+        {[card.ar,card.en].map((name,i)=><svg key={i} viewBox="0 0 200 25" className="block w-full" role="img" aria-label={name}>
+          <text x="100" y="18" textAnchor="middle" direction={i?'ltr':'rtl'} fill="currentColor" fontWeight="bold" fontSize={Math.min(i?17:20,300/Math.max(1,name.length))}>{name}</text>
+        </svg>)}
+      </div>
+      <div dir={en?'ltr':'rtl'} className="text-[3.2cqw] font-semibold leading-tight">
         {en?'Joined':'الانضمام'} · {date(card.joined,en)}<br/>{en?'Expires':'الانتهاء'} · {date(expires,en)}
       </div>
-      <span className="font-mono text-[4.5cqw] tracking-widest">{String(number).replace(/(\d)(?=(\d{3})+$)/g,'$1 ')}</span>
+      <div className="h-[7cqw] w-full"><Barcode number={number} en={en}/></div>
+      <span className="font-mono text-[4cqw] tracking-[.12em]">{String(number).replace(/(\d)(?=(\d{3})+$)/g,'$1 ')}</span>
     </div>
-    <span className="absolute bottom-[8%] right-[7%] rounded-full border border-current px-[2cqw] py-[1cqw] text-[3cqw]">{en?'Bronze · Free year':'برونزية · سنة مجانًا'}</span>
+    <span dir={en?'ltr':'rtl'} className={'absolute bottom-[7%] right-[5%] w-[42%] rounded-full border py-[1cqw] text-center text-[3.15cqw] font-bold '+(card.identityVerified?'border-green-900 bg-green-100 text-green-950':'border-[#743c21] bg-[#ffe6c8] text-[#55200c]')}>
+      {card.identityVerified?(en?'Identity verified':'الهوية موثّقة'):(en?'Identity unverified':'الهوية غير موثّقة')}
+    </span>
   </div>;
 }
 export function BronzePass({card,number,expires,en,loadPhoto,compact=false}:{compact?:boolean;card:Pass;number:number;expires:number;en:boolean;loadPhoto:()=>Promise<Blob>}){
@@ -47,6 +75,7 @@ export function BronzePass({card,number,expires,en,loadPhoto,compact=false}:{com
     <Face {...{card,number,expires,en,photo}}/>
     {failed&&<p>{en?'Could not load photo':'تعذر تحميل الصورة'}</p>}
     <strong className={'block rounded-xl p-3 '+(valid?'bg-green-100 text-green-900':'bg-red-100 text-red-900')}>{valid?(en?'● Active membership':'● عضوية سارية'):(en?'Expired':'عضوية منتهية')}</strong>
+    {valid&&<details className="rounded-xl bg-white p-3 text-stone-900"><summary className="cursor-pointer">{en?'Enlarge barcode':'تكبير الباركود'}</summary><div className="mt-3 h-20"><Barcode number={number} en={en}/></div><bdi>{number}</bdi></details>}
     {card.key&&valid&&<div className="rounded-2xl bg-white p-4 text-stone-900">
       <QRCodeSVG className="mx-auto max-w-full" size={190} marginSize={4} value={location.origin+'/elite?view=verify&lang='+(en?'en':'ar')+'#'+number+'.'+card.key}/>
       <p>{en?'Scan to check membership status':'امسح الرمز للتحقق من سريان العضوية'}</p>

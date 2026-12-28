@@ -74,7 +74,7 @@ export async function bronze(req, res, db, actor, owner, service) {
     const status=applicantStatus(row);
     const active=owner || await enabled();
     if(active && row?.status==='approved' && row.tier==='bronze' && row.number){
-      status.card={ar:row.completion?.ar||row.name,en:row.completion?.en||'',joined:row.reviewedAt,photo:!!row.photo?.public_id,key:row.cardKey||''};
+      status.card={identityVerified:row.identityVerified===true,ar:row.completion?.ar||row.name,en:row.completion?.en||'',joined:row.reviewedAt,photo:!!row.photo?.public_id,key:row.cardKey||''};
     }
     if(active)status.pushKey=deliverySettings().pushKey;
     if(active && row?.tier==='bronze' && ['initial','incomplete'].includes(row.status)) {
