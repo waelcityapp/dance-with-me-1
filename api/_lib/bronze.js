@@ -1,3 +1,4 @@
+import {validate,version,terms} from '../../shared/bronzeCharter.js';
 import { validPhoto, withPhoto, queue, retryPhotos, sendPhoto } from './bronzePhotos.js';
 import { bronzeFields, age } from '../../shared/bronzeFields.js';
 const firstNumber = 11009995;
@@ -27,7 +28,32 @@ export async function bronze(req, res, db, actor, owner) {
   const root = db.collection('eliteMemberships').doc(production ? 'production' : 'preview');
   const members = root.collection('members');
   const self = members.doc(actor.uid);
-  if (action === 'status') return res.json(applicantStatus((await self.get()).data()));
+  if (action === 'status') {
+    const row=(await self.get()).data();
+    const status=applicantStatus(row);
+    if(owner && row?.tier==='bronze' && ['initial','incomplete'].includes(row.status)) {
+      return res.json({...status,canFinish:true,revision:revision(row),name:row.name,phone:row.phone});
+    }
+    return res.json(status);
+  }
+  if(action==='finish'){
+    if(!owner || req.method!=='POST')return res.status(403).end();
+    const data=req.body;
+    const {fields,errors}=validate(data);
+    if(errors.length || data?.correct!==true || data.accept!==true || data.version!==version)
+      return res.status(400).end();
+    const saved=await db.runTransaction(async tx=>{
+      const row=(await tx.get(self)).data();
+      if(row?.tier!=='bronze' || !['initial','incomplete'].includes(row.status) ||
+         !complete(row) || data.revision!==revision(row) || row.completion)return false;
+      const now=Date.now();
+      const completion={...fields,correct:true,accept:true,version,acceptedAt:now,acceptedBy:actor.uid};
+      tx.update(self,{completion,status:'submitted',updatedAt:now});
+      tx.create(self.collection('charterHistory').doc(),{...completion,terms:terms.map(([ar,en])=>({ar,en}))});
+      return true;
+    });
+    return saved?res.json({status:'submitted'}):res.status(409).end();
+  }
   if (action === 'apply' && req.method === 'POST') {
     const {errors,...fields}=bronzeFields(req.body);
     const prior=(await self.get()).data();
@@ -62,13 +88,14 @@ export async function bronze(req, res, db, actor, owner) {
   }
   if (!owner) return res.status(403).end();
   if(action==='cleanup' && req.method==='POST')return res.json({cleanup:await retryPhotos(root)});
-  if (['pending','initial','incomplete','approved','rejected'].includes(action)) {
+  if (['pending','initial','incomplete','submitted','approved','rejected'].includes(action)) {
     let query=members.where('status','==',action).orderBy('__name__');
     if(req.query.after)query=query.startAfter(req.query.after);
     const snap=await query.limit(51).get();
     const rows=snap.docs.slice(0,50).map(doc=>{
       const {photo,birth,...row}=doc.data();
       row.incomplete=!complete(doc.data());
+      row.ownerEntry=doc.id===actor.uid;
       row.revision=revision(doc.data());
       if(birth && !row.approxAge)row.approxAge=age(birth);
       return {id:doc.id,...row,...publicStatus(row),photoVersion:photo?.public_id.split('/').pop()};
@@ -88,7 +115,7 @@ export async function bronze(req, res, db, actor, owner) {
     const row=(await tx.get(ref)).data();
     if(!row || (row.updatedAt && req.body.revision!==revision(row)) || row.status!==expected || (row.photo?.public_id.split('/').pop()||'')!==(req.body.photoVersion||''))throw Error('Stale');
     obsolete=row.photo?.public_id;
-    const open=['pending','initial','incomplete'].includes(row.status);
+    const open=['pending','initial','incomplete','submitted'].includes(row.status);
     if(decision==='delete' && open){
       queue(tx,root,row.photo?.public_id);
       tx.delete(ref);
@@ -100,7 +127,10 @@ export async function bronze(req, res, db, actor, owner) {
       if(job)tx.delete(job);
       return publicStatus(row);
     }
-    const next={pending:'initial',initial:'incomplete',incomplete:'approved'};
+    const next={pending:'initial',initial:'incomplete',incomplete:'approved',submitted:'approved'};
+    if(decision==='approved' && (id===actor.uid || row.status==='submitted') &&
+       (row.status!=='submitted'||row.completion?.acceptedBy!==id||row.completion?.version!==version||
+        row.completion?.correct!==true||row.completion?.accept!==true))throw Error('Stale');
     if(!open || (decision!=='rejected' && (decision!==next[row.status] || !complete(row))))throw Error('Stale');
     const reviewedAt=Date.now();
     const update={status:decision,reviewedAt,reviewedBy:actor.uid};
