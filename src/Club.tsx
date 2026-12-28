@@ -1,4 +1,4 @@
-import { VerifyPass } from './BronzePass';
+import { BronzePass, VerifyPass } from './BronzePass';
 import { BronzeLabel } from './BronzeLabel';
 import { bronzeRequest } from './BronzeMembership';
 import { auth as eliteAuth } from './lib/firebase';
@@ -100,18 +100,26 @@ function ClubContent({en,owner,failed,pending}:{en:boolean} & ReturnType<typeof 
 }
 
 function EliteHome({en,owner}:{en:boolean;owner:boolean}){
+  const [pass,setPass]=React.useState<{uid:string;card:React.ComponentProps<typeof BronzePass>['card'];number:number;expires:number}|null>(null);
   const [state,set]=React.useState({status:'',canFinish:false});
   React.useEffect(()=>{
     let sequence=0;
     function refresh(){
       const n=++sequence;
       if(eliteAuth.currentUser)bronzeRequest('status').then(x=>{
-        if(n===sequence)set({status:x.status,canFinish:!!x.canFinish});
+        if(n!==sequence)return;
+        set({status:x.status,canFinish:!!x.canFinish});
+        const uid=eliteAuth.currentUser?.uid;
+        if(uid && x.status==='approved' && x.card){
+          setPass(old=>old?.uid===uid && old.number===x.number && old.expires===x.expiresAt && old.card.photo===x.card.photo?old:{uid,card:x.card,number:x.number,expires:x.expiresAt});
+        }else setPass(null);
       }).catch(()=>{});
     }
-    const off=watchElite(eliteAuth,()=>{set({status:'',canFinish:false});refresh()});
+    const off=watchElite(eliteAuth,()=>{setPass(null);set({status:'',canFinish:false});refresh()});
+    const changed=(event:MessageEvent)=>{if(event.data?.type==='ELITE_STATUS_CHANGED')refresh()};
+    navigator.serviceWorker?.addEventListener('message',changed);
     window.addEventListener('focus',refresh);
-    return ()=>{sequence++;off();window.removeEventListener('focus',refresh)};
+    return ()=>{sequence++;off();window.removeEventListener('focus',refresh);navigator.serviceWorker?.removeEventListener('message',changed)};
   },[]);
   const labels:Record<string,string[]>={
     pending:['متابعة الطلب · قيد المراجعة','Track application · Pending'],
@@ -124,6 +132,6 @@ function EliteHome({en,owner}:{en:boolean;owner:boolean}){
     {state.canFinish && <a className="block bg-green-50 p-4 text-center font-bold text-green-950 underline" href={'/elite?view=bronze-application&lang='+(en?'en':'ar')}>
       {en?'Preliminary approval · Complete your details and review the charter':'تمت الموافقة المبدئية · استكمل بياناتك وراجع ميثاق العضوية'}
     </a>}
-    <ClubHome en={en} owner={owner}/>
+    <ClubHome en={en} owner={owner} pass={pass&&<BronzePass compact key={pass.uid} card={pass.card} number={pass.number} expires={pass.expires} en={en} loadPhoto={()=>bronzeRequest('myPhoto',{})}/>}/>
   </BronzeLabel.Provider>
 }

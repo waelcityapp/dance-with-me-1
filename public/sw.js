@@ -175,6 +175,9 @@ self.addEventListener('push', (event) => {
     })());
     return;
   }
+  if(payload.elite) event.waitUntil(clients.matchAll({type:'window'}).then(windows=>{
+    for(const page of windows)page.postMessage({type:'ELITE_STATUS_CHANGED'});
+  }));
   const notificationOptions = {
     body: payload.body,
     icon: payload.icon || 'https://res.cloudinary.com/dynasmcaj/image/upload/fbyjfjq8equle5pl7kwz.png',

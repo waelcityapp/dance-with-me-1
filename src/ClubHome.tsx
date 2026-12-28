@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react';
 import { startVisit, viewSection } from './lib/eliteVisit';
 import EliteCards, { GoldSample } from './EliteCards';
 import ShareElite from './ShareElite';
@@ -19,7 +20,7 @@ const examples = [
 
 type VoiceRecognition = { lang: string; interimResults: boolean; onresult: ((event: any) => void) | null; onerror: (() => void) | null; onend: (() => void) | null; start: () => void; stop: () => void; abort: () => void };
 
-export default function ClubHome({ en, owner }: { en: boolean; owner: boolean }) {
+export default function ClubHome({ en, owner, pass }: { en: boolean; owner: boolean; pass?:ReactNode }) {
   const t = (ar:string, english:string) => en ? english : ar;
   useEffect(startVisit, []);
   const [query, search] = useState('');
@@ -51,21 +52,30 @@ export default function ClubHome({ en, owner }: { en: boolean; owner: boolean })
     window.addEventListener('hashchange', openSection);
     return () => window.removeEventListener('hashchange', openSection);
   }, []);
+  const member=!!pass;
+  const cardUrl='/elite?view=bronze-application&lang='+(en?'en':'ar');
+  useEffect(()=>{
+    if(member && (!location.hash||location.hash==='#membership')){
+      selectTab(0);
+      window.scrollTo(0,0);
+    }
+  },[member]);
   useEffect(()=>viewSection(tab),[tab]);
   function selectTab(index: number) {
+    if(member&&index===1){location.assign(cardUrl);return}
     choose(index);
     window.history.replaceState(window.history.state, '', '#'+sectionIds[index]);
   }
   const normalize = (s:string) => s.toLowerCase().replace(/[إأآ]/g,'ا').replace(/ة/g,'ه').trim();
   const places = examples.filter(row => normalize([...row.slice(0,6), ...row.slice(9)].join(' ')).includes(normalize(query)));
-  const tabs = [t('دليل الشركاء','Partner directory'),t('إنشاء عضوية شخصية','Create personal membership')];
+  const tabs = [t('دليل الشركاء','Partner directory'),member?t('عضويتي','My membership'):t('إنشاء عضوية شخصية','Create personal membership')];
   const gold = 'text-[#efca81]';
   const linkStyle = 'inline-block py-2 font-bold text-[#f6d28a] underline decoration-[#efca81]/60 underline-offset-4 hover:text-white focus-visible:outline focus-visible:outline-offset-4';
   return <main dir={en?'ltr':'rtl'} lang={en?'en':'ar'} className="min-h-dvh bg-[#210912] text-[#fff8ec]">
     <header className="border-b border-white/15">
       <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-4 py-5">
         <div dir="ltr" className="flex items-center gap-2 text-lg font-bold text-[#efca81] md:text-2xl"><ShieldCheck/> CityEve Elite</div>
-        <button type="button" onClick={()=>selectTab(1)} className="rounded-xl border border-[#efca81]/50 bg-[#efca81]/10 px-4 py-2 text-center text-lg text-[#ffda88]">{t('التقديم للعضوية البرونزية مفتوح','Bronze applications are open')}</button>
+        <button type="button" onClick={()=>selectTab(1)} className="rounded-xl border border-[#efca81]/50 bg-[#efca81]/10 px-4 py-2 text-center text-lg text-[#ffda88]">{member?t('عضويتي','My membership'):t('التقديم للعضوية البرونزية مفتوح','Bronze applications are open')}</button>
         <ShareElite en={en} />
       </div>
     </header>
@@ -123,10 +133,13 @@ export default function ClubHome({ en, owner }: { en: boolean; owner: boolean })
           <h1 className="text-3xl font-bold leading-snug md:text-5xl">{t('اعرف المكان قبل ما تروح','Know the venue before you go')}</h1>
           <p className="mt-4 max-w-lg leading-8 text-[#f9e3df]">{t('راجع تقييم الأعضاء وتقييم إدارة CityEve Elite كل واحد لوحده. وعند الدخول، المكان يقدر يتأكد من عضويتك من غير ما تطلب منه يراجع حساباتك الشخصية.','Compare member and Elite reviews. Venues can check your membership at the door without asking for your social profiles.')}</p>
         </div>
-        <button onClick={()=>selectTab(1)} className="mx-auto w-full max-w-[340px] rounded-2xl transition hover:-translate-y-1">
+        {member ? <a href={cardUrl} className="mx-auto block w-full max-w-[340px] rounded-2xl transition hover:-translate-y-1">
+          {pass}
+          <span className={'mt-3 block text-center text-sm font-bold '+gold}>{t('عرض العضوية','View membership')}</span>
+        </a> : <button onClick={()=>selectTab(1)} className="mx-auto w-full max-w-[340px] rounded-2xl transition hover:-translate-y-1">
           <GoldSample en={en}/>
           <span className="mt-3 flex justify-between text-sm">{t('بطاقة تجريبية','Sample card')}<span className={gold}>{t('عرض العضوية','View membership')}</span></span>
-        </button>
+        </button>}
       </section>}
       {tab!==2 && <nav className="flex justify-center gap-8 border-b border-white/15 sm:justify-start sm:gap-8">
         {tabs.map((name,i)=><button key={name} aria-pressed={tab===i} onClick={()=>selectTab(i)} className="scroll-mt-6 border-b-2 border-transparent px-1 py-4 text-sm font-bold text-white/75 aria-pressed:border-[#efca81] aria-pressed:text-[#efca81] md:text-lg">{name}</button>)}
