@@ -427,11 +427,12 @@ function FinishBronze({en,row,done}:{en:boolean;row:Entry;done:(v:Entry)=>void})
     }finally{wait(false)}
   }}>
     <header><h2 className="text-xl font-bold">{t('استكمال بيانات العضوية البرونزية','Complete your Bronze membership')}</h2>
-      <p dir="auto">{row.name} · <bdi>{row.phone}</bdi></p></header>
+      <p className="mt-2">{t('مرحبًا، ','Welcome, ')}<bdi>{row.name}</bdi></p>
+      <p className="mt-3 leading-relaxed">{t('يرجى كتابة اسمك الثنائي بالعربية والإنجليزية بالشكل الذي ترغب في ظهوره على بطاقة عضويتك الشخصية.','Enter your first and last names in Arabic and English exactly as you want them to appear on your membership card.')}</p></header>
     <fieldset disabled={busy} className="grid gap-4 sm:grid-cols-2">
       {fields.map(([key,ar,eng])=><label key={key}>{t(ar,eng)}
         <input name={key} required={key!=='job'} maxLength={key==='country'?70:100} dir={key==='ar'?'rtl':key==='en'?'ltr':'auto'} className={controls}/>
-        {key==='job'&&<small>{t('معرفة مجالك تساعدنا على دعوتك لمناسبات وفعاليات تخص عملك.','Your field helps us invite you to relevant professional events.')}</small>}
+        {key==='job'&&<small>{t('معرفة مجال عملك تساعدنا في دعوتك للمناسبات والفعاليات التي تخص مجال عملك.','Your field helps us invite you to relevant professional events.')}</small>}
       </label>)}
       <label>{t('الحالة الاجتماعية','Marital status')}
         <select required className={controls} name="social" defaultValue="">
@@ -447,8 +448,8 @@ function FinishBronze({en,row,done}:{en:boolean;row:Entry;done:(v:Entry)=>void})
       <ol className="mt-3 list-decimal space-y-2 ps-6">{terms.map((item,i)=><li key={i}>{item[en?1:0]}</li>)}</ol>
     </section>
     <fieldset disabled={busy} className="space-y-4">
-      <label className="flex items-start gap-3"><input className="mt-1 size-5 shrink-0 accent-green-700" type="checkbox" checked={correct} onChange={e=>confirm(e.target.checked)} required/>{t('أقر بصحة البيانات التي قدمتها.','I confirm that the information I provided is accurate.')}</label>
-      <label className="flex items-start gap-3"><input className="mt-1 size-5 shrink-0 accent-green-700" type="checkbox" checked={accept} onChange={e=>agree(e.target.checked)} required/>{t('قرأت وفهمت ميثاق العضوية وأوافق على الالتزام ببنوده وتحديثاته وفقًا للبند 12.','I have read and understood the charter and agree to its terms and updates under clause 12.')}</label>
+      <label className="flex items-start gap-3"><input className="mt-1 size-5 shrink-0 accent-green-700" type="checkbox" checked={correct} onChange={e=>confirm(e.target.checked)} required/>{t('أقر بصحة جميع البيانات المقدمة.','I confirm that all the information I provided is accurate.')}</label>
+      <label className="flex items-start gap-3"><input className="mt-1 size-5 shrink-0 accent-green-700" type="checkbox" checked={accept} onChange={e=>agree(e.target.checked)} required/>{t('قرأت ميثاق العضوية وأوافق على جميع بنوده.','I have read the membership charter and agree to all its terms.')}</label>
     </fieldset>
     {error&&<p role="alert" className="font-bold text-red-700 dark:text-red-200">{error}</p>}
     <button className={gold+' w-full'} disabled={busy||!correct||!accept}>{busy?'…':t('إرسال البيانات للاعتماد النهائي','Submit for final approval')}</button>

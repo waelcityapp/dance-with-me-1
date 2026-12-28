@@ -53,7 +53,7 @@ export async function bronze(req, res, db, actor, owner, service) {
     const active=owner || await enabled();
     if(active)status.pushKey=deliverySettings().pushKey;
     if(active && row?.tier==='bronze' && ['initial','incomplete'].includes(row.status)) {
-      return res.json({...status,canFinish:true,revision:revision(row),name:row.name,phone:row.phone});
+      return res.json({...status,canFinish:true,revision:revision(row),name:row.name});
     }
     return res.json(status);
   }
@@ -151,7 +151,7 @@ export async function bronze(req, res, db, actor, owner, service) {
     }
     const next={pending:'initial',initial:'incomplete',incomplete:'approved',submitted:'approved'};
     if(decision==='approved' && (id===actor.uid || row.status==='submitted' || await enabled(tx)) &&
-       (row.status!=='submitted'||row.completion?.acceptedBy!==id||row.completion?.version!==version||
+       (row.status!=='submitted'||row.completion?.acceptedBy!==id||!['1.0',version].includes(row.completion?.version)||
         row.completion?.correct!==true||row.completion?.accept!==true))throw Error('Stale');
     if(!open || (decision!=='rejected' && (decision!==next[row.status] || !complete(row))))throw Error('Stale');
     const reviewedAt=Date.now();
