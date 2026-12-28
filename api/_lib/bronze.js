@@ -1,3 +1,4 @@
+import {deliverySettings,bindDevice,deliver} from './eliteDelivery.js';
 import {validate,version,terms} from '../../shared/bronzeCharter.js';
 import { validPhoto, withPhoto, queue, retryPhotos, sendPhoto } from './bronzePhotos.js';
 import { bronzeFields, age } from '../../shared/bronzeFields.js';
@@ -22,27 +23,48 @@ function publicStatus(row) {
   return { status: expiresAt && expiresAt <= Date.now() ? 'expired' : status, number, expiresAt };
 }
 
-export async function bronze(req, res, db, actor, owner) {
+export async function bronze(req, res, db, actor, owner, service) {
   const action = req.query.bronze;
   const production = process.env.VERCEL_ENV === 'production';
   const root = db.collection('eliteMemberships').doc(production ? 'production' : 'preview');
   const members = root.collection('members');
   const self = members.doc(actor.uid);
+  const enabled=async tx=>(await (tx?tx.get(root):root.get())).data()?.publicCompletion===true;
+  if(action==='device' && req.method==='POST'){
+    if(!owner && !await enabled())return res.status(403).end();
+    return await bindDevice(root,actor.uid,req.body)?res.json({ok:true}):res.status(400).end();
+  }
+  if(owner && req.method==='POST' && action==='mode' && typeof req.body?.active==='boolean'){
+    await root.set({publicCompletion:req.body.active},{merge:true});
+    return res.json({active:req.body.active});
+  }
+  if(owner && req.method==='POST' && action==='testDelivery'){
+    const allowed=await db.runTransaction(async tx=>{
+      if(Date.now()-((await tx.get(root)).data()?.lastDeliveryTest||0)<30000)return false;
+      tx.set(root,{lastDeliveryTest:Date.now()},{merge:true});
+      return true;
+    });
+    if(!allowed)return res.status(429).end();
+    return res.json(await deliver(root,service,actor.uid,true));
+  }
   if (action === 'status') {
     const row=(await self.get()).data();
     const status=applicantStatus(row);
-    if(owner && row?.tier==='bronze' && ['initial','incomplete'].includes(row.status)) {
+    const active=owner || await enabled();
+    if(active)status.pushKey=deliverySettings().pushKey;
+    if(active && row?.tier==='bronze' && ['initial','incomplete'].includes(row.status)) {
       return res.json({...status,canFinish:true,revision:revision(row),name:row.name,phone:row.phone});
     }
     return res.json(status);
   }
   if(action==='finish'){
-    if(!owner || req.method!=='POST')return res.status(403).end();
+    if(req.method!=='POST')return res.status(403).end();
     const data=req.body;
     const {fields,errors}=validate(data);
     if(errors.length || data?.correct!==true || data.accept!==true || data.version!==version)
       return res.status(400).end();
     const saved=await db.runTransaction(async tx=>{
+      if(!owner && !await enabled(tx))return false;
       const row=(await tx.get(self)).data();
       if(row?.tier!=='bronze' || !['initial','incomplete'].includes(row.status) ||
          !complete(row) || data.revision!==revision(row) || row.completion)return false;
@@ -101,7 +123,7 @@ export async function bronze(req, res, db, actor, owner) {
       return {id:doc.id,...row,...publicStatus(row),photoVersion:photo?.public_id.split('/').pop()};
     });
     const due=await root.collection('photoCleanup').where('due','<=',Date.now()).limit(1).get();
-    return res.json({rows,next:snap.size>50?rows[49].id:null,cleanup:!due.empty});
+    return res.json({active:await enabled(),...deliverySettings(),rows,next:snap.size>50?rows[49].id:null,cleanup:!due.empty});
   }
   const {id,decision,reason,expected}=req.body || {};
   if(req.method!=='POST'||typeof id!=='string'||!id||id.includes('/'))return res.status(400).end();
@@ -128,7 +150,7 @@ export async function bronze(req, res, db, actor, owner) {
       return publicStatus(row);
     }
     const next={pending:'initial',initial:'incomplete',incomplete:'approved',submitted:'approved'};
-    if(decision==='approved' && (id===actor.uid || row.status==='submitted') &&
+    if(decision==='approved' && (id===actor.uid || row.status==='submitted' || await enabled(tx)) &&
        (row.status!=='submitted'||row.completion?.acceptedBy!==id||row.completion?.version!==version||
         row.completion?.correct!==true||row.completion?.accept!==true))throw Error('Stale');
     if(!open || (decision!=='rejected' && (decision!==next[row.status] || !complete(row))))throw Error('Stale');
@@ -160,7 +182,9 @@ export async function bronze(req, res, db, actor, owner) {
     }else result=await review();
     const cleanup=['delete','replace','rejected','removePhoto'].includes(decision)
       ? await retryPhotos(root,obsolete).catch(()=>true) : false;
-    return res.json({...result,cleanup});
+    const delivery=decision==='initial' && (id===actor.uid || await enabled().catch(()=>false))
+      ? await deliver(root,service,id) : null;
+    return res.json({...result,cleanup,delivery});
   } catch(e) {
     if(e.message==='Stale')return res.status(409).end();
     throw e;

@@ -1,3 +1,7 @@
+import { BronzeLabel } from './BronzeLabel';
+import { bronzeRequest } from './BronzeMembership';
+import { auth as eliteAuth } from './lib/firebase';
+import { onAuthStateChanged as watchElite } from 'firebase/auth';
 import { Apply } from './BronzeMembership';
 import { OwnerShare } from './ShareElite';
 import { AppProvider, useApp } from './context/AppContext';
@@ -89,6 +93,35 @@ function ClubContent({en,owner,failed,pending}:{en:boolean} & ReturnType<typeof 
     </main>;
   }
   return <React.Suspense fallback={<main className="min-h-dvh bg-[#290610]" />}>
-    {admin && owner ? <ClubAdmin en={en}/> : <ClubHome en={en} owner={!!owner}/>}
+    {admin && owner ? <ClubAdmin en={en}/> : <EliteHome en={en} owner={!!owner}/>}
   </React.Suspense>;
+}
+
+function EliteHome({en,owner}:{en:boolean;owner:boolean}){
+  const [state,set]=React.useState({status:'',canFinish:false});
+  React.useEffect(()=>{
+    let sequence=0;
+    function refresh(){
+      const n=++sequence;
+      if(eliteAuth.currentUser)bronzeRequest('status').then(x=>{
+        if(n===sequence)set({status:x.status,canFinish:!!x.canFinish});
+      }).catch(()=>{});
+    }
+    const off=watchElite(eliteAuth,()=>{set({status:'',canFinish:false});refresh()});
+    window.addEventListener('focus',refresh);
+    return ()=>{sequence++;off();window.removeEventListener('focus',refresh)};
+  },[]);
+  const labels:Record<string,string[]>={
+    pending:['متابعة الطلب · قيد المراجعة','Track application · Pending'],
+    submitted:['بانتظار الاعتماد النهائي','Awaiting final approval'],
+    approved:['عرض عضويتي','View membership'],expired:['عضوية منتهية','Expired membership'],
+    rejected:['عرض نتيجة الطلب','View decision'],initial:['موافقة مبدئية','Preliminary approval'],incomplete:['متابعة الطلب','Track application']
+  };
+  const label=state.canFinish?(en?'Complete my details':'استكمال بياناتي'):labels[state.status]?.[en?1:0]||'';
+  return <BronzeLabel.Provider value={label}>
+    {state.canFinish && <a className="block bg-green-50 p-4 text-center font-bold text-green-950 underline" href={'/elite?view=bronze-application&lang='+(en?'en':'ar')}>
+      {en?'Preliminary approval · Complete your details and review the charter':'تمت الموافقة المبدئية · استكمل بياناتك وراجع ميثاق العضوية'}
+    </a>}
+    <ClubHome en={en} owner={owner}/>
+  </BronzeLabel.Provider>
 }

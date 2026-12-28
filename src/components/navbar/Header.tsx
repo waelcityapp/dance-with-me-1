@@ -273,6 +273,7 @@ export const Header: React.FC<HeaderProps> = ({
                       scrollbarColor: 'rgba(245, 158, 11, 0.4) transparent'
                     }}
                   >
+                    <a className="block rounded-xl border border-amber-500/50 p-3 text-center font-bold" href={'/elite?lang='+lang+'#membership'}>{lang==='ar'?'عضويتي في CityEve Elite':'My CityEve Elite membership'}</a>
                     {/* Section 1: Appearance & Theme */}
                     <div className="p-2 rounded-xl bg-[#240105]/70 border border-[#78101F]/50 shadow-inner">
                       <div className="flex items-center justify-between text-[11px] font-bold text-[#E8D3C0] mb-1.5 px-1">

@@ -4,7 +4,7 @@ import { useState, useEffect } from 'react';
 import { onAuthStateChanged } from 'firebase/auth';
 import { auth } from './lib/firebase';
 
-type Entry = {ownerEntry?:boolean;canFinish?:boolean;completion?:Completion;updatedAt?:number;revision?:string;submitted?:boolean;hasPhoto?:boolean;incomplete?:boolean;approxAge?:number;gender?:string;governorate?:string;area?:string;interests?:string[];createdAt:number;reason?:string;photoVersion?:string;id:string; name:string; phone:string; status:string; number?:number; expiresAt?:number};
+type Entry = {pushKey?:string;ownerEntry?:boolean;canFinish?:boolean;completion?:Completion;updatedAt?:number;revision?:string;submitted?:boolean;hasPhoto?:boolean;incomplete?:boolean;approxAge?:number;gender?:string;governorate?:string;area?:string;interests?:string[];createdAt:number;reason?:string;photoVersion?:string;id:string; name:string; phone:string; status:string; number?:number; expiresAt?:number};
 async function request(action:string, body?:object, after='') {
   const user = auth.currentUser;
   if (!user) throw Error('401');
@@ -170,6 +170,7 @@ export function Apply({en}:{en:boolean}) {
       <a className="underline underline-offset-4" href={'/elite?lang='+(en?'en':'ar')+'#membership'}>{en?'Back to memberships':'العودة إلى العضويات'}</a>
       <h1 className="mt-8 text-2xl font-bold">{en?'Bronze membership application':'طلب العضوية البرونزية'}</h1>
       <p className="my-4">{en?'One year free from approval. No automatic charges.':'سنة مجانًا من تاريخ موافقة الإدارة، بدون خصم تلقائي.'}</p>
+      {!guest && row?.pushKey && <Device en={en} pushKey={row.pushKey}/>}
       {guest ? <a className="underline" href={signin}>{en?'Sign in to apply':'سجّل الدخول لتقديم الطلب'}</a>
       : row && (row.status==='new'||(row.status==='pending' && editing)) ? <form noValidate className="grid gap-6 rounded-2xl border border-amber-700/30 bg-white p-5 dark:bg-[#37101d] sm:p-8" onSubmit={async e=>{
         e.preventDefault();
@@ -185,7 +186,7 @@ export function Apply({en}:{en:boolean}) {
           const result=await request('apply',{...fields,photo,revision:row.revision});
           if(!result.submitted)throw Error('409');
           if(auth.currentUser?.uid!==uid)return;
-          saveDraft(uid); setPhoto(""); edit({...emptyDraft,...result.fields,revision:result.revision}); changeMode(false); set(result);
+          saveDraft(uid); setPhoto(""); edit({...emptyDraft,...result.fields,revision:result.revision}); changeMode(false); set({...result,pushKey:row.pushKey});
         } catch(e:any){
           if(auth.currentUser?.uid!==uid)return;
           if(e.fields)mark(e.fields);else fail(e.message || 'unknown')
@@ -259,7 +260,7 @@ function Portrait({id,en}:{id:string;en:boolean}){
 }
 
 type Act=(entry:Entry,decision:string,reason:string,photo:string)=>Promise<void>;
-function RecordView({row,en,act,busy}:{row:Entry;en:boolean;act:Act;busy:boolean}){
+function RecordView({row,en,act,busy,publicMode}:{publicMode?:boolean;row:Entry;en:boolean;act:Act;busy:boolean}){
   const [decision,choose]=useState('');
   const [reason,explain]=useState('');
   const [photo,change]=useState('');
@@ -272,7 +273,7 @@ function RecordView({row,en,act,busy}:{row:Entry;en:boolean;act:Act;busy:boolean
   };
   const next:Record<string,string>={pending:'initial',initial:'incomplete',incomplete:'approved',submitted:'approved'};
   const phone=row.phone?.replace(/^00/,'').replace(/^0(?=1)/,'20').replace(/\D/g,'');
-  const actions=[...(next[row.status]?[...(row.photoVersion&&!row.incomplete&&!(row.ownerEntry&&['initial','incomplete'].includes(row.status))?[next[row.status]]:[]),'rejected','delete']:[]),
+  const actions=[...(next[row.status]?[...(row.photoVersion&&!row.incomplete&&!((row.ownerEntry||publicMode)&&['initial','incomplete'].includes(row.status))?[next[row.status]]:[]),'rejected','delete']:[]),
     ...(row.status==='rejected'?[]:['replace',...(row.photoVersion?['removePhoto']:[])])];
   return <article className="space-y-3 rounded-2xl border border-amber-900/20 bg-white p-4 text-neutral-900">
     <div className="flex flex-wrap items-start gap-4">
@@ -320,6 +321,8 @@ function RecordView({row,en,act,busy}:{row:Entry;en:boolean;act:Act;busy:boolean
 }
 
 export function Review({en,approved}:{en:boolean;approved:boolean}){
+  const [settings,configure]=useState<{active:boolean;mailReady:boolean;pushKey:string}>();
+  const [notice,report]=useState('');
   const [stage,select]=useState(approved?'approved':'pending');
   const [rows,set]=useState<Entry[]>([]);
   const [next,page]=useState('');
@@ -331,6 +334,7 @@ export function Review({en,approved}:{en:boolean;approved:boolean}){
     wait(true);fail(false);
     try{
       const data=await request(stageName,undefined,after);
+      configure({active:data.active,mailReady:data.mailReady,pushKey:data.pushKey});
       set(old=>after?[...old,...data.rows]:data.rows);page(data.next);warn(data.cleanup);
     }catch{fail(true)}finally{wait(false)}
   }
@@ -339,11 +343,32 @@ export function Review({en,approved}:{en:boolean;approved:boolean}){
     wait(true);fail(false);
     try{
       const result=await request('review',{id:row.id,revision:row.revision,expected:row.status==='expired'?'approved':row.status,decision,reason,photo,photoVersion:row.photoVersion});
+      report(result.delivery?deliveryText(result.delivery,en):decision==='initial'?t('تمت الموافقة دون إرسال تنبيهات في وضع التجربة','Approved without alerts in test mode'):'');
       if(result.cleanup)warn(true);
       await read();
     }catch{fail(true)}finally{wait(false)}
   };
   return <section className="space-y-4 py-4">
+    {!approved && settings && <div className="grid gap-3 rounded-2xl border border-amber-600 bg-amber-50 p-4 text-stone-900">
+      <strong>{t('استكمال البرونزية وتنبيهات الموافقة المبدئية','Bronze completion and approval alerts')}</strong>
+      <label className="flex items-center gap-3 font-bold">
+        <input type="checkbox" role="switch" disabled={busy} checked={settings.active} onChange={async e=>{
+          const active=e.target.checked;
+          if(active && !confirm(t('تفعيل الاستكمال للجميع وإرسال تنبيهات الموافقات الجديدة؟','Enable completion for all and notify newly approved applicants?')))return;
+          wait(true);report('');
+          try{await request('mode',{active});await read()}catch{fail(true)}finally{wait(false)}
+        }}/>
+        {settings.active?t('مفعّل للجميع','Live for all'):t('تجربة لحسابي فقط','Test on my account only')}
+      </label>
+      {!settings.mailReady && <small>{t('البريد متوقف لحين إعداد Resend','Email unavailable until Resend is configured')}</small>}
+      <Device en={en} pushKey={settings.pushKey}/>
+      <button className="rounded-xl bg-[#471225] p-3 text-white" disabled={busy} onClick={async()=>{
+        wait(true);report('');
+        try{report(deliveryText(await request('testDelivery',{}),en))}
+        catch(e:any){report(e.message==='429'?t('انتظر ٣٠ ثانية بين التجارب','Wait 30 seconds between tests'):t('تعذرت التجربة','Test failed'))}finally{wait(false)}
+      }}>{t('تجربة الإشعار والبريد لحسابي دون تغيير الطلب','Test my push and email without changing the request')}</button>
+      <p role="status">{notice}</p>
+    </div>}
     <nav className="flex flex-wrap gap-2">
       {!approved && [['pending','بانتظار المراجعة','Pending'],['initial','موافقة مبدئية','Preliminary'],['incomplete','بانتظار البيانات','Awaiting details'],['submitted','بانتظار الاعتماد النهائي','Final review'],['rejected','المرفوضة','Declined']].map(([id,ar,eng])=>
         <button key={id} disabled={busy} aria-pressed={stage===id} className="rounded-xl border p-3 aria-pressed:bg-[#471225] aria-pressed:text-white" onClick={()=>{select(id);set([]);page('');void read('',id)}}>{t(ar,eng)}</button>)}
@@ -354,7 +379,7 @@ export function Review({en,approved}:{en:boolean;approved:boolean}){
     {error && <p role="alert">{t('تعذر إتمام العملية. حدّث القائمة وتأكد من الحالة قبل إعادة المحاولة.','Could not complete the action. Refresh to check before retrying.')}</p>}
     {busy && <p role="status">…</p>}
     {!busy&&!error&&!rows.length&&<p>{t('لا توجد سجلات حاليًا','No records yet')}</p>}
-    {rows.map(row=><RecordView key={row.id+row.revision+stage+(row.photoVersion||'')} row={row} en={en} act={act} busy={busy}/>)}
+    {rows.map(row=><RecordView key={row.id+row.revision+stage+(row.photoVersion||'')} row={row} en={en} publicMode={settings?.active} act={act} busy={busy}/>)}
     {next && <button disabled={busy} onClick={()=>read(next)}>{t('المزيد','More')}</button>}
   </section>
 }
@@ -429,3 +454,39 @@ function FinishBronze({en,row,done}:{en:boolean;row:Entry;done:(v:Entry)=>void})
     <button className={gold+' w-full'} disabled={busy||!correct||!accept}>{busy?'…':t('إرسال البيانات للاعتماد النهائي','Submit for final approval')}</button>
   </form>
 }
+
+function deliveryText(result:{mail:string;notification:string},en:boolean){
+  const labels:Record<string,string>=en?{accepted:'Accepted by provider',unverified:'Verified email required',setup:'Not configured',device:'No device enabled'}:
+    {accepted:'قبلته خدمة الإرسال',unverified:'يلزم بريد موثّق',setup:'غير مهيأ',device:'لا يوجد جهاز مفعّل'};
+  const label=(key:string)=>labels[key]||(en?'Failed':'تعذر الإرسال');
+  return (en?'Push: ':'الإشعار: ')+label(result.notification)+(en?' · Email: ':' · البريد: ')+label(result.mail);
+}
+
+function Device({pushKey,en}:{pushKey:string;en:boolean}){
+  const [note,show]=useState('');
+  const [busy,setBusy]=useState(false);
+  async function change(remove:boolean){
+    setBusy(true);show('');
+    try{
+      if(!('Notification' in window) || !navigator.serviceWorker || !('PushManager' in window))throw Error();
+      if(!remove && await Notification.requestPermission()!=='granted'){
+        show(en?'Allow notifications in browser settings':'اسمح بالإشعارات من إعدادات المتصفح');return;
+      }
+      if(!await navigator.serviceWorker.getRegistration())await navigator.serviceWorker.register("/sw.js");
+      const reg=await navigator.serviceWorker.ready;
+      if(!reg?.active)throw Error();
+      let subscription=await reg.pushManager.getSubscription();
+      if(!remove && !subscription)subscription=await reg.pushManager.subscribe({userVisibleOnly:true,
+        applicationServerKey:Uint8Array.from(atob(pushKey.replace(/-/g,'+').replace(/_/g,'/')),c=>c.charCodeAt(0))});
+      if(subscription)await request('device',{subscription,en,remove});
+      show(remove?(en?'Disabled':'تم إيقاف إشعارات العضوية على الجهاز'):(en?'Device enabled':'تم تفعيل الجهاز'));
+    }catch{show(en?'Check browser support and reload':'تأكد من دعم المتصفح للإشعارات وأعد فتح الصفحة')}
+    finally{setBusy(false)}
+  }
+  return <div className="flex flex-wrap items-center gap-3 py-2 text-sm">
+    {pushKey?<><button type="button" className="font-bold underline" disabled={busy} onClick={()=>change(false)}>{en?'Enable membership alerts on this device':'تفعيل إشعارات العضوية على الجهاز ده'}</button>
+    <button type="button" disabled={busy} onClick={()=>change(true)}>{en?'Disable':'إيقاف'}</button></>:en?'Push unavailable':'الإشعارات غير متاحة'}
+    <span role="status">{note}</span>
+  </div>
+}
+export { request as bronzeRequest };
