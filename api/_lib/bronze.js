@@ -1,3 +1,6 @@
+function notices(row,kind,at=Date.now()){
+  return [{kind,at},...(row?.notices||[])].slice(0,20);
+}
 import {createHash as identityHash} from 'node:crypto';
 import {randomUUID} from 'node:crypto';
 import {clubOwnerEmail} from './clubClicks.js';
@@ -61,7 +64,7 @@ export async function bronze(req, res, db, actor, owner, service) {
       if(!row||!row.number||!(row.expiresAt>Date.now())||publicStatus(row).status!=='approved'||!row.photo?.public_id||!row.completion?.ar||!row.completion?.en||
         !['none','declined','revoked','changed'].includes(identityState(row))||req.body?.revision!==identityRevision(row))return false;
       const now=Date.now();
-      tx.update(self,{identityState:'pending',identityVerified:false,identityRequested:now,identityAt:now,identityReason:''});
+      tx.update(self,{notices:notices(row,'identityRequest'),identityState:'pending',identityVerified:false,identityRequested:now,identityAt:now,identityReason:''});
       tx.create(self.collection('identityHistory').doc(),{state:'pending',at:now,by:actor.uid});
       return true;
     });
@@ -69,9 +72,21 @@ export async function bronze(req, res, db, actor, owner, service) {
   }
   if(action==='device' && req.method==='POST'){
     if(!owner && !await enabled())return res.status(403).end();
+    const admin=req.body?.admin===true;
+    if(admin&&!owner)return res.status(403).end();
+    if(!owner&&!(await self.get()).exists)return res.status(403).end();
     if(!await bindDevice(root,actor.uid,req.body))return res.status(400).end();
-    if(owner&&!req.body.remove){
-      const delivery=await deliver(root,service,actor.uid,true,'',{subscription:req.body.subscription,en:req.body.en===true});
+    if(req.body.test===true&&!req.body.remove){
+      const lock=root.collection('eliteTestLimits').doc(actor.uid);
+      const allowed=await db.runTransaction(async tx=>{
+        const now=Date.now();
+        if(now-((await tx.get(lock)).data()?.at||0)<30000)return false;
+        const row=admin?null:(await tx.get(self)).data();
+        if(row)tx.update(self,{notices:notices(row,'test',now)});
+        tx.set(lock,{at:now});return true;
+      });
+      if(!allowed)return res.status(429).end();
+      const delivery=await deliver(root,service,actor.uid,true,admin?'adminTest':'test',{subscription:req.body.subscription,en:req.body.en===true,binding:req.body.binding});
       return res.json({ok:true,delivery});
     }
     return res.json({ok:true});
@@ -101,7 +116,11 @@ export async function bronze(req, res, db, actor, owner, service) {
     if(active && row?.status==='approved' && row.tier==='bronze' && row.number){
       status.card={identityState:identityState(row),identityRevision:identityRevision(row),identityVerified:identityState(row)==='verified',ar:row.completion?.ar||row.name,en:row.completion?.en||'',joined:row.reviewedAt,photo:!!row.photo?.public_id,key:row.cardKey||''};
     }
-    if(active)status.pushKey=deliverySettings().pushKey;
+    if(active){
+      status.pushKey=deliverySettings().pushKey;
+      status.notices=row?.notices||[];
+      status.pilotOwner=owner;
+    }
     if(active && row?.tier==='bronze' && ['initial','incomplete'].includes(row.status)) {
       return res.json({...status,canFinish:true,revision:revision(row),name:row.name});
     }
@@ -120,7 +139,7 @@ export async function bronze(req, res, db, actor, owner, service) {
          !complete(row) || data.revision!==revision(row) || row.completion)return false;
       const now=Date.now();
       const completion={...fields,correct:true,accept:true,version,acceptedAt:now,acceptedBy:actor.uid};
-      tx.update(self,{completion,status:'submitted',updatedAt:now});
+      tx.update(self,{notices:notices(row,'submitted'),completion,status:'submitted',updatedAt:now});
       tx.create(self.collection('charterHistory').doc(),{...completion,terms:terms.map(([ar,en])=>({ar,en}))});
       return true;
     });
@@ -141,7 +160,7 @@ export async function bronze(req, res, db, actor, owner, service) {
       const current=(await tx.get(self)).data();
       if(!same(current))throw Error('Stale');
       const now=Date.now();
-      const row={...fields,photo,status:'pending',createdAt:current?.createdAt??now,tier:'bronze'};
+      const row={...fields,notices:notices(current,'pending'),photo,status:'pending',createdAt:current?.createdAt??now,tier:'bronze'};
       if(current){
         row.updatedAt=Math.max(now,(current.updatedAt||current.createdAt||0)+1);
         if(job)queue(tx,root,current.photo?.public_id);
@@ -200,12 +219,12 @@ export async function bronze(req, res, db, actor, owner, service) {
       if(target==='held'&&before==='held')return false;
       if(target==='verified'&&(!row.photo?.public_id||!row.completion?.ar||!row.completion?.en||row.expiresAt<=Date.now()))return false;
       const now=Date.now(),key=identityKey(row);
-      tx.update(ref,{identityState:target,identityVerified:target==='verified',identityKey:key,identityAt:now,identityReason:note});
+      tx.update(ref,{notices:notices(row,target==='verified'?'identity':target),identityState:target,identityVerified:target==='verified',identityKey:key,identityAt:now,identityReason:note});
       tx.create(ref.collection('identityHistory').doc(),{state:target,at:now,by:actor.uid,reason:note,key});
       return true;
     });
     if(!ok)return res.status(409).end();
-    const delivery=target==='verified'?await deliver(root,service,id,false,'identity').catch(()=>({mail:'failed',notification:'failed'})):null;
+    const delivery=await deliver(root,service,id,false,target==='verified'?'identity':target).catch(()=>({mail:'failed',notification:'failed'}));
     return res.json({ok:true,delivery});
   }
   if(action!=='review')return res.status(400).end();
@@ -224,7 +243,7 @@ export async function bronze(req, res, db, actor, owner, service) {
     }
     if(['removePhoto','replace'].includes(decision) && (open||row.status==='approved')){
       queue(tx,root,row.photo?.public_id);
-      tx.update(ref,{photo,...(row.identityState==='verified'?{identityVerified:false,identityState:'changed',identityAt:Date.now()}:{})});
+      tx.update(ref,{notices:notices(row,decision),photo,...(row.identityState==='verified'?{identityVerified:false,identityState:'changed',identityAt:Date.now()}:{})});
       if(job)tx.delete(job);
       return publicStatus(row);
     }
@@ -234,7 +253,7 @@ export async function bronze(req, res, db, actor, owner, service) {
         row.completion?.correct!==true||row.completion?.accept!==true))throw Error('Stale');
     if(!open || (decision!=='rejected' && (decision!==next[row.status] || !complete(row))))throw Error('Stale');
     const reviewedAt=Date.now();
-    const update={status:decision,reviewedAt,reviewedBy:actor.uid};
+    const update={notices:notices(row,decision),status:decision,reviewedAt,reviewedBy:actor.uid};
     if(decision==='rejected'){
       update.reason=reasonText;
       update.photo=null;
@@ -262,7 +281,7 @@ export async function bronze(req, res, db, actor, owner, service) {
     }else result=await review();
     const cleanup=['delete','replace','rejected','removePhoto'].includes(decision)
       ? await retryPhotos(root,obsolete).catch(()=>true) : false;
-    const delivery=['initial','approved'].includes(decision) && (id===actor.uid || await enabled().catch(()=>false))
+    const delivery=decision!=='delete' && (id===actor.uid || await enabled().catch(()=>false))
       ? await deliver(root,service,id,false,decision) : null;
     return res.json({...result,cleanup,delivery});
   } catch(e) {

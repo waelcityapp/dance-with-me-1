@@ -175,9 +175,20 @@ self.addEventListener('push', (event) => {
     })());
     return;
   }
-  if(payload.elite) event.waitUntil(clients.matchAll({type:'window'}).then(windows=>{
-    for(const page of windows)page.postMessage({type:'ELITE_STATUS_CHANGED'});
-  }));
+  if(payload.elite){
+    event.waitUntil((async()=>{
+      const cache=await caches.open('cityeve-elite-private');
+      const record=await (await cache.match(payload.eliteAdmin?'/__elite_admin__':'/__elite_member__'))?.json();
+      if(!record?.binding||record.binding!==payload.eliteBinding)return;
+      const en=payload.lang==='en';
+      await showNotificationOnce('CityEve Elite',{
+        body:payload.body,icon:payload.icon,badge:payload.badge,tag:payload.tag,lang:payload.lang,
+        data:{url:payload.url},actions:[{action:'open',title:payload.eliteAdmin?(en?'Review':'مراجعة الطلبات'):(en?'Open membership':'فتح العضوية')}]
+      });
+      if(!payload.eliteAdmin)for(const page of await clients.matchAll({type:'window'}))page.postMessage({type:'ELITE_STATUS_CHANGED'});
+    })());
+    return;
+  }
   const notificationOptions = {
     body: payload.body,
     icon: payload.icon || 'https://res.cloudinary.com/dynasmcaj/image/upload/fbyjfjq8equle5pl7kwz.png',
@@ -193,7 +204,7 @@ self.addEventListener('push', (event) => {
       eventId: payload.eventId
     },
     actions: [
-      { action: 'open', title: payload.elite ? (payload.lang==='en'?'Open membership':'فتح العضوية') : payload.lang === 'en' ? 'Open ad 🎟️' : 'فتح الإعلان 🎟️' },
+      { action: 'open', title: payload.lang === 'en' ? 'Open ad 🎟️' : 'فتح الإعلان 🎟️' },
       { action: 'close', title: payload.lang === 'en' ? 'Close ✕' : 'إغلاق ✕' }
     ]
   };

@@ -1,3 +1,5 @@
+import {deviceAction,registered,optedOut} from './eliteDevice';
+import {eliteNotices} from '../shared/eliteNotices.js';
 import { BronzePass, identityLabel } from './BronzePass';
 import { choices, terms, validate, version } from '../shared/bronzeCharter.js';
 import { bronzeFields, parties } from '../shared/bronzeFields.js';
@@ -5,7 +7,7 @@ import { useState, useEffect } from 'react';
 import { onAuthStateChanged } from 'firebase/auth';
 import { auth } from './lib/firebase';
 
-type Entry = {identityRevision?:string;identityState?:string;identityAt?:number;identityReason?:string;identityRequested?:number;reviewedAt?:number;card?:{identityRevision?:string;identityState?:string;identityVerified?:boolean;ar:string;en:string;joined:number;photo:boolean;key:string};delivery?:{mail:string;notification:string};pushKey?:string;ownerEntry?:boolean;canFinish?:boolean;completion?:Completion;updatedAt?:number;revision?:string;submitted?:boolean;hasPhoto?:boolean;incomplete?:boolean;approxAge?:number;gender?:string;governorate?:string;area?:string;interests?:string[];createdAt:number;reason?:string;photoVersion?:string;id:string; name:string; phone:string; status:string; number?:number; expiresAt?:number};
+type Entry = {pilotOwner?:boolean;first?:boolean;notices?:{kind:string;at:number}[];identityRevision?:string;identityState?:string;identityAt?:number;identityReason?:string;identityRequested?:number;reviewedAt?:number;card?:{identityRevision?:string;identityState?:string;identityVerified?:boolean;ar:string;en:string;joined:number;photo:boolean;key:string};delivery?:{mail:string;notification:string};pushKey?:string;ownerEntry?:boolean;canFinish?:boolean;completion?:Completion;updatedAt?:number;revision?:string;submitted?:boolean;hasPhoto?:boolean;incomplete?:boolean;approxAge?:number;gender?:string;governorate?:string;area?:string;interests?:string[];createdAt:number;reason?:string;photoVersion?:string;id:string; name:string; phone:string; status:string; number?:number; expiresAt?:number};
 async function request(action:string, body?:object, after='') {
   const user = auth.currentUser;
   if (!user) throw Error('401');
@@ -130,14 +132,19 @@ export function Apply({en}:{en:boolean}) {
   const [draft,edit]=useState(emptyDraft);
   const [uid,identify]=useState('');
   const [row,set]=useState<Entry>();
+  const settingsView=new URLSearchParams(location.search).get('alerts')==='1';
   useEffect(()=>{
-    if(row?.status!=='submitted'&&!row?.card)return;
-    const refresh=()=>{if(auth.currentUser?.uid===uid)request('status').then(x=>{if(x.status!=='submitted')set(prev=>prev?.card&&prev.card.identityRevision===x.card?.identityRevision&&prev.status===x.status?prev:x)}).catch(()=>{})};
+    if(row?.pushKey&&row.status!=='new'&&auth.currentUser?.uid===uid)
+      void deviceAction(en,'auto','member').catch(()=>{});
+  },[row?.pushKey,row?.status,uid,en]);
+  useEffect(()=>{
+    if(!row||row.status==='new'||editing)return;
+    const refresh=()=>{if(auth.currentUser?.uid===uid)request('status').then(x=>{set(prev=>prev?.status===x.status&&prev?.notices?.[0]?.at===x.notices?.[0]?.at&&prev?.card?.identityRevision===x.card?.identityRevision?prev:x)}).catch(()=>{})};
     const changed=(event:MessageEvent)=>{if(event.data?.type==='ELITE_STATUS_CHANGED')refresh()};
     navigator.serviceWorker?.addEventListener('message',changed);
     window.addEventListener('focus',refresh);
     return ()=>{window.removeEventListener('focus',refresh);navigator.serviceWorker?.removeEventListener('message',changed)};
-  },[row?.status,uid]);
+  },[row?.status,uid,editing]);
   const [busy,wait]=useState(false);
   const [error,fail]=useState('');
   const [guest,login]=useState(false);
@@ -173,6 +180,14 @@ export function Apply({en}:{en:boolean}) {
     });
     return ()=>{current=false;stop()};
   },[]);
+  if(settingsView&&row)return <main dir={en?'ltr':'rtl'} className="min-h-dvh bg-[#faf6ef] px-4 py-10 text-[#431522] dark:bg-[#210912] dark:text-white">
+    <section className="mx-auto max-w-xl space-y-5 rounded-2xl border border-amber-600/40 bg-white p-6 dark:bg-[#391323]">
+      <a className="underline" href={'/elite?view=bronze-application&lang='+(en?'en':'ar')}>{en?'My membership':'عضويتي'}</a>
+      <h1 className="text-2xl font-bold">{en?'Membership notifications':'إشعارات العضوية'}</h1>
+      {row.pushKey&&row.status!=='new'?<Device key={uid} en={en} pushKey={row.pushKey} owner={row.pilotOwner} refresh={()=>request("status").then(set).catch(()=>{})}/>:<p>{row.status==='new'?(en?'Available after applying for membership.':'متاحة بعد تقديم طلب العضوية.'):(en?'Device alerts are currently unavailable.':'تنبيهات الجهاز غير متاحة حاليًا.')}</p>}
+      <Inbox row={row} en={en}/>
+    </section>
+  </main>;
   if(row?.card && new URLSearchParams(location.search).get('identity')==='1')return <IdentityRequest key={uid} row={row} en={en}/>;
   const field='mt-2 block w-full rounded-xl border border-neutral-300 bg-white p-3 text-base text-neutral-950 focus:outline-amber-600 aria-invalid:border-red-500';
   return <main className="min-h-dvh bg-[#f9f5f0] px-4 py-8 text-[#421b0e] dark:bg-[#210912] dark:text-white">
@@ -180,7 +195,7 @@ export function Apply({en}:{en:boolean}) {
       <a className="underline underline-offset-4" href={'/elite?lang='+(en?'en':'ar')+(row?.card?'#individuals':'#membership')}>{row?.card?(en?'Back to partner directory':'العودة إلى دليل الشركاء'):en?'Back to memberships':'العودة إلى العضويات'}</a>
       <h1 className="mt-8 text-2xl font-bold">{row?.card?(en?'My CityEve Elite membership':'عضويتي في CityEve Elite'):en?'Bronze membership application':'طلب العضوية البرونزية'}</h1>
       {!row?.card && <p className="my-4">{en?'One year free from approval. No automatic charges.':'سنة مجانًا من تاريخ موافقة الإدارة، بدون خصم تلقائي.'}</p>}
-      {!guest && row?.pushKey && <Device en={en} pushKey={row.pushKey}/>}
+
       {row?.delivery&&<p role="status">{deliveryText(row.delivery,en)}</p>}
       {row?.card ? <BronzePass key={uid} card={row.card} number={row.number!} expires={row.expiresAt!} en={en} loadPhoto={()=>request('myPhoto',{})}/> : guest ? <a className="underline" href={signin}>{en?'Sign in to apply':'سجّل الدخول لتقديم الطلب'}</a>
       : row && (row.status==='new'||(row.status==='pending' && editing)) ? <form noValidate className="grid gap-6 rounded-2xl border border-amber-700/30 bg-white p-5 dark:bg-[#37101d] sm:p-8" onSubmit={async e=>{
@@ -197,7 +212,7 @@ export function Apply({en}:{en:boolean}) {
           const result=await request('apply',{...fields,photo,revision:row.revision});
           if(!result.submitted)throw Error('409');
           if(auth.currentUser?.uid!==uid)return;
-          saveDraft(uid); setPhoto(""); edit({...emptyDraft,...result.fields,revision:result.revision}); changeMode(false); set({...result,pushKey:row.pushKey});
+          saveDraft(uid); setPhoto(""); edit({...emptyDraft,...result.fields,revision:result.revision}); changeMode(false); set({...result,pushKey:row.pushKey,first:row.status==='new',...(row.pushKey?{notices:[{kind:'pending',at:Date.now()},...(row.notices||[])].slice(0,20)}:{})});
         } catch(e:any){
           if(auth.currentUser?.uid!==uid)return;
           if(e.fields)mark(e.fields);else fail(e.message || 'unknown')
@@ -242,6 +257,8 @@ export function Apply({en}:{en:boolean}) {
         <button type="button" className="font-bold underline" onClick={()=>changeMode(true)}>{en?'Review or edit application':'مراجعة وتعديل الطلب'}</button>
         <p>{en?'We’ll complete the remaining details after preliminary approval.':'يتم استكمال باقي البيانات بعد الموافقة المبدئية.'}</p>
       </section> : row?.canFinish ? <FinishBronze key={uid} row={row} en={en} done={set}/> : row ? <p role="status">{details(row,en)}</p> : !error && '…'}
+      {row?.first&&row.status==='pending'&&row.pushKey&&!optedOut(uid)&&<Device prompt en={en} pushKey={row.pushKey}/>}
+      {row?.notices&&row.status!=='new'&&<Inbox en={en} row={row}/>}
       {error && <div role="alert" className="mt-4 text-red-700 dark:text-red-200">{message(error)}{' '}
         {error==='401'?<a href={signin} className="underline">{en?'Sign in':'تسجيل الدخول'}</a>:!row&&<button className="underline" onClick={()=>location.reload()}>{en?'Retry':'إعادة المحاولة'}</button>}
       </div>}
@@ -386,12 +403,7 @@ export function Review({en,approved,identity=false}:{en:boolean;approved:boolean
         {settings.active?t('مفعّل للجميع','Live for all'):t('تجربة لحسابي فقط','Test on my account only')}
       </label>
       {!settings.mailReady && <small>{t('البريد متوقف لحين إعداد Resend','Email unavailable until Resend is configured')}</small>}
-      <Device en={en} pushKey={settings.pushKey}/>
-      <button className="rounded-xl bg-[#471225] p-3 text-white" disabled={busy} onClick={async()=>{
-        wait(true);report('');
-        try{report(deliveryText(await request('testDelivery',{}),en))}
-        catch(e:any){report(e.message==='429'?t('انتظر ٣٠ ثانية بين التجارب','Wait 30 seconds between tests'):t('تعذرت التجربة','Test failed'))}finally{wait(false)}
-      }}>{t('تجربة الإشعار والبريد لحسابي دون تغيير الطلب','Test my push and email without changing the request')}</button>
+      <Device admin en={en} pushKey={settings.pushKey}/>
       <p role="status">{notice}</p>
     </div>}
     <nav className="flex flex-wrap gap-2">
@@ -451,7 +463,7 @@ function FinishBronze({en,row,done}:{en:boolean;row:Entry;done:(v:Entry)=>void})
     fail('');wait(true);
     try{
       const result=await request('finish',{...values,correct,accept,version,revision:row.revision});
-      done(result);
+      done({...result,pushKey:row.pushKey,notices:[{kind:'submitted',at:Date.now()},...(row.notices||[])].slice(0,20)});
     }catch(e:any){
       fail(e.message==='409'?t('تغيّرت حالة الطلب أو نقصت بياناته. حدّث الصفحة وراجع الطلب.','Request changed or incomplete. Refresh and check the application.'):t('لم نتمكن من تأكيد الحفظ. راجع حالة الطلب قبل المحاولة مجددًا.','Save not confirmed. Check your status before retrying.'));
     }finally{wait(false)}
@@ -493,35 +505,64 @@ function deliveryText(result:{mail:string;notification:string},en:boolean){
   return (en?'Push: ':'الإشعار: ')+label(result.notification)+(result.mail==='skip'?'':(en?' · Email: ':' · البريد: ')+label(result.mail));
 }
 
-function Device({pushKey,en}:{pushKey:string;en:boolean}){
+function Inbox({en,row}:{en:boolean;row:Entry}){
+  return <section className="mx-auto mt-6 max-w-xl rounded-2xl border border-amber-700/30 bg-white p-4 dark:bg-[#37101d]">
+    <h2 className="font-bold">{en?'My membership alerts':'تنبيهات عضويتي'}</h2>
+    {!row.notices?.length&&<p className="mt-2 text-sm">{en?'No new alerts yet.':'مفيش تنبيهات جديدة حاليًا.'}</p>}
+    <ol className="divide-y divide-amber-700/20">{row.notices?.map(({kind,at},i)=><li className="py-3" key={at+'-'+i}>
+      <p>{(eliteNotices as Record<string,string[]>)[kind]?.[en?1:0]}</p>
+      <time className="text-xs opacity-75">{new Date(at).toLocaleString(en?'en-GB':'ar-EG',{timeZone:'Africa/Cairo'})}</time>
+    </li>)}</ol>
+  </section>
+}
+function Device({pushKey,en,admin=false,prompt=false,owner,refresh}:{owner?:boolean;refresh?:()=>void;pushKey:string;en:boolean;admin?:boolean;prompt?:boolean}){
+  const t=(ar:string,eng:string)=>en?eng:ar;
   const [note,show]=useState('');
-  const [busy,setBusy]=useState(false);
-  async function change(remove:boolean){
-    setBusy(true);show('');
+  const [busy,wait]=useState(false);
+  const [active,set]=useState<boolean>();
+  const [dismissed,hide]=useState(false);
+  useEffect(()=>{
+    let live=true;
+    const uid=auth.currentUser?.uid||'';
+    async function check(){
+      if(!admin&&'Notification' in window&&Notification.permission==='granted')await deviceAction(en,'auto','member').catch(()=>{});
+      const on=await registered(uid,admin).catch(()=>false);
+      if(live)set(on);
+    }
+    void check();
+    return ()=>{live=false};
+  },[en,admin]);
+  async function change(action:'enable'|'disable'|'test'){
+    wait(true);show('');
     try{
-      if(!('Notification' in window) || !navigator.serviceWorker || !('PushManager' in window))throw Error();
-      if(!remove && await Notification.requestPermission()!=='granted'){
-        show(en?'Allow notifications in browser settings':'اسمح بالإشعارات من إعدادات المتصفح');return;
-      }
-      if(!await navigator.serviceWorker.getRegistration())await navigator.serviceWorker.register("/sw.js");
-      const reg=await navigator.serviceWorker.ready;
-      if(!reg?.active)throw Error();
-      let subscription=await reg.pushManager.getSubscription();
-      if(!remove && !subscription)subscription=await reg.pushManager.subscribe({userVisibleOnly:true,
-        applicationServerKey:Uint8Array.from(atob(pushKey.replace(/-/g,'+').replace(/_/g,'/')),c=>c.charCodeAt(0))});
-      if(subscription){
-        const result=await request('device',{subscription,en,remove});
-        if(result.delivery){show((en?'Device registered. Test · ':'تم تسجيل الجهاز. نتيجة التجربة · ')+deliveryText(result.delivery,en));return}
-      }
-      show(remove?(en?'Disabled':'تم إيقاف إشعارات العضوية على الجهاز'):(en?'Device enabled':'تم تفعيل الجهاز'));
-    }catch{show(en?'Check browser support and reload':'تأكد من دعم المتصفح للإشعارات وأعد فتح الصفحة')}
-    finally{setBusy(false)}
+      const result=await deviceAction(en,action,pushKey,admin);
+      set(action!=='disable');
+      if(result?.delivery){show(deliveryText(result.delivery,en));refresh?.()}
+      if(prompt)hide(true);
+    }catch(e:any){
+      show(e.message==='429'?t('انتظر ٣٠ ثانية بين التجارب','Wait 30 seconds between tests'):
+        e.message==='permission'?t('اسمح بالإشعارات من إعدادات المتصفح.','Allow notifications in browser settings.'):
+        e.message==='unsupported'?t('المتصفح لا يدعم إشعارات الجهاز.','This browser does not support push.'):
+        t('تعذّر تحديث إعدادات الجهاز. راجع الاتصال والأذونات.','Could not update the device. Check permissions and connection.'));
+    }finally{wait(false)}
   }
-  return <div className="flex flex-wrap items-center gap-3 py-2 text-sm">
-    {pushKey?<><button type="button" className="font-bold underline" disabled={busy} onClick={()=>change(false)}>{en?'Enable membership alerts on this device':'تفعيل إشعارات العضوية على الجهاز ده'}</button>
-    <button type="button" disabled={busy} onClick={()=>change(true)}>{en?'Disable':'إيقاف'}</button></>:en?'Push unavailable':'الإشعارات غير متاحة'}
-    <span role="status">{note}</span>
-  </div>
+  if(prompt&&(dismissed||active!==false))return null;
+  return <section className="my-4 space-y-3 rounded-xl border border-amber-600/40 p-4">
+    <strong>{admin?t('تنبيهات الإدارة لطلبات العضوية','Admin alerts for membership submissions'):prompt?t('تحب نبلّغك بنتيجة طلبك على الجهاز ده؟','Get application updates on this device?'):t('تنبيهات العضوية على هذا الجهاز','Membership alerts on this device')}</strong>
+    {!prompt&&<p role="status">{active===undefined?'…':active?t('مفعّلة','Enabled'):t('متوقفة','Off')}</p>}
+    {!admin&&<p className="text-sm">{t('تنبيهاتك محفوظة في «عضويتي» حتى لو أوقفت إشعارات الجهاز.','Updates stay in My membership even when device alerts are off.')}</p>}
+    <div className="flex flex-wrap gap-3">
+      <button type="button" className="rounded-xl bg-[#471225] px-4 py-2 font-bold text-white ring-1 ring-amber-500" disabled={busy||active===undefined||!pushKey} onClick={()=>change(active?'disable':'enable')}>{active?t('إيقاف','Disable'):t('تفعيل الإشعارات','Enable notifications')}</button>
+      {owner&&active&&<button type="button" className="underline" disabled={busy} onClick={async()=>{
+        wait(true);
+        try{show(deliveryText(await request('testDelivery',{}),en))}
+        catch(e:any){show(e.message==='429'?t('انتظر ٣٠ ثانية بين التجارب','Wait 30 seconds between tests'):t('تعذرت التجربة','Test failed'))}finally{wait(false)}
+      }}>{t('اختبار البريد وكل أجهزتي','Test email and all my devices')}</button>}
+      {prompt&&<button type="button" disabled={busy} onClick={()=>hide(true)}>{t('لاحقًا','Later')}</button>}
+      {active&&<button type="button" className="rounded-xl border border-amber-600 px-3 py-2" disabled={busy} onClick={()=>change('test')}>{t('إرسال إشعار تجريبي','Send test notification')}</button>}
+    </div>
+    <p role="status">{busy?'…':note}</p>
+  </section>
 }
 export { request as bronzeRequest };
 
