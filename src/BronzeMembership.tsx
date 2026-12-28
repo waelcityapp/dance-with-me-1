@@ -1,9 +1,10 @@
+import { choices, terms, validate, version } from '../shared/bronzeCharter.js';
 import { bronzeFields, parties } from '../shared/bronzeFields.js';
 import { useState, useEffect } from 'react';
 import { onAuthStateChanged } from 'firebase/auth';
 import { auth } from './lib/firebase';
 
-type Entry = {updatedAt?:number;revision?:string;submitted?:boolean;hasPhoto?:boolean;incomplete?:boolean;approxAge?:number;gender?:string;governorate?:string;area?:string;interests?:string[];createdAt:number;reason?:string;photoVersion?:string;id:string; name:string; phone:string; status:string; number?:number; expiresAt?:number};
+type Entry = {ownerEntry?:boolean;canFinish?:boolean;completion?:Completion;updatedAt?:number;revision?:string;submitted?:boolean;hasPhoto?:boolean;incomplete?:boolean;approxAge?:number;gender?:string;governorate?:string;area?:string;interests?:string[];createdAt:number;reason?:string;photoVersion?:string;id:string; name:string; phone:string; status:string; number?:number; expiresAt?:number};
 async function request(action:string, body?:object, after='') {
   const user = auth.currentUser;
   if (!user) throw Error('401');
@@ -21,6 +22,7 @@ async function request(action:string, body?:object, after='') {
 }
 
 function details(row:Entry,en:boolean) {
+  if(row.status==='submitted')return en?'Details and charter saved. Awaiting final approval.':'تم حفظ البيانات والموافقة على الميثاق. طلبك بانتظار الاعتماد النهائي.';
   if(row.status==='initial')return en?'Preliminary approval granted':'تمت الموافقة المبدئية';
   if(row.status==='incomplete')return en?'Awaiting remaining details':'في انتظار استكمال البيانات';
   if (row.status==='pending') return en?'Application awaiting approval':'طلبك في انتظار موافقة الإدارة';
@@ -227,7 +229,7 @@ export function Apply({en}:{en:boolean}) {
         {row.submitted && <p>{en?'Expect a call within 48 hours.':'توقّع اتصالًا من مسؤول العضويات خلال 48 ساعة.'}</p>}
         <button type="button" className="font-bold underline" onClick={()=>changeMode(true)}>{en?'Review or edit application':'مراجعة وتعديل الطلب'}</button>
         <p>{en?'We’ll complete the remaining details after preliminary approval.':'يتم استكمال باقي البيانات بعد الموافقة المبدئية.'}</p>
-      </section> : row ? <p role="status">{details(row,en)}</p> : !error && '…'}
+      </section> : row?.canFinish ? <FinishBronze key={uid} row={row} en={en} done={set}/> : row ? <p role="status">{details(row,en)}</p> : !error && '…'}
       {error && <div role="alert" className="mt-4 text-red-700 dark:text-red-200">{message(error)}{' '}
         {error==='401'?<a href={signin} className="underline">{en?'Sign in':'تسجيل الدخول'}</a>:!row&&<button className="underline" onClick={()=>location.reload()}>{en?'Retry':'إعادة المحاولة'}</button>}
       </div>}
@@ -268,9 +270,9 @@ function RecordView({row,en,act,busy}:{row:Entry;en:boolean;act:Act;busy:boolean
     rejected:t('رفض وحذف الصورة','Decline and remove photo'),replace:t('رفع صورة بديلة','Replace photo'),
     removePhoto:t('حذف الصورة فقط','Remove photo only'),delete:t('حذف الطلب والصورة نهائيًا','Delete application and photo permanently')
   };
-  const next:Record<string,string>={pending:'initial',initial:'incomplete',incomplete:'approved'};
+  const next:Record<string,string>={pending:'initial',initial:'incomplete',incomplete:'approved',submitted:'approved'};
   const phone=row.phone?.replace(/^00/,'').replace(/^0(?=1)/,'20').replace(/\D/g,'');
-  const actions=[...(next[row.status]?[...(row.photoVersion&&!row.incomplete?[next[row.status]]:[]),'rejected','delete']:[]),
+  const actions=[...(next[row.status]?[...(row.photoVersion&&!row.incomplete&&!(row.ownerEntry&&['initial','incomplete'].includes(row.status))?[next[row.status]]:[]),'rejected','delete']:[]),
     ...(row.status==='rejected'?[]:['replace',...(row.photoVersion?['removePhoto']:[])])];
   return <article className="space-y-3 rounded-2xl border border-amber-900/20 bg-white p-4 text-neutral-900">
     <div className="flex flex-wrap items-start gap-4">
@@ -291,6 +293,15 @@ function RecordView({row,en,act,busy}:{row:Entry;en:boolean;act:Act;busy:boolean
     <p>{row.gender==='male'?t('ذكر','Male'):row.gender==='female'?t('أنثى','Female'):'—'} · {t('السن التقريبي ','Approximate age ')}{row.approxAge ?? '—'}</p>
     <p className="break-words">{row.governorate} · {row.area}</p>
     <p>{t('الحفلات المفضلة','Favorite parties')} · {parties.filter(p=>row.interests?.includes(p[0])).map(p=>p[en?2:1]).join(en?', ':'، ')||'—'}</p>
+    {row.ownerEntry && ['initial','incomplete'].includes(row.status) && <a className="block font-bold underline" href={'/elite?view=bronze-application&lang='+(en?'en':'ar')}>{t('استكمال بيانات عضويتي','Complete my membership')}</a>}
+    {row.completion && <section className="rounded-xl bg-stone-100 p-4 leading-7">
+      <h4 className="font-bold">{t('بيانات الاستكمال','Submitted details')}</h4>
+      <p>{row.completion.ar} · <bdi>{row.completion.en}</bdi></p>
+      <p>{t('الجنسية','Nationality')} · {row.completion.country}</p>
+      <p>{t('المهنة','Occupation')} · {row.completion.job||'—'}</p>
+      <p>{t('الحالة الاجتماعية','Marital status')} · {choices[row.completion.social as keyof typeof choices]?.[en?1:0]}</p>
+      <p>{t('إقرار بصحة البيانات وقبول الميثاق، إصدار ','Details confirmed and charter accepted, version ')}{row.completion.version} · {new Date(row.completion.acceptedAt).toLocaleString(en?'en-GB':'ar-EG',{timeZone:'Africa/Cairo'})}</p>
+    </section>}
     {row.reason && <p className="break-words text-red-800">{t('سبب الرفض','Reason')} · {row.reason}</p>}
     <fieldset disabled={busy} className="flex flex-wrap gap-2">
       {actions.map(a=><button key={a} onClick={()=>{choose(a);change('');explain('')}} className={'rounded-lg border p-2 text-sm font-semibold '+(['delete','removePhoto','rejected'].includes(a)?'text-red-800':'text-green-900')}>{options[a]}</button>)}
@@ -334,7 +345,7 @@ export function Review({en,approved}:{en:boolean;approved:boolean}){
   };
   return <section className="space-y-4 py-4">
     <nav className="flex flex-wrap gap-2">
-      {!approved && [['pending','بانتظار المراجعة','Pending'],['initial','موافقة مبدئية','Preliminary'],['incomplete','بانتظار البيانات','Awaiting details'],['rejected','المرفوضة','Declined']].map(([id,ar,eng])=>
+      {!approved && [['pending','بانتظار المراجعة','Pending'],['initial','موافقة مبدئية','Preliminary'],['incomplete','بانتظار البيانات','Awaiting details'],['submitted','بانتظار الاعتماد النهائي','Final review'],['rejected','المرفوضة','Declined']].map(([id,ar,eng])=>
         <button key={id} disabled={busy} aria-pressed={stage===id} className="rounded-xl border p-3 aria-pressed:bg-[#471225] aria-pressed:text-white" onClick={()=>{select(id);set([]);page('');void read('',id)}}>{t(ar,eng)}</button>)}
       <button disabled={busy} className="underline" onClick={()=>read()}>{t('تحديث','Refresh')}</button>
     </nav>
@@ -346,4 +357,75 @@ export function Review({en,approved}:{en:boolean;approved:boolean}){
     {rows.map(row=><RecordView key={row.id+row.revision+stage+(row.photoVersion||'')} row={row} en={en} act={act} busy={busy}/>)}
     {next && <button disabled={busy} onClick={()=>read(next)}>{t('المزيد','More')}</button>}
   </section>
+}
+
+type Completion={ar:string;en:string;country:string;social:string;job:string;version:string;acceptedAt:number};
+function FinishBronze({en,row,done}:{en:boolean;row:Entry;done:(v:Entry)=>void}){
+  const t=(ar:string,english:string)=>en?english:ar;
+  const [open,show]=useState(false);
+  const [busy,wait]=useState(false);
+  const [error,fail]=useState('');
+  const [correct,confirm]=useState(false);
+  const [accept,agree]=useState(false);
+  const controls='mt-2 block w-full rounded-xl border border-stone-300 bg-white p-3 text-base text-neutral-950';
+  const gold='rounded-xl bg-amber-200 px-5 py-3 font-bold text-[#421b0e] disabled:opacity-50';
+  const fields=[
+    ['ar','الاسم الثنائي بالعربي','Two-part name in Arabic'],
+    ['en','الاسم الثنائي بالإنجليزي','Two-part name in English'],
+    ['country','الجنسية','Nationality'],
+    ['job','المهنة أو مجال العمل (اختياري)','Occupation or field (optional)']
+  ];
+  if(!open)return <section className="space-y-4 rounded-2xl border border-amber-600/50 p-5">
+    <h2 className="text-xl font-bold">{details(row,en)}</h2>
+    <p>{t('استكمل بياناتك واقرأ الميثاق قبل إرسال طلبك للاعتماد النهائي.','Complete your details and read the charter before final review.')}</p>
+    <button type="button" className={gold} onClick={()=>show(true)}>{t('استكمال بيانات العضوية','Complete membership details')}</button>
+  </section>;
+  return <form className="space-y-6 rounded-2xl border border-amber-600/40 bg-white p-4 dark:bg-[#37101d] sm:p-7" onSubmit={async e=>{
+    e.preventDefault();
+    if(!correct||!accept||busy)return;
+    const form=e.currentTarget;
+    const {fields:values,errors}=validate(Object.fromEntries(new FormData(form)));
+    if(errors.length){
+      const key=errors[0];
+      fail(key==='ar'?t('اكتب اسمين بالعربي بينهما مسافة.','Enter two Arabic names separated by a space.'):
+        key==='en'?t('اكتب اسمين بالإنجليزي بينهما مسافة.','Enter two English names separated by a space.'):
+        t('راجع الجنسية والحالة الاجتماعية.','Check your nationality and marital status.'));
+      form.querySelector<HTMLElement>('[name="'+key+'"]')?.focus();
+      return;
+    }
+    fail('');wait(true);
+    try{
+      const result=await request('finish',{...values,correct,accept,version,revision:row.revision});
+      done(result);
+    }catch(e:any){
+      fail(e.message==='409'?t('تغيّرت حالة الطلب أو نقصت بياناته. حدّث الصفحة وراجع الطلب.','Request changed or incomplete. Refresh and check the application.'):t('لم نتمكن من تأكيد الحفظ. راجع حالة الطلب قبل المحاولة مجددًا.','Save not confirmed. Check your status before retrying.'));
+    }finally{wait(false)}
+  }}>
+    <header><h2 className="text-xl font-bold">{t('استكمال بيانات العضوية البرونزية','Complete your Bronze membership')}</h2>
+      <p dir="auto">{row.name} · <bdi>{row.phone}</bdi></p></header>
+    <fieldset disabled={busy} className="grid gap-4 sm:grid-cols-2">
+      {fields.map(([key,ar,eng])=><label key={key}>{t(ar,eng)}
+        <input name={key} required={key!=='job'} maxLength={key==='country'?70:100} dir={key==='ar'?'rtl':key==='en'?'ltr':'auto'} className={controls}/>
+        {key==='job'&&<small>{t('معرفة مجالك تساعدنا على دعوتك لمناسبات وفعاليات تخص عملك.','Your field helps us invite you to relevant professional events.')}</small>}
+      </label>)}
+      <label>{t('الحالة الاجتماعية','Marital status')}
+        <select required className={controls} name="social" defaultValue="">
+          <option value="" disabled>{t('اختر','Select')}</option>
+          {Object.entries(choices).map(([k,v])=><option key={k} value={k}>{v[en?1:0]}</option>)}
+        </select>
+      </label>
+    </fieldset>
+    <p className="text-sm">{t('المهنة والجنسية والحالة الاجتماعية للإدارة فقط. العضوية البرونزية لا تحمل علامة توثيق الهوية.','Only management sees occupation, nationality and marital status. Bronze does not carry an identity verification badge.')}</p>
+    <section className="rounded-xl bg-amber-50 p-4 leading-7 text-stone-900">
+      <h3 className="font-bold">{t('ميثاق عضوية CityEve Elite · الإصدار ','CityEve Elite membership charter · Version ')}{version}</h3>
+      <p>{t('هدفنا بناء مجتمع قائم على الثقة المتبادلة والاحترام والمسؤولية بين الأعضاء والأماكن والمنظمين.','Our community is built on mutual trust, respect and responsibility among members, venues and organizers.')}</p>
+      <ol className="mt-3 list-decimal space-y-2 ps-6">{terms.map((item,i)=><li key={i}>{item[en?1:0]}</li>)}</ol>
+    </section>
+    <fieldset disabled={busy} className="space-y-4">
+      <label className="flex items-start gap-3"><input className="mt-1 size-5 shrink-0 accent-green-700" type="checkbox" checked={correct} onChange={e=>confirm(e.target.checked)} required/>{t('أقر بصحة البيانات التي قدمتها.','I confirm that the information I provided is accurate.')}</label>
+      <label className="flex items-start gap-3"><input className="mt-1 size-5 shrink-0 accent-green-700" type="checkbox" checked={accept} onChange={e=>agree(e.target.checked)} required/>{t('قرأت وفهمت ميثاق العضوية وأوافق على الالتزام ببنوده وتحديثاته وفقًا للبند 12.','I have read and understood the charter and agree to its terms and updates under clause 12.')}</label>
+    </fieldset>
+    {error&&<p role="alert" className="font-bold text-red-700 dark:text-red-200">{error}</p>}
+    <button className={gold+' w-full'} disabled={busy||!correct||!accept}>{busy?'…':t('إرسال البيانات للاعتماد النهائي','Submit for final approval')}</button>
+  </form>
 }
