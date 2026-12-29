@@ -25,7 +25,7 @@ export function EliteReminder({uid,en}:{uid:string;en:boolean}){
         if(!x.active){last=Date.now()+3540000;set(undefined);return}
         if(x.status==='new'||x.status==='approved')last=Date.now()+840000;
         if(x.canFinish){set({finish:true,key:''});return}
-        if(!['pending','submitted'].includes(x.status)||!x.pushKey||optedOut(uid)||Number(localStorage.getItem(later))>Date.now()||!('Notification' in window)||!('PushManager' in window)||!navigator.serviceWorker){set(undefined);return}
+        if(!['pending','submitted','approved'].includes(x.status)||!x.pushKey||optedOut(uid)||Number(localStorage.getItem(later))>Date.now()||!('Notification' in window)||!('PushManager' in window)||!navigator.serviceWorker){set(undefined);return}
         if(Notification.permission==='granted')await deviceAction(en,'auto','member').catch(()=>{});
         const on=await registered(uid).catch(()=>false);
         if(n===seq&&auth.currentUser===user)set(on?undefined:{finish:false,key:x.pushKey});
@@ -43,8 +43,8 @@ export function EliteReminder({uid,en}:{uid:string;en:boolean}){
   return <aside dir={en?'ltr':'rtl'} className="border-b border-amber-700/30 bg-[#fff3da] text-[#441527] dark:bg-[#35121e] dark:text-amber-50">
     <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-3 px-4 py-3">
       <div className="min-w-0 flex-1 basis-64">
-        <strong>{state.finish?t('تمت الموافقة المبدئية على طلب عضويتك','Your membership has preliminary approval'):t('عندك طلب عضوية في CityEve Elite','You have a CityEve Elite application')}</strong>
-        <p className="text-sm">{state.finish?t('استكمل بياناتك للحصول على العضوية البرونزية المجانية.','Complete your details for free Bronze membership.'):t('فعّل الإشعارات لمتابعة طلبك واستلام نتيجة المراجعة.','Enable notifications to follow your application and receive the review decision.')}</p>
+        <strong>{state.finish?t('تمت الموافقة المبدئية على طلب عضويتك','Your membership has preliminary approval'):t('تنبيهات عضويتك في CityEve Elite','CityEve Elite membership alerts')}</strong>
+        <p className="text-sm">{state.finish?t('استكمل بياناتك للحصول على العضوية البرونزية المجانية.','Complete your details for free Bronze membership.'):t('فعّل الإشعارات علشان تتابع طلبك وتحديثات عضويتك.','Enable notifications for your application and membership updates.')}</p>
         {!state.finish&&<span role="status" className="text-sm">{note}</span>}
       </div>
       {state.finish?<a className={button} href={'/elite?view=bronze-application&lang='+(en?'en':'ar')}>{t('استكمال البيانات','Complete details')}</a>:<>
