@@ -62,7 +62,12 @@ export default function EliteCards({ en }: { en: boolean }) {
       {tiers.slice(0,4).map(tier=><div key={tier.name} className="mx-auto w-full min-w-0 max-w-[410px] text-center">
         <div className="motion-safe:transition-transform motion-safe:hover:scale-[1.03]"><Card tier={tier} en={en}/></div>
         {tier.name==='Bronze' ? <>
-          <p className="mt-3 font-bold text-[#ffda88]">{en?'Limited-time offer · Bronze free for one year':'عرض لفترة محدودة · البرونزية مجانًا لمدة سنة'}</p>
+          <p dir={en?'ltr':'rtl'} className="mt-3 font-bold leading-relaxed text-[#ffda88]">
+            {en?'Bronze membership free for one year':'البرونزية مجانًا لمدة سنة'}
+            <span className="mt-1 block text-sm">
+              {en?'Limited-time offer until Wednesday, December 30, 2026 at 11 PM (Cairo time)':'عرض لفترة محدودة حتى الأربعاء 30 ديسمبر 2026 الساعة 11 مساءً بتوقيت القاهرة'}
+            </span>
+          </p>
           <a href={'/elite?view=bronze-application&lang='+(en?'en':'ar')} className="flex items-center justify-center mt-2 min-h-12 w-full rounded-xl bg-gradient-to-r from-[#efb477] via-[#ffe1a7] to-[#efb477] px-3 py-2 font-bold text-[#421b0e]">
             <BronzeLabel.Consumer>{label=>label||(en?'Create your free Bronze membership':'أنشئ عضويتك البرونزية المجانية الآن')}</BronzeLabel.Consumer>
           </a>
