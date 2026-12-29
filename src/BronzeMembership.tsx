@@ -1,5 +1,5 @@
 import {MoreMembers,DirectoryItem,DirectorySearch,matchesMember,MemberProfile,VenueReviews,type Profile} from './MemberProfile';
-import {deviceAction,registered,optedOut} from './eliteDevice';
+import {alertIssue,reportAlert,deviceAction,registered,optedOut} from './eliteDevice';
 import {eliteNotices} from '../shared/eliteNotices.js';
 import { BronzePass, identityLabel } from './BronzePass';
 import { choices, terms, validate, version } from '../shared/bronzeCharter.js';
@@ -8,7 +8,8 @@ import { useState, useEffect } from 'react';
 import { onAuthStateChanged } from 'firebase/auth';
 import { auth } from './lib/firebase';
 
-type Entry = {profile?:Profile;generalDeviceState?:string;deviceState?:string;pilotOwner?:boolean;first?:boolean;notices?:{kind:string;at:number}[];identityRevision?:string;identityState?:string;identityAt?:number;identityReason?:string;identityRequested?:number;reviewedAt?:number;card?:{identityRevision?:string;identityState?:string;identityVerified?:boolean;ar:string;en:string;joined:number;photo:boolean;key:string};delivery?:{mail:string;notification:string};pushKey?:string;ownerEntry?:boolean;canFinish?:boolean;completion?:Completion;updatedAt?:number;revision?:string;submitted?:boolean;hasPhoto?:boolean;incomplete?:boolean;approxAge?:number;gender?:string;governorate?:string;area?:string;interests?:string[];createdAt:number;reason?:string;photoVersion?:string;id:string; name:string; phone:string; status:string; number?:number; expiresAt?:number};
+type DeliveryRecord={kind:string;at:number;mail:string;notification:string};
+type Entry = {lastDelivery?:DeliveryRecord;profile?:Profile;generalDeviceState?:string;deviceState?:string;pilotOwner?:boolean;first?:boolean;notices?:{kind:string;at:number}[];identityRevision?:string;identityState?:string;identityAt?:number;identityReason?:string;identityRequested?:number;reviewedAt?:number;card?:{identityRevision?:string;identityState?:string;identityVerified?:boolean;ar:string;en:string;joined:number;photo:boolean;key:string};delivery?:{mail:string;notification:string};pushKey?:string;ownerEntry?:boolean;canFinish?:boolean;completion?:Completion;updatedAt?:number;revision?:string;submitted?:boolean;hasPhoto?:boolean;incomplete?:boolean;approxAge?:number;gender?:string;governorate?:string;area?:string;interests?:string[];createdAt:number;reason?:string;photoVersion?:string;id:string; name:string; phone:string; status:string; number?:number; expiresAt?:number};
 // Admin-only, in-memory cache. Discard on account changes, exit, refresh or edits.
 let adminUser:typeof auth.currentUser=null;
 let generation=0;
@@ -57,7 +58,7 @@ async function request(action:string, body?:object, after='', signal?:AbortSigna
     const data=await res.json().catch(()=>null);
     throw Object.assign(Error(data?.stage || String(res.status)),{fields:data?.errors});
   }
-  if(body&&['correctApplication','review','identityReview','changeReview','mode'].includes(action))clearAdminLists();
+  if(body&&['retryApproval','correctApplication','review','identityReview','changeReview','mode'].includes(action))clearAdminLists();
   return (action==='changePhoto'||action==='photo'||action==='myPhoto')?res.blob():res.json();
 }
 
@@ -232,10 +233,12 @@ export function Apply({en}:{en:boolean}) {
     </section>
   </main>;
   if(row?.card && new URLSearchParams(location.search).get('identity')==='1')return <IdentityRequest key={uid} row={row} en={en}/>;
-  if(row?.card&&row.profile)return <MemberProfile key={uid} en={en} data={row.profile} request={request} Photo={PhotoPicker} active={row.status==='approved'}
+  if(row?.card&&row.profile)return <>
+    {row.pushKey&&!optedOut(uid)&&<Device key={uid} prompt en={en} pushKey={row.pushKey}/>}
+    <MemberProfile key={uid} en={en} data={row.profile} request={request} Photo={PhotoPicker} active={row.status==='approved'}
     saved={profile=>set(old=>old?{...old,profile}:old)}
     pass={<BronzePass card={row.card} number={row.number!} expires={row.expiresAt!} en={en} loadPhoto={()=>request('myPhoto',{})}/>}
-    inbox={<Inbox row={row} en={en}/>} count={row.notices?.length||0}/>;
+    inbox={<Inbox row={row} en={en}/>} count={row.notices?.length||0}/></>;
   const field='mt-2 block w-full rounded-xl border border-neutral-300 bg-white p-3 text-base text-neutral-950 focus:outline-amber-600 aria-invalid:border-red-500';
   return <main className="min-h-dvh bg-[#f9f5f0] px-4 py-8 text-[#421b0e] dark:bg-[#210912] dark:text-white">
     <div className="mx-auto max-w-3xl">
@@ -307,7 +310,7 @@ export function Apply({en}:{en:boolean}) {
         <p>{en?'Loading membership details…':'جارٍ تحميل بيانات العضوية…'}</p>
         {slowLoad && <button className="mt-3 underline" onClick={()=>location.reload()}>{en?'Taking too long? Try again':'التحميل اتأخر؟ أعد المحاولة'}</button>}
       </div>}
-      {row?.first&&row.status==='pending'&&row.pushKey&&!optedOut(uid)&&<Device prompt en={en} pushKey={row.pushKey}/>}
+      {row?.pushKey&&['pending','initial','incomplete','submitted'].includes(row.status)&&!optedOut(uid)&&<Device key={uid} prompt first={!!row.first} en={en} pushKey={row.pushKey}/>}
       {row?.notices&&row.status!=='new'&&<Inbox en={en} row={row}/>}
       {error && <div role="alert" className="mt-4 text-red-700 dark:text-red-200">{message(error)}{' '}
         {error==='401'?<a href={signin} className="underline">{en?'Sign in':'تسجيل الدخول'}</a>:!row&&<button className="underline" onClick={()=>location.reload()}>{en?'Retry':'إعادة المحاولة'}</button>}
@@ -342,23 +345,50 @@ type Act=(entry:Entry,decision:string,reason:string,photo:string)=>Promise<void>
 function WhatsAppReminder({row,phone,en,live}:{row:Entry;phone:string;en:boolean;live:boolean}){
   const [english,language]=useState(en);
   const t=(ar:string,eng:string)=>en?eng:ar;
+  const [last,record]=useState(row.lastDelivery);
+  useEffect(()=>record(row.lastDelivery),[row.lastDelivery]);
+  const [sending,send]=useState(false);
+  const [problem,problemText]=useState('');
+  const approved=row.status==='approved';
   const finish=live&&['initial','incomplete'].includes(row.status);
-  const alerts=live&&!finish&&row.deviceState!=='on';
+  const alerts=live&&!approved&&!finish&&row.deviceState!=='on';
   const url=location.origin+'/elite?view=bronze-application&lang='+(english?'en':'ar')+(alerts?'&alerts=1':'');
   const message=english?
-    'Welcome to CityEve Elite 👑\n\n'+(finish?'Your Bronze application has preliminary approval. Please complete your details.':alerts?'We received your Bronze application. Enable notifications to follow your application and receive updates.':'We received your Bronze application. Follow its status from your account.')+'\n\nSign in with the account you used to apply. 👇\n'+url:
-    'أهلًا بك في CityEve Elite 👑\n\n'+(finish?'تمت الموافقة المبدئية على طلب عضويتك البرونزية. من فضلك استكمل بياناتك.':alerts?'تم استلام طلب عضويتك البرونزية المجانية. فعّل الإشعارات لمتابعة حالة طلبك واستلام نتيجة المراجعة.':'تم استلام طلب عضويتك البرونزية المجانية. تقدر تتابع حالة طلبك من حسابك.')+'\n\nسجّل الدخول بنفس الحساب اللي قدّمت منه الطلب 👇\n'+url;
+    'Welcome to CityEve Elite 👑\n\n'+(approved?'Your Bronze membership has been approved. Open your digital card.':finish?'Your Bronze application has preliminary approval. Please complete your details.':alerts?'We received your Bronze application. Enable notifications to follow your application and receive updates.':'We received your Bronze application. Follow its status from your account.')+'\n\nSign in with the account you used to apply. 👇\n'+url:
+    'أهلًا بك في CityEve Elite 👑\n\n'+(approved?'تمت الموافقة النهائية على عضويتك البرونزية. افتح بطاقتك الرقمية.':finish?'تمت الموافقة المبدئية على طلب عضويتك البرونزية. من فضلك استكمل بياناتك.':alerts?'تم استلام طلب عضويتك البرونزية المجانية. فعّل الإشعارات لمتابعة حالة طلبك واستلام نتيجة المراجعة.':'تم استلام طلب عضويتك البرونزية المجانية. تقدر تتابع حالة طلبك من حسابك.')+'\n\nسجّل الدخول بنفس الحساب اللي قدّمت منه الطلب 👇\n'+url;
   return <div className="mt-3 space-y-2 text-sm">
     <div className="grid max-w-md gap-1 rounded-xl border border-stone-200 bg-stone-50 p-3 text-stone-900">
       {[[t('إشعارات CityEve العامة','CityEve general notifications'),row.generalDeviceState],[t('إشعارات العضوية','Membership notifications'),row.deviceState]].map(([label,state])=>
         <div key={label} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
           <span>{label}</span>
           <strong className={state==='on'?'text-green-800':state==='off'?'text-red-800':'text-stone-600'}>
-            {state==='on'?t('🟢 مفعّلة','🟢 Enabled'):state==='off'?t('🔴 متوقفة','🔴 Off'):t('⚪ غير معروفة','⚪ Unknown')}
+            {state==='on'?t('🟢 مفعّلة','🟢 Enabled'):state==='off'?t('🔴 متوقفة','🔴 Off'):
+            state==='denied'?t('🔴 الإذن مرفوض','🔴 Permission denied'):
+            state==='unsupported'?t('⚪ الجهاز غير مدعوم','⚪ Unsupported'):
+            state==='failed'?t('تعذّر التفعيل','Activation failed'):
+            state==='none'||state==='later'?t('🟠 لم يتم التفعيل','🟠 Not enabled'):t('⚪ غير معروفة','⚪ Unknown')}
           </strong>
         </div>)}
     </div>
-    {['pending','initial','incomplete','submitted'].includes(row.status)&&<>
+    {(approved||finish)&&<div className="space-y-2 rounded-xl border border-amber-300 bg-amber-50 p-3 text-stone-900">
+      <b>{t('آخر محاولة لإرسال الموافقة','Last approval notification')}</b>
+      {last?<><p>{new Date(last.at).toLocaleString(en?'en-GB':'ar-EG',{timeZone:'Africa/Cairo'})}</p>
+        <p>{deliveryText(last,en)}</p>
+        <small>{t('قبول خدمة الإرسال لا يؤكد وصول الرسالة أو قراءتها.','Provider acceptance does not confirm receipt or reading.')}</small></>:<p>{t('لا توجد نتيجة مسجلة لهذه الموافقة.','No recorded result for this approval.')}</p>}
+      {live&&last?.notification!=='accepted'&&<button type="button" disabled={sending} className="block rounded-lg border p-2 font-bold" onClick={async()=>{
+        if(sending||!window.confirm(t('إرسال إشعار الموافقة لهذا العضو الآن؟','Send this member an approval alert now?')))return;
+        send(true);problemText('');
+        try{
+          const outcome=await request('retryApproval',{id:row.id,expected:row.status,reviewedAt:row.reviewedAt});
+          row.lastDelivery=outcome;
+          record(outcome);
+        }
+        catch{problemText(t('تعذّر الإرسال. انتظر دقيقة وحدّث القائمة للتأكد من الحالة.','Unable to send. Wait a minute and refresh the list.'))}
+        finally{send(false)}
+      }}>{sending?'…':t('إعادة إرسال إشعار الموافقة','Retry approval alert')}</button>}
+      <p role="status">{problem}</p>
+    </div>}
+    {['pending','initial','incomplete','submitted','approved'].includes(row.status)&&<>
       <p>{!live?t('وضع التجربة · رابط متابعة الطلب فقط','Pilot · Application status link only'):finish?t('رابط استكمال البيانات','Complete details link'):alerts?t('رابط تفعيل الإشعارات','Enable alerts link'):t('رابط متابعة الطلب','Application status link')}</p>
       <div className="flex flex-wrap items-center gap-2">
         <select className="rounded-lg border bg-white p-2" aria-label={t('لغة الرسالة','Message language')} value={english?'en':'ar'} onChange={e=>language(e.target.value==='en')}><option value="ar">عربي</option><option value="en">English</option></select>
@@ -665,7 +695,7 @@ function FinishBronze({en,row,done}:{en:boolean;row:Entry;done:(v:Entry)=>void})
 function deliveryText(result:{mail:string;notification:string},en:boolean){
   const labels:Record<string,string>=en?{accepted:'Accepted by provider',unverified:'Verified email required',setup:'Not configured',device:'No device enabled',expired:'Subscription expired. Re-enable notifications.',key:'Push key rejected'}:
     {accepted:'قبلته خدمة الإرسال',unverified:'يلزم بريد موثّق',setup:'غير مهيأ',device:'لا يوجد جهاز مفعّل',expired:'انتهى اشتراك الجهاز. أعد تفعيل الإشعارات.',key:'رفضت خدمة الإشعارات مفتاح الإرسال'};
-  const label=(key:string)=>labels[key]||(en?'Failed':'تعذر الإرسال');
+  const label=(key:string)=>key==='sending'?(en?'Awaiting result':'بانتظار النتيجة'):key==='skip'?(en?'Not sent':'لم يُرسل'):labels[key]||(en?'Failed':'تعذر الإرسال');
   return (en?'Push: ':'الإشعار: ')+label(result.notification)+(result.mail==='skip'?'':(en?' · Email: ':' · البريد: ')+label(result.mail));
 }
 
@@ -679,7 +709,7 @@ function Inbox({en,row}:{en:boolean;row:Entry}){
     </li>)}</ol>
   </section>
 }
-function Device({pushKey,en,admin=false,prompt=false,owner,refresh}:{owner?:boolean;refresh?:()=>void;pushKey:string;en:boolean;admin?:boolean;prompt?:boolean}){
+function Device({pushKey,en,first=false,admin=false,prompt=false,owner,refresh}:{first?:boolean;owner?:boolean;refresh?:()=>void;pushKey:string;en:boolean;admin?:boolean;prompt?:boolean}){
   const t=(ar:string,eng:string)=>en?eng:ar;
   const [note,show]=useState('');
   const [busy,wait]=useState(false);
@@ -689,7 +719,9 @@ function Device({pushKey,en,admin=false,prompt=false,owner,refresh}:{owner?:bool
     let live=true;
     const uid=auth.currentUser?.uid||'';
     async function check(){
-      if(!admin&&'Notification' in window&&Notification.permission==='granted')await deviceAction(en,'auto','member').catch(()=>{});
+      try{if(prompt&&!first&&Number(localStorage.getItem('elite-remind-later:'+uid))>Date.now()){hide(true);return}}catch{}
+      if(prompt&&alertIssue())void reportAlert(alertIssue());
+      if(!prompt&&!admin&&'Notification' in window&&Notification.permission==='granted')await deviceAction(en,'auto','member').catch(()=>{});
       const on=await registered(uid,admin).catch(()=>false);
       if(live)set(on);
     }
@@ -702,15 +734,32 @@ function Device({pushKey,en,admin=false,prompt=false,owner,refresh}:{owner?:bool
       const result=await deviceAction(en,action,pushKey,admin);
       set(action!=='disable');
       if(result?.delivery){show(deliveryText(result.delivery,en));refresh?.()}
-      if(prompt)hide(true);
+      if(prompt){show(t('تم تفعيل إشعارات العضوية على الجهاز ده.','Membership alerts enabled on this device.'));setTimeout(()=>hide(true),2200)}
     }catch(e:any){
+      if(prompt)void reportAlert(alertIssue()||'failed');
       show(e.message==='429'?t('انتظر ٣٠ ثانية بين التجارب','Wait 30 seconds between tests'):
         e.message==='permission'?t('اسمح بالإشعارات من إعدادات المتصفح.','Allow notifications in browser settings.'):
         e.message==='unsupported'?t('المتصفح لا يدعم إشعارات الجهاز.','This browser does not support push.'):
         t('تعذّر تحديث إعدادات الجهاز. راجع الاتصال والأذونات.','Could not update the device. Check permissions and connection.'));
     }finally{wait(false)}
   }
-  if(prompt&&(dismissed||active!==false))return null;
+  if(prompt&&(dismissed||active===undefined||(active&&!note)))return null;
+  if(prompt&&active)return <p role="status" className="rounded-xl bg-green-100 p-4 text-center text-green-950">{note}</p>;
+  if(prompt){
+    const issue=alertIssue();
+    const content=<section dir={en?'ltr':'rtl'} className="mx-auto max-w-md space-y-4 rounded-2xl border border-amber-600 bg-white p-5 text-center text-stone-950 shadow-lg dark:bg-[#35121e] dark:text-white">
+      <h2 className="text-xl font-bold">{first?t('تم استلام طلب عضويتك بنجاح','Application received'):t('تابع تنبيهات عضويتك','Membership alerts')}</h2>
+      <p>{issue==='unsupported'?t('افتح الرابط في Chrome أو Safari. على آيفون أضف الموقع للشاشة الرئيسية وافتحه منها.','Open in Chrome or Safari. On iPhone add to Home Screen and open from there.'):issue==='denied'?t('الإشعارات محظورة. اسمح بها من إعدادات الموقع في المتصفح ثم أعد المحاولة.','Allow notifications in browser site settings, then retry.'):t('فعّل الإشعارات واسمح بها في المتصفح علشان توصلك نتيجة المراجعة وتحديثات العضوية.','Enable notifications and allow them in your browser for membership updates.')}</p>
+      <p className="text-sm">{t('تقدر تراجع النتيجة في «عضويتي» في أي وقت.','You can also check My membership anytime.')}</p>
+      {issue!=='unsupported'&&<button type="button" disabled={busy} className="w-full rounded-xl bg-amber-200 p-3 font-bold text-stone-950" onClick={()=>change('enable')}>{busy?'…':t('تفعيل الإشعارات','Enable notifications')}</button>}
+      <p role="status">{note}</p>
+      <button type="button" className="p-2 underline" onClick={()=>{
+        hide(true);void reportAlert(issue||'later');
+        try{localStorage.setItem('elite-remind-later:'+auth.currentUser?.uid,String(Date.now()+86400000))}catch{}
+      }}>{t('المتابعة بدون إشعارات','Continue without notifications')}</button>
+    </section>;
+    return first?<div role="dialog" aria-modal="true" aria-label={t('تنبيهات العضوية','Membership alerts')} className="fixed inset-0 z-[9999] grid place-items-center overflow-y-auto bg-black/60 p-4">{content}</div>:content;
+  }
   return <section className="my-4 space-y-3 rounded-xl border border-amber-600/40 p-4">
     <strong>{admin?t('تنبيهات الإدارة لطلبات العضوية','Admin alerts for membership submissions'):prompt?t('تحب نبلّغك بنتيجة طلبك على الجهاز ده؟','Get application updates on this device?'):t('تنبيهات العضوية على هذا الجهاز','Membership alerts on this device')}</strong>
     {!prompt&&<p role="status">{active===undefined?'…':active?t('مفعّلة','Enabled'):t('متوقفة','Off')}</p>}
