@@ -35,7 +35,14 @@ function Card({ tier, en, member=false }: { member?:boolean; tier: typeof tiers[
     <Icon fill={royal ? "#e5af4d" : "none"} aria-hidden="true" strokeWidth={1.35} className="absolute right-[7%] top-[10%] size-[7cqw]"/>
     <div className="absolute inset-x-[7%] inset-y-[13%] flex flex-col justify-between">
       <div className="flex items-center gap-[1.6cqw] font-serif text-[5.6cqw] font-semibold tracking-tight"><ShieldCheck className="size-[5.3cqw]"/>CityEve Elite</div>
-      <div className="font-serif text-[6cqw] tracking-tight">{name}</div>
+      <div>
+        <div className="font-serif text-[6cqw] tracking-tight">{name}</div>
+        {name === 'Bronze' && !member && (
+          <div dir={en?'ltr':'rtl'} className="mt-[0.6cqw] w-[56%] text-[3.8cqw] font-bold leading-tight">
+            {en?'EGP 100 per month':'100 جنيه شهريًا'}
+          </div>
+        )}
+      </div>
       <div dir={en?'ltr':'rtl'} className="w-[56%] text-[3cqw] font-semibold leading-tight"><span>{member?(en?'Mariam Adel':'مريم عادل'):en?'Sample Member':'عضو تجريبي'}</span><br/><span>{member?(en?'Joined: 1 Dec 2026':'تاريخ الانضمام: ١ ديسمبر ٢٠٢٦'):en?'Joined: 01 Jan 2027':'تاريخ الانضمام: ١ يناير ٢٠٢٧'}</span></div>
       <svg aria-label={en?'Illustrative barcode':'باركود توضيحي'} viewBox="0 0 112 22" className="h-[6cqw] w-[34cqw] rounded-sm bg-white" preserveAspectRatio="none"><path fill="#111" d="M6 2h2v18H6z M10 2h1v18h-1z M13 2h3v18h-3z M18 2h1v18h-1z M22 2h2v18h-2z M26 2h4v18h-4z M32 2h1v18h-1z M36 2h3v18h-3z M41 2h2v18h-2z M45 2h1v18h-1z M49 2h4v18h-4z M55 2h2v18h-2z M60 2h1v18h-1z M64 2h3v18h-3z M69 2h1v18h-1z M73 2h4v18h-4z M79 2h2v18h-2z M84 2h1v18h-1z M88 2h3v18h-3z M93 2h1v18h-1z M97 2h2v18h-2z M102 2h3v18h-3z"/></svg>
       <div className="flex items-end justify-between">
