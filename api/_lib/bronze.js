@@ -193,6 +193,13 @@ export async function bronze(req, res, db, actor, owner, service) {
     }
   }
   if (!owner) return res.status(403).end();
+  if(action==='queueCounts'&&req.method==='GET'){
+    const count=async(field,value)=>(await members.where(field,'==',value).count().get()).data().count;
+    const [pending,submitted,identityPending,changes]=await Promise.all([
+      count('status','pending'),count('status','submitted'),count('identityState','pending'),count('changePending',true)
+    ]);
+    return res.json({pending,submitted,identityPending,changes});
+  }
   if(action==='cleanup' && req.method==='POST')return res.json({cleanup:await retryPhotos(root)});
   const queueState=({identityPending:'pending',identityHeld:'held',identityDeclined:'declined',identityRevoked:'revoked',identityVerified:'verified'})[action];
   if (typeof queueState==='string'||['pending','initial','incomplete','submitted','approved','rejected'].includes(action)) {

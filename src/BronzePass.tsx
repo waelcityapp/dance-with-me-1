@@ -83,7 +83,7 @@ export function BronzePass({card,number,expires,en,loadPhoto,compact=false}:{com
     <strong className={'block rounded-xl p-3 '+(valid?'bg-green-100 text-green-900':'bg-red-100 text-red-900')}>{valid?(en?'● Active membership':'● عضوية سارية'):(en?'Expired':'عضوية منتهية')}</strong>
     {valid&&<div className="grid grid-cols-2 gap-2">
       {[['qr',en?'Show QR':'عرض QR'],['bar',en?'Enlarge barcode':'تكبير الباركود']].map(([id,label])=>
-        <button type="button" key={id} disabled={id==='qr'&&!card.key} aria-expanded={code===id} className="min-h-12 rounded-xl border border-[#ba8763] bg-white px-1 text-sm font-bold text-[#49152a] aria-expanded:bg-[#49152a] aria-expanded:text-white disabled:opacity-50 dark:bg-[#421625] dark:text-white dark:aria-expanded:bg-[#965433]" onClick={()=>toggle(code===id?'':id)}>{label}</button>)}
+        <button type="button" key={id} disabled={id==='qr'&&!card.key} aria-expanded={code===id} className="min-h-12 rounded-xl border border-[#ba8763] bg-white px-1 text-sm font-bold text-[#49152a] aria-expanded:bg-[#49152a] aria-expanded:text-white disabled:opacity-50 dark:bg-[#421625] dark:text-white dark:aria-expanded:bg-[#965433]" onClick={()=>toggle(code===id?'':id)}>{code!==id?label:id==='qr'?(en?'Hide QR':'إخفاء QR'):(en?'Shrink barcode':'تصغير الباركود')}</button>)}
     </div>}
     {valid&&code==='bar'&&<div className="rounded-xl bg-white p-2 text-stone-950"><div className="h-24"><Barcode number={number} en={en}/></div><bdi>{number}</bdi></div>}
     {card.key&&valid&&code==='qr'&&<div className="rounded-2xl bg-white p-4 text-stone-900">

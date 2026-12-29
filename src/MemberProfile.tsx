@@ -155,7 +155,7 @@ function Compare({row,en,request,Portrait,complete}:{row:Change;en:boolean;reque
     <p role="alert">{msg}</p>
   </article>
 }
-export function ChangeQueue({en,request,Portrait}:{en:boolean;request:Request;Portrait:PortraitView}){
+export function ChangeQueue({en,request,Portrait,refreshCounts}:{refreshCounts:()=>void;en:boolean;request:Request;Portrait:PortraitView}){
   const t=lang(en);
   const [rows,set]=useState<Change[]>([]),[next,page]=useState(''),[busy,wait]=useState(true),[note,say]=useState('');
   async function read(after=''){
@@ -165,10 +165,10 @@ export function ChangeQueue({en,request,Portrait}:{en:boolean;request:Request;Po
   }
   useEffect(()=>{void read()},[]);
   return <div className="space-y-4">
-    <button className="underline" disabled={busy} onClick={()=>read()}>{t('تحديث','Refresh')}</button>
+    <button className="underline" disabled={busy} onClick={()=>{refreshCounts();void read()}}>{t('تحديث','Refresh')}</button>
     <p role="status">{busy?'…':note||(!rows.length&&!next?t('لا توجد طلبات تعديل معلّقة','No pending changes'):'')}</p>
     {rows.map(row=><Compare key={row.request+row.revision} {...{row,en,request,Portrait}} complete={ok=>{
-      set(list=>list.filter(x=>x.id!==row.id));say(ok?t('تم اعتماد التغيير','Change approved'):t('تم رفض التعديل والاحتفاظ بالبيانات الحالية','Declined. Existing details retained.'))
+      refreshCounts();set(list=>list.filter(x=>x.id!==row.id));say(ok?t('تم اعتماد التغيير','Change approved'):t('تم رفض التعديل والاحتفاظ بالبيانات الحالية','Declined. Existing details retained.'))
     }}/>)}
     {next&&<button disabled={busy} onClick={()=>read(next)}>{t('المزيد','More')}</button>}
   </div>
