@@ -23,6 +23,23 @@ export async function registered(uid:string,admin=false){
   return !!sub&&old?.uid===uid&&old.endpoint===sub.endpoint;
 }
 const running=new Map<string,Promise<any>>();
+export function alertIssue(){
+  if(!('Notification' in window)||!navigator.serviceWorker||!('PushManager' in window)||!('caches' in window))return 'unsupported';
+  return Notification.permission==='denied'?'denied':'';
+}
+export async function reportAlert(signal:string){
+  const user=auth.currentUser;
+  if(!user||!signal)return;
+  const key='elite-hint:'+user.uid;
+  try{
+    const day=signal+':'+Math.floor(Date.now()/86400000);
+    if(localStorage.getItem(key)===day)return;
+    const token=await user.getIdToken();
+    if(auth.currentUser!==user)return;
+    const response=await fetch('/api/club?bronze=device',{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},body:JSON.stringify({signal})});
+    if(response.ok)localStorage.setItem(key,day);
+  }catch{}
+}
 export function deviceAction(en:boolean,action:'auto'|'enable'|'disable'|'test',key='',admin=false):Promise<any>{
   const user=auth.currentUser;
   if(!user)return Promise.reject(Error('401'));
@@ -41,10 +58,10 @@ export function deviceAction(en:boolean,action:'auto'|'enable'|'disable'|'test',
     const old=await (await cache.match(path))?.json();
     if(remove&&old?.uid===user.uid)await cache.delete(path);
     let reg=await navigator.serviceWorker.getRegistration();
-    if(!reg){
+    if(!reg?.active){
       if(auto||remove)return;
       await navigator.serviceWorker.register('/sw.js');
-      reg=await navigator.serviceWorker.ready;
+      reg=await Promise.race([navigator.serviceWorker.ready,new Promise<never>((_,reject)=>setTimeout(()=>reject(Error('timeout')),12000))]);
     }
     let subscription=await reg.pushManager.getSubscription();
     if(!subscription){
@@ -67,6 +84,7 @@ export function deviceAction(en:boolean,action:'auto'|'enable'|'disable'|'test',
     if(!remove){
       await cache.put(path,new Response(JSON.stringify({uid:user.uid,binding,endpoint,en,at:Date.now()})));
       localStorage.removeItem(id);
+      localStorage.removeItem('elite-hint:'+user.uid);
     }
     return res.json();
   }
