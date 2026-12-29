@@ -395,11 +395,15 @@ function RecordView({row,en,act,busy,publicMode,identity}:{identity?:boolean;pub
   </article>
 }
 
-export function Review({en,approved,identity=false}:{en:boolean;approved:boolean;identity?:boolean}){
+export function QueueBadge({value,en}:{value?:number;en:boolean}){
+  if(!value||value<1)return null;
+  return <span className="ms-1 inline-flex min-h-6 min-w-6 shrink-0 items-center justify-center rounded-full bg-red-700 px-1.5 text-xs font-bold tabular-nums text-white ring-1 ring-white/60" aria-label={en?value+' pending requests':'طلبات بانتظار المراجعة '+value}>{value.toLocaleString(en?'en-GB':'ar-EG')}</span>
+}
+export function Review({en,approved,identity=false,finalOnly=false,counts,refreshCounts}:{en:boolean;approved:boolean;identity?:boolean;finalOnly?:boolean;counts:Record<string,number>;refreshCounts:()=>void}){
   const [settings,configure]=useState<{active:boolean;mailReady:boolean;pushKey:string}>();
   const [notice,report]=useState('');
   const [filter,filterBy]=useState('all');
-  const [stage,select]=useState(identity?'identityPending':approved?'approved':new URLSearchParams(location.search).get('stage')==='submitted'?'submitted':'pending');
+  const [stage,select]=useState(identity?'identityPending':approved?'approved':finalOnly?'submitted':'pending');
   const [rows,set]=useState<Entry[]>([]);
   const [next,page]=useState('');
   const [busy,wait]=useState(true);
@@ -421,12 +425,13 @@ export function Review({en,approved,identity=false}:{en:boolean;approved:boolean
       const result=await request(decision.startsWith('id')?'identityReview':'review',{id:row.id,identityRevision:row.identityRevision,revision:row.revision,expected:row.status==='expired'?'approved':row.status,decision,reason,photo,photoVersion:row.photoVersion});
       report(result.delivery?(decision==='idApprove'?t('تم توثيق الهوية. ','Identity verified. '):'')+deliveryText(result.delivery,en):decision.startsWith('id')?t('تم حفظ قرار التوثيق','Verification decision saved'):decision==='initial'?t('تمت الموافقة دون إرسال تنبيهات في وضع التجربة','Approved without alerts in test mode'):'');
       if(result.cleanup)warn(true);
+      refreshCounts();
       await read();
     }catch{fail(true)}finally{wait(false)}
   };
   const visible=approved&&!identity&&filter!=='all'?rows.filter(row=>(row.identityState==='verified')===(filter==='verified')):rows;
   return <section className="space-y-4 py-4">
-    {!approved && settings && <div className="grid gap-3 rounded-2xl border border-amber-600 bg-amber-50 p-4 text-stone-900">
+    {!approved && !finalOnly && settings && <div className="grid gap-3 rounded-2xl border border-amber-600 bg-amber-50 p-4 text-stone-900">
       <strong>{t('استكمال البرونزية وتنبيهات الموافقة المبدئية','Bronze completion and approval alerts')}</strong>
       <label className="flex items-center gap-3 font-bold">
         <input type="checkbox" role="switch" disabled={busy} checked={settings.active} onChange={async e=>{
@@ -443,14 +448,14 @@ export function Review({en,approved,identity=false}:{en:boolean;approved:boolean
     </div>}
     <nav className="flex flex-wrap gap-2">
       {identity&&[['identityPending','بانتظار المراجعة','Pending'],['identityHeld','مؤجلة','Deferred'],['identityVerified','موثّقة','Verified'],['identityDeclined','مرفوضة','Declined'],['identityRevoked','مسحوبة','Withdrawn']].map(([id,ar,eng])=>
-        <button key={id} disabled={busy} aria-pressed={stage===id} className="rounded-xl border p-3 aria-pressed:bg-[#471225] aria-pressed:text-white" onClick={()=>{select(id);set([]);page('');report('');void read('',id)}}>{t(ar,eng)}</button>)}
+        <button key={id} disabled={busy} aria-pressed={stage===id} className="rounded-xl border p-3 aria-pressed:bg-[#471225] aria-pressed:text-white" onClick={()=>{select(id);set([]);page('');report('');void read('',id)}}>{t(ar,eng)}<QueueBadge value={counts[id]} en={en}/></button>)}
       {approved&&!identity&&[['all','الكل','All'],['verified','موثّقون','Verified'],['other','غير موثّقين','Unverified']].map(([id,ar,eng])=>
         <button key={id} aria-pressed={filter===id} className="rounded-xl border p-3 aria-pressed:bg-[#471225] aria-pressed:text-white" onClick={()=>filterBy(id)}>{t(ar,eng)}</button>)}
-      {!approved && [['pending','بانتظار المراجعة','Pending'],['initial','موافقة مبدئية','Preliminary'],['incomplete','بانتظار البيانات','Awaiting details'],['submitted','بانتظار الاعتماد النهائي','Final review'],['rejected','المرفوضة','Declined']].map(([id,ar,eng])=>
-        <button key={id} disabled={busy} aria-pressed={stage===id} className="rounded-xl border p-3 aria-pressed:bg-[#471225] aria-pressed:text-white" onClick={()=>{select(id);set([]);page('');void read('',id)}}>{t(ar,eng)}</button>)}
-      <button disabled={busy} className="underline" onClick={()=>read()}>{t('تحديث','Refresh')}</button>
+      {!approved && !finalOnly && [['pending','بانتظار المراجعة','Pending'],['initial','موافقة مبدئية','Preliminary'],['incomplete','بانتظار البيانات','Awaiting details'],['submitted','بانتظار الاعتماد النهائي','Final review'],['rejected','المرفوضة','Declined']].map(([id,ar,eng])=>
+        <button key={id} disabled={busy} aria-pressed={stage===id} className="rounded-xl border p-3 aria-pressed:bg-[#471225] aria-pressed:text-white" onClick={()=>{select(id);set([]);page('');void read('',id)}}>{t(ar,eng)}<QueueBadge value={counts[id]} en={en}/></button>)}
+      <button disabled={busy} className="underline" onClick={()=>{refreshCounts();void read()}}>{t('تحديث','Refresh')}</button>
     </nav>
-    {approved&&notice&&<p role="status" className="rounded-lg bg-blue-50 p-3 text-blue-950">{notice}</p>}
+    {(approved||finalOnly)&&notice&&<p role="status" className="rounded-lg bg-blue-50 p-3 text-blue-950">{notice}</p>}
     {cleanup && <p className="rounded-lg bg-amber-100 p-3">{t('يوجد حذف صور لم يتم تأكيده بعد. ','Some photo deletions are unconfirmed. ')}
       <button disabled={busy} className="underline" onClick={async()=>{wait(true);fail(false);try{warn((await request('cleanup',{})).cleanup)}catch{fail(true)}finally{wait(false)}}}>{t('إعادة محاولة الحذف','Retry cleanup')}</button></p>}
     {error && <p role="alert">{t('تعذر إتمام العملية. حدّث القائمة وتأكد من الحالة قبل إعادة المحاولة.','Could not complete the action. Refresh to check before retrying.')}</p>}
