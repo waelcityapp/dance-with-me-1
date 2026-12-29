@@ -330,7 +330,66 @@ function WhatsAppReminder({row,phone,en,live}:{row:Entry;phone:string;en:boolean
     </>}
   </div>
 }
-function RecordView({row,en,act,busy,publicMode,identity}:{identity?:boolean;publicMode?:boolean;row:Entry;en:boolean;act:Act;busy:boolean}){
+type SavedCorrection=(patch:Partial<Entry>)=>void;
+function CorrectionForm({row,en,close,saved}:{row:Entry;en:boolean;close:()=>void;saved:SavedCorrection}){
+  const [saving,wait]=useState(false);
+  const [warning,warn]=useState('');
+  const t=(ar:string,eng:string)=>en?eng:ar;
+  const style="mt-1 block w-full min-w-0 rounded-lg border border-stone-400 bg-white p-2 text-base text-neutral-950";
+  const fields=[
+    ['name','الاسم في الطلب','Application name',row.name],
+    ['phone','الهاتف','Phone',row.phone],
+    ['approxAge','السن التقريبي','Approximate age',String(row.approxAge??'')],
+    ['governorate','المحافظة','Governorate',row.governorate],
+    ['area','المنطقة','Area',row.area],
+    ...(row.completion?[
+      ['ar','الاسم الثنائي بالعربية','Arabic two-part name',row.completion.ar],
+      ['en','الاسم الثنائي بالإنجليزية','English two-part name',row.completion.en],
+      ['country','الجنسية','Nationality',row.completion.country],
+      ['job','المهنة','Occupation',row.completion.job]
+    ]:[])
+  ] as string[][];
+  return <form dir={en?'ltr':'rtl'} className="rounded-xl border border-amber-600 bg-stone-50 p-3 text-stone-950 dark:bg-stone-900 dark:text-white" onSubmit={async e=>{
+    e.preventDefault();
+    if(saving)return;
+    const form=new FormData(e.currentTarget);
+    const data={...Object.fromEntries(form),interests:form.getAll('interests')};
+    const invalid=[...Object.keys(bronzeFields(data).errors),...(row.completion?validate(data).errors:[])];
+    if(invalid.length){
+      const labels=fields.filter(([key])=>invalid.includes(key)).map(([,ar,eng])=>t(ar,eng));
+      warn(t('راجع البيانات المدخلة','Check your entries')+' '+labels.join('، '));return;
+    }
+    wait(true);warn('');
+    try{
+      const result=await request('correctApplication',{id:row.id,expected:row.status,revision:row.revision,fields:data});
+      saved(result.patch);
+    }catch(err){
+      warn(err instanceof Error && err.message==='409'?t('الطلب اتغيّر. حدّث الصفحة وراجع البيانات.','Application changed. Refresh and review it.'):t('تعذّر الحفظ. راجع البيانات وحاول تاني.','Unable to save. Check the details and retry.'));
+    }finally{wait(false)}
+  }}>
+    <h4 className="font-bold">{t('تعديل البيانات','Edit details')}</h4>
+    <p className="mb-3 text-sm">{t('الحفظ يسجّل التعديلات دون الموافقة على الطلب.','Saving records the changes without approving the application.')}</p>
+    <fieldset disabled={saving} className="grid min-w-0 gap-3 sm:grid-cols-2">
+      {fields.map(([key,ar,eng,value])=><label key={key} className="min-w-0">{t(ar,eng)}
+        <input className={style} name={key} dir={key==='phone'||key==='en'?'ltr':'auto'} defaultValue={value??''} required={key!=='job'} />
+      </label>)}
+      <label>{t('النوع','Gender')}<select className={style} name="gender" required defaultValue={row.gender||''}>
+        <option value="">{t('اختر','Select')}</option><option value="male">{t('ذكر','Male')}</option><option value="female">{t('أنثى','Female')}</option>
+      </select></label>
+      {row.completion&&<label>{t('الحالة الاجتماعية','Marital status')}<select className={style} name="social" required defaultValue={row.completion.social}>
+        {Object.entries(choices).map(([key,v])=><option key={key} value={key}>{v[en?1:0]}</option>)}
+      </select></label>}
+      <div className="sm:col-span-2"><b>{t('الحفلات المفضلة','Preferred events')}</b>
+        <div className="flex flex-wrap gap-3">{parties.map(([key,ar,eng])=><label key={key}><input name="interests" type="checkbox" value={key} defaultChecked={row.interests?.includes(key)}/> {t(ar,eng)}</label>)}</div>
+      </div>
+      {warning&&<p role="alert" className="sm:col-span-2">{warning}</p>}
+      <button className="rounded-lg bg-amber-200 p-3 font-bold text-black">{saving?'…':t('حفظ التعديلات','Save changes')}</button>
+      <button type="button" onClick={close} className="rounded-lg border p-3">{t('إلغاء','Cancel')}</button>
+    </fieldset>
+  </form>
+}
+function RecordView({row,en,act,busy,publicMode,identity,saved}:{saved:SavedCorrection;identity?:boolean;publicMode?:boolean;row:Entry;en:boolean;act:Act;busy:boolean}){
+  const [correcting,correct]=useState(false);
   const [decision,choose]=useState('');
   const [reason,explain]=useState('');
   const [photo,change]=useState('');
@@ -387,9 +446,12 @@ function RecordView({row,en,act,busy,publicMode,identity}:{identity?:boolean;pub
     </div>}
     {!identity&&row.number&&<VenueReviews en={en} id={row.id} request={request} active={row.status==='approved'}/>}
     {row.reason && <p className="break-words text-red-800">{t('سبب الرفض','Reason')} · {row.reason}</p>}
+    {correcting ? <CorrectionForm row={row} en={en} close={()=>correct(false)} saved={patch=>{correct(false);saved(patch)}}/> :
     <fieldset disabled={busy} className="flex flex-wrap gap-2">
+      {!identity&&!row.number&&['pending','initial','incomplete','submitted'].includes(row.status)&&
+        <button type="button" className="rounded-lg bg-[#471225] p-2 font-bold text-white" onClick={()=>{choose('');correct(true)}}>{t('تعديل البيانات','Edit details')}</button>}
       {actions.map(a=><button key={a} onClick={()=>{choose(a);change('');explain('')}} className={'rounded-lg border p-2 text-sm font-semibold '+(['delete','removePhoto','rejected','idRevoke','idDecline'].includes(a)?'text-red-800':'text-green-900')}>{options[a]}</button>)}
-    </fieldset>
+    </fieldset>}
     {decision && <form className="grid gap-3 rounded-xl bg-stone-100 p-3" onSubmit={async e=>{
       e.preventDefault(); if(busy)return;
       await act(row,decision,reason,photo);
@@ -470,7 +532,10 @@ export function Review({en,approved,identity=false,finalOnly=false,counts,refres
     {error && <p role="alert">{t('تعذر إتمام العملية. حدّث القائمة وتأكد من الحالة قبل إعادة المحاولة.','Could not complete the action. Refresh to check before retrying.')}</p>}
     {busy && <p role="status">…</p>}
     {!busy&&!error&&!visible.length&&<p>{next?t('لا نتائج ضمن المجموعة المعروضة. اضغط المزيد.','No matches in loaded records. Select More.'):t('لا توجد سجلات حاليًا','No records yet')}</p>}
-    {visible.map(row=><RecordView identity={identity} key={row.id+row.identityRevision+row.revision+stage+(row.photoVersion||'')} row={row} en={en} publicMode={settings?.active} act={act} busy={busy}/>)}
+    {visible.map(row=><RecordView saved={patch=>{
+      set(old=>old.map(item=>item.id===row.id&&item.revision===row.revision?{...item,...patch}:item));
+      report(Object.keys(patch).length?t('تم حفظ التعديلات دون تغيير حالة الطلب.','Changes saved. Application status unchanged.'):t('لم تتغير البيانات.','No changes.'));
+    }} identity={identity} key={row.id+row.identityRevision+row.revision+stage+(row.photoVersion||'')} row={row} en={en} publicMode={settings?.active} act={act} busy={busy}/>)}
     {next && <button disabled={busy} onClick={()=>read(next)}>{t('المزيد','More')}</button>}
   </section>
 }
