@@ -1,4 +1,4 @@
-import {useEffect,useState, type ComponentType, type ReactNode} from 'react';
+import {useEffect,useState,useRef, type ComponentType, type ReactNode} from 'react';
 import {Star,UserRound,FilePenLine,Bell,ScrollText,Settings,ChevronDown} from 'lucide-react';
 import {choices,terms} from '../shared/bronzeCharter.js';
 import {parties} from '../shared/bronzeFields.js';
@@ -119,7 +119,7 @@ export function MemberProfile({en,data,active,pass,inbox,count,request,saved,Pho
 }
 
 type Change={id:string;number:number;before:Values;after:Values;photo:boolean;newPhoto:boolean;verified:boolean;at:number;revision:string;request:string};
-type PortraitView=ComponentType<{id:string;en:boolean;change?:string}>;
+type PortraitView=ComponentType<{compact?:boolean;id:string;en:boolean;change?:string}>;
 function Compare({row,en,request,Portrait,complete}:{row:Change;en:boolean;request:Request;Portrait:PortraitView;complete:(ok:boolean)=>void}){
   const [busy,wait]=useState(false),[msg,say]=useState(''),[decision,choose]=useState(''),[reason,explain]=useState(''),[phone,confirm]=useState(false),[identity,select]=useState('');
   const t=lang(en);
@@ -157,8 +157,66 @@ function Compare({row,en,request,Portrait,complete}:{row:Change;en:boolean;reque
     <p role="alert">{msg}</p>
   </article>
 }
-export function ChangeQueue({en,request,Portrait,refreshCounts}:{refreshCounts:()=>void;en:boolean;request:Request;Portrait:PortraitView}){
+type DirectoryRow={id:string;number?:number;name?:string;phone?:string;photo?:boolean;photoVersion?:string;completion?:{ar:string;en:string};before?:{ar:string;en:string;phone:string};after?:{ar:string;en:string;phone:string}};
+function normalized(value:unknown){
+  return String(value??'').toLowerCase().replace(/[٠-٩۰-۹]/g,c=>String(c.charCodeAt(0)%16))
+    .replace(/[أإآ]/g,'ا').replace(/ى/g,'ي').replace(/[\s()+.\-ـ\u064B-\u065F]/g,'');
+}
+export function matchesMember(row:DirectoryRow,query:string){
+  const term=normalized(query);
+  const phone=(s:string)=>s.replace(/^(?:0020|20|0)(?=1\d{1,9}$)/,'');
+  return [row.name,row.completion?.ar,row.completion?.en,row.before?.ar,row.before?.en,row.after?.ar,row.after?.en,row.number].some(v=>normalized(v).includes(term)) ||
+    [row.phone,row.before?.phone,row.after?.phone].some(v=>v&&(normalized(v).includes(term)||(/^\d{4,}$/.test(term)&&phone(normalized(v)).includes(phone(term)))));
+}
+export function DirectorySearch({en,value,change}:{en:boolean;value:string;change:(s:string)=>void}){
+  const title=en?'Name, membership number or phone':'الاسم أو رقم العضوية أو التليفون';
+  return <input type="search" dir="auto" aria-label={title} placeholder={title} value={value} onChange={e=>change(e.target.value)}
+    className="w-full rounded-xl border border-stone-300 bg-white p-3 text-base text-stone-950 focus:ring-2 focus:ring-amber-600 dark:bg-stone-900 dark:text-white"/>;
+}
+export function DirectoryItem({row,en,Portrait,children}:{row:DirectoryRow;en:boolean;Portrait:PortraitView;children:ReactNode}){
+  const [open,toggle]=useState(false);
+  const [view,show]=useState(false);
+  const trigger=useRef<HTMLButtonElement>(null);
+  const dialog=useRef<HTMLDialogElement>(null);
+  useEffect(()=>{
+    const el=trigger.current;
+    if(!el||!window.IntersectionObserver){show(true);return}
+    const observer=new IntersectionObserver(entries=>{
+      if(entries.some(x=>x.isIntersecting)){show(true);observer.disconnect()}
+    },{rootMargin:'150px'});
+    observer.observe(el);return ()=>observer.disconnect();
+  },[]);
+  useEffect(()=>{
+    if(!open)return;
+    const modal=dialog.current!;
+    const overflow=document.body.style.overflow;
+    document.body.style.overflow='hidden';
+    modal.showModal();
+    return ()=>{document.body.style.overflow=overflow;modal.close();trigger.current?.focus({preventScroll:true})};
+  },[open]);
+  const name=(en?row.before?.en:row.before?.ar)||row.name||row.completion?.ar||'—';
+  return <div>
+    <button type="button" ref={trigger} aria-haspopup="dialog" aria-expanded={open} onClick={()=>toggle(true)}
+      className="flex w-full items-center gap-3 rounded-xl border border-stone-300 bg-white px-3 py-2 text-start text-stone-950 hover:border-amber-600 dark:bg-stone-900 dark:text-white">
+      <span className="grid size-11 shrink-0 place-items-center overflow-hidden rounded-full bg-stone-200 text-stone-600">
+        {view&&(row.photoVersion||row.photo)?<Portrait compact id={row.id} en={en}/>:<UserRound size={20}/>}
+      </span>
+      <bdi className="min-w-0 flex-1 truncate font-bold">{name}</bdi>
+      {row.number&&<bdi dir="ltr" className="font-mono text-sm font-bold tabular-nums">{row.number}</bdi>}
+      <ChevronDown size={16} aria-hidden="true"/>
+    </button>
+    {open&&<dialog ref={dialog} aria-label={name} dir={en?'ltr':'rtl'} onCancel={e=>{e.preventDefault();toggle(false)}}
+      className="m-auto max-h-[90dvh] w-[94vw] max-w-3xl overflow-y-auto overscroll-contain rounded-2xl bg-stone-100 p-0 backdrop:bg-black/60">
+      <header className="sticky top-0 z-10 flex items-center justify-between gap-2 bg-[#471225] px-4 py-2 text-white">
+        <bdi className="truncate">{name}</bdi><button className="shrink-0 rounded-lg border px-4 py-2" onClick={()=>toggle(false)}>{en?'Close':'إغلاق'} ×</button>
+      </header>
+      <div className="p-2">{children}</div>
+    </dialog>}
+  </div>
+}
+export function ChangeQueue({en,request,Portrait,refreshCounts,count}:{count?:number;refreshCounts:()=>void;en:boolean;request:Request;Portrait:PortraitView}){
   const t=lang(en);
+  const [query,search]=useState('');
   const [rows,set]=useState<Change[]>([]),[next,page]=useState(''),[busy,wait]=useState(true),[note,say]=useState('');
   async function read(after=''){
     wait(true);say('');
@@ -166,12 +224,17 @@ export function ChangeQueue({en,request,Portrait,refreshCounts}:{refreshCounts:(
     catch{say(t('تعذر تحميل الطلبات','Could not load requests'))}finally{wait(false)}
   }
   useEffect(()=>{void read()},[]);
+  useEffect(()=>{if(query.trim()&&next&&!busy&&!note)void read(next)},[query,next,busy,note]);
+  const matches=rows.filter(row=>matchesMember(row,query));
   return <div className="space-y-4">
+    <p className="font-bold">{t('الإجمالي','Total')} {next?(count??'…'):rows.length}</p>
+    <DirectorySearch en={en} value={query} change={search}/>
+    {!busy&&rows.length>0&&!matches.length&&!next&&<p>{t('لا توجد نتائج','No matches')}</p>}
     <button className="underline" disabled={busy} onClick={()=>{refreshCounts();void read()}}>{t('تحديث','Refresh')}</button>
     <p role="status">{busy?'…':note||(!rows.length&&!next?t('لا توجد طلبات تعديل معلّقة','No pending changes'):'')}</p>
-    {rows.map(row=><Compare key={row.request+row.revision} {...{row,en,request,Portrait}} complete={ok=>{
+    {matches.map(row=><DirectoryItem key={row.request} row={row} Portrait={Portrait} en={en}><Compare key={row.request+row.revision} {...{row,en,request,Portrait}} complete={ok=>{
       refreshCounts();set(list=>list.filter(x=>x.id!==row.id));say(ok?t('تم اعتماد التغيير','Change approved'):t('تم رفض التعديل والاحتفاظ بالبيانات الحالية','Declined. Existing details retained.'))
-    }}/>)}
+    }}/></DirectoryItem>)}
     {next&&<button disabled={busy} onClick={()=>read(next)}>{t('المزيد','More')}</button>}
   </div>
 }
