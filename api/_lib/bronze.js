@@ -193,6 +193,21 @@ export async function bronze(req, res, db, actor, owner, service) {
     }
   }
   if (!owner) return res.status(403).end();
+  if(action==='memberLookup'&&req.method==='POST'){
+    const {number,key}=req.body||{};
+    if(typeof number!=='string'||!/^\d{8,15}$/.test(number)||
+      (key!==undefined&&(typeof key!=='string'||key.length!==36)))return res.status(400).end();
+    const link=(await root.collection('numbers').doc(number).get()).data();
+    if(!link?.uid||(key!==undefined&&key!==link.key))return res.status(404).end();
+    const row=(await members.doc(link.uid).get()).data();
+    if(row?.status!=='approved'||String(row.number)!==number||!row.expiresAt)return res.status(404).end();
+    const r=row.ratings;
+    const {ar,en,phone,country,job,governorate,area,social,interests}=profile(row);
+    return res.json({id:link.uid,...publicStatus(row),ar,en,phone,country,job,governorate,area,social,interests,
+      tier:row.tier,joined:row.reviewedAt,photo:!!row.photo?.public_id,gender:row.gender,
+      years:row.approxAge||(row.birth?age(row.birth):null),verified:identityState(row)==='verified',
+      scores:r?.venues?{venues:r.venues,count:r.count,scores:r.sums.map(n=>n/r.venues)}:null});
+  }
   if(action==='queueCounts'&&req.method==='GET'){
     const count=async(field,value)=>(await members.where(field,'==',value).count().get()).data().count;
     const [pending,submitted,identityPending,changes]=await Promise.all([
