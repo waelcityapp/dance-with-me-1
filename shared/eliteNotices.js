@@ -1,4 +1,6 @@
 export const eliteNotices={
+  changeApproved:['تم اعتماد تعديل بيانات عضويتك.','Your membership changes were approved.'],
+  changeDeclined:['تعذّر اعتماد تعديل بياناتك. راجع السبب في عضويتي.','Your change request was declined. See My membership for details.'],
   pending:['تم استلام طلب العضوية للمراجعة.','Membership application received.'],
   initial:['تمت الموافقة المبدئية. استكمل بياناتك وراجع ميثاق العضوية.','Preliminary approval granted. Complete your details and review the charter.'],
   incomplete:['يرجى استكمال بيانات العضوية.','Please complete your membership details.'],

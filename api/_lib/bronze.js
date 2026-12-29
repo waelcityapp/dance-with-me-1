@@ -1,3 +1,4 @@
+import {profile,handleProfile} from './memberProfile.js';
 import {generalDeviceStates} from './handlers/push.js';
 function notices(row,kind,at=Date.now()){
   return [{kind,at},...(row?.notices||[])].slice(0,20);
@@ -58,6 +59,10 @@ export async function bronze(req, res, db, actor, owner, service) {
   if(!actor)return res.status(403).end();
   const self = members.doc(actor.uid);
   const enabled=async tx=>(await (tx?tx.get(root):root.get())).data()?.publicCompletion===true;
+  if(['profileSave','profileRequest','changes','changeReview','changePhoto','ratingList','rateVisit'].includes(action)){
+    return handleProfile({req,res,db,root,members,actor,owner,enabled,identityState,identityKey,notices,
+      notify:(uid,kind)=>deliver(root,service,uid,false,kind)});
+  }
   if(action==='identityRequest' && req.method==='POST'){
     const ok=await db.runTransaction(async tx=>{
       if(!owner&&!await enabled(tx))return false;
@@ -120,6 +125,7 @@ export async function bronze(req, res, db, actor, owner, service) {
       canFinish:row?.tier==='bronze'&&['initial','incomplete'].includes(row.status),
       pushKey:deliverySettings().pushKey});
     if(active && row?.status==='approved' && row.tier==='bronze' && row.number){
+      status.profile=profile(row);
       status.card={identityState:identityState(row),identityRevision:identityRevision(row),identityVerified:identityState(row)==='verified',ar:row.completion?.ar||row.name,en:row.completion?.en||'',joined:row.reviewedAt,photo:!!row.photo?.public_id,key:row.cardKey||''};
     }
     if(active){
@@ -199,6 +205,7 @@ export async function bronze(req, res, db, actor, owner, service) {
       row.ownerEntry=doc.id===actor.uid;
       row.identityState=identityState(doc.data());
       row.identityRevision=identityRevision(doc.data());
+      delete row.change;
       delete row.cardKey;
       delete row.identityKey;
       row.revision=revision(doc.data());

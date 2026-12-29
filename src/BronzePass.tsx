@@ -66,6 +66,7 @@ function Face({card,number,expires,en,photo}:{card:Pass;number:number;expires:nu
   </div>;
 }
 export function BronzePass({card,number,expires,en,loadPhoto,compact=false}:{compact?:boolean;card:Pass;number:number;expires:number;en:boolean;loadPhoto:()=>Promise<Blob>}){
+  const [code,toggle]=useState('');
   const [photo,set]=useState('');
   const [failed,fail]=useState(false);
   useEffect(()=>{
@@ -75,13 +76,17 @@ export function BronzePass({card,number,expires,en,loadPhoto,compact=false}:{com
   },[card]);
   if(compact)return <Face {...{card,number,expires,en,photo}}/>;
   const valid=expires>Date.now();
-  return <section className="mx-auto mt-6 max-w-[410px] space-y-5 text-center">
+  return <section className="mx-auto max-w-[410px] space-y-3 text-center">
     <Face {...{card,number,expires,en,photo}}/>
     {!card.identityVerified&&['declined','changed','revoked'].includes(card.identityState||'')&&<p>{identityLabel(card.identityState,en)}</p>}
     {failed&&<p>{en?'Could not load photo':'تعذر تحميل الصورة'}</p>}
     <strong className={'block rounded-xl p-3 '+(valid?'bg-green-100 text-green-900':'bg-red-100 text-red-900')}>{valid?(en?'● Active membership':'● عضوية سارية'):(en?'Expired':'عضوية منتهية')}</strong>
-    {valid&&<details className="rounded-xl bg-white p-3 text-stone-900"><summary className="cursor-pointer">{en?'Enlarge barcode':'تكبير الباركود'}</summary><div className="mt-3 h-20"><Barcode number={number} en={en}/></div><bdi>{number}</bdi></details>}
-    {card.key&&valid&&<div className="rounded-2xl bg-white p-4 text-stone-900">
+    {valid&&<div className="grid grid-cols-2 gap-2">
+      {[['qr',en?'Show QR':'عرض QR'],['bar',en?'Enlarge barcode':'تكبير الباركود']].map(([id,label])=>
+        <button type="button" key={id} disabled={id==='qr'&&!card.key} aria-expanded={code===id} className="min-h-12 rounded-xl border border-[#ba8763] bg-white px-1 text-sm font-bold text-[#49152a] aria-expanded:bg-[#49152a] aria-expanded:text-white disabled:opacity-50 dark:bg-[#421625] dark:text-white dark:aria-expanded:bg-[#965433]" onClick={()=>toggle(code===id?'':id)}>{label}</button>)}
+    </div>}
+    {valid&&code==='bar'&&<div className="rounded-xl bg-white p-2 text-stone-950"><div className="h-24"><Barcode number={number} en={en}/></div><bdi>{number}</bdi></div>}
+    {card.key&&valid&&code==='qr'&&<div className="rounded-2xl bg-white p-4 text-stone-900">
       <QRCodeSVG className="mx-auto max-w-full" size={190} marginSize={4} value={location.origin+'/elite?view=verify&lang='+(en?'en':'ar')+'#'+number+'.'+card.key}/>
       <p>{en?'Scan to check membership status':'امسح الرمز للتحقق من سريان العضوية'}</p>
     </div>}
