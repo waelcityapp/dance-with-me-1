@@ -10,6 +10,23 @@ const subscribersCollection = process.env.VERCEL_ENV === 'preview' || process.en
   ? 'push_subscribers_preview' : 'push_subscribers';
 const language = value => value === 'ar' || value === 'en' ? value : null;
 const hash = value => createHash('sha256').update(value).digest('hex');
+const accountTag=uid=>hash('cityeve-public-device:'+uid);
+export async function generalDeviceStates(db,ids){
+  const states=new Map();
+  for(let i=0;i<ids.length;i+=25){
+    const owners=new Map(ids.slice(i,i+25).map(uid=>[accountTag(uid),uid]));
+    const snapshot=await db.collection(subscribersCollection).where('accountTag','in',[...owners.keys()])
+      .select('accountTag','accountSeen','active').get().catch(()=>null);
+    for(const doc of snapshot?.docs||[]){
+      const item=doc.data(),uid=owners.get(item.accountTag);
+      if(!uid||states.get(uid)==='on')continue;
+      if(!(item.accountSeen>Date.now()-30*86400000)||typeof item.active!=='boolean')states.set(uid,'unknown');
+      else if(item.active)states.set(uid,'on');
+      else if(!states.has(uid))states.set(uid,'off');
+    }
+  }
+  return states;
+}
 const base64url = /^[A-Za-z0-9_-]+$/;
 const providerHosts = new Set([
   'fcm.googleapis.com', 'updates.push.services.mozilla.com',
@@ -73,16 +90,27 @@ export function createPushHandlers({ getDb = getAdminDb, verifyUser = verifyRequ
     if (!subscription || (active && !lang)) return res.status(400).json({ error: 'INVALID_PUSH_SUBSCRIPTION' });
     try {
       const db = getDb();
+      let tag=null;
+      if(req.headers?.authorization){
+        try{
+          const actor=await verifyUser(req);
+          if(actor?.uid)tag=accountTag(actor.uid);
+        }catch{/* Public push is also available to guests. */}
+      }
       const doc = db.collection(subscribersCollection).doc(hash(subscription.endpoint));
       const authorized = await db.runTransaction(async transaction => {
         const current = await transaction.get(doc);
         if (current.exists && current.get('subscription.keys.auth') !== subscription.keys.auth) return false;
+        const now=Date.now();
+        const account=tag?{accountTag:tag,accountSeen:now}:{};
+        const changed=!current.exists || (current.get('accountTag')||null)!==tag ||
+          (tag&&!(current.get('accountSeen')>now-86400000));
         if (!active) {
           // A disabled endpoint also suppresses an older subscriber record for that device.
-          if (!current.exists || current.get('active') !== false) transaction.set(doc, { subscription, active: false });
-        } else if (!current.exists || current.get('active') !== true || current.get('language') !== lang
+          if (!current.exists || current.get('active') !== false || changed) transaction.set(doc, { subscription, active: false, ...account });
+        } else if (!current.exists || changed || current.get('active') !== true || current.get('language') !== lang
           || current.get('subscription.keys.p256dh') !== subscription.keys.p256dh) {
-          transaction.set(doc, { subscription, language: lang, active: true });
+          transaction.set(doc, { subscription, language: lang, active: true, ...account });
         }
         return true;
       });

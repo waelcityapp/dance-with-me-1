@@ -1,3 +1,4 @@
+import {deviceAlertsEnabled,syncPushLanguage} from '../../lib/pushNotifications';
 import {accountChanged,deviceAction} from '../../eliteDevice';
 import { auth } from '../../lib/firebase';
 import { onAuthStateChanged } from 'firebase/auth';
@@ -49,6 +50,7 @@ export const Header: React.FC<HeaderProps> = ({
     const stop=onAuthStateChanged(auth,actor=>{
     sync=()=>{};
     void accountChanged(actor?.uid||'').catch(()=>{});
+    if(deviceAlertsEnabled())void syncPushLanguage(lang==='en'?'en':'ar').catch(()=>{});
     if(!actor)return;
     sync=()=>{
       if(auth.currentUser===actor&&'Notification' in window&&Notification.permission==='granted')
