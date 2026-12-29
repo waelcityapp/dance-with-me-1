@@ -11,6 +11,7 @@ import { ShieldCheck, Search, Star, MapPin, BadgeCheck, ChevronDown, Users, Buil
 const sectionIds = ['individuals', 'membership', 'organizations'];
 function currentSection() {
   const hash = typeof window === 'undefined' ? '' : window.location.hash.slice(1);
+  if(hash==='overview')return -2;
   return hash === 'venues' ? 0 : sectionIds.indexOf(hash);
 }
 
@@ -23,7 +24,7 @@ const examples = [
 
 type VoiceRecognition = { lang: string; interimResults: boolean; onresult: ((event: any) => void) | null; onerror: (() => void) | null; onend: (() => void) | null; start: () => void; stop: () => void; abort: () => void };
 
-export default function ClubHome({ en, owner, pass }: { en: boolean; owner: boolean; pass?:ReactNode }) {
+export default function ClubHome({ en, owner, pass, application, canFinish }: { canFinish:boolean; application:string; en: boolean; owner: boolean; pass?:ReactNode }) {
   const t = (ar:string, english:string) => en ? english : ar;
   const demo = previewHost && new URLSearchParams(location.search).get('demo') === 'bronze';
   useEffect(startVisit, []);
@@ -47,7 +48,7 @@ export default function ClubHome({ en, owner, pass }: { en: boolean; owner: bool
     setVoiceError(''); setListening(true);
     try { recognition.start(); } catch { voice.current = null; setListening(false); setVoiceError(t('تعذر تشغيل البحث الصوتي.','Could not start voice search.')); }
   }
-  const [tab, choose] = useState(currentSection);
+  const [section, choose] = useState(currentSection);
   useEffect(() => {
     function openSection() {
       choose(currentSection());
@@ -58,12 +59,8 @@ export default function ClubHome({ en, owner, pass }: { en: boolean; owner: bool
   }, []);
   const member=!!pass&&!demo;
   const cardUrl='/elite?view=bronze-application&lang='+(en?'en':'ar');
-  useEffect(()=>{
-    if(member && (!location.hash||location.hash==='#membership')){
-      selectTab(0);
-      window.scrollTo(0,0);
-    }
-  },[member]);
+  const tab=member&&(section===-1||section===1)?0:section===-2?-1:section;
+  const showStatus=section===-1&&!!application&&!demo;
   useEffect(()=>viewSection(tab),[tab]);
   function selectTab(index: number) {
     if(member&&index===1){location.assign(cardUrl);return}
@@ -86,7 +83,15 @@ export default function ClubHome({ en, owner, pass }: { en: boolean; owner: bool
       </div>
     </header>
     <div className="mx-auto max-w-6xl px-4 pb-16">
-      {tab < 0 ? <>
+    {canFinish&&!showStatus && <a className="block bg-green-50 p-4 text-center font-bold text-green-950 underline" href={'/elite?view=bronze-application&lang='+(en?'en':'ar')}>
+      {en?'Preliminary approval · Complete your details and review the charter':'تمت الموافقة المبدئية · استكمل بياناتك وراجع ميثاق العضوية'}
+    </a>}
+      {showStatus ? <section className="mx-auto mt-10 max-w-xl space-y-5 rounded-3xl border border-[#efca81]/30 bg-[#401222] px-5 py-9 text-center shadow-xl">
+        <p className={gold}>{t('طلب العضوية البرونزية','Bronze membership application')}</p>
+        <h1 className="text-2xl font-bold">{application==='submitted'?t('طلبك بانتظار الاعتماد النهائي','Awaiting final approval'):application==='pending'?t('طلبك قيد المراجعة','Your application is under review'):application==='initial'?t('تمت الموافقة المبدئية على طلبك','Preliminary approval granted'):t('بانتظار استكمال البيانات','Awaiting further details')}</h1>
+        <a className="inline-block rounded-xl bg-[#efca81] px-6 py-3 font-bold text-[#290610]" href={cardUrl}>{['initial','incomplete'].includes(application)?t('استكمال البيانات','Complete details'):t('متابعة الطلب','View application')}</a>
+        <a className={'block '+linkStyle} href="#overview">{t('استكشف CityEve Elite','Explore CityEve Elite')}</a>
+      </section> : tab < 0 ? <>
       <nav aria-label={t('أهمية العضوية','Membership benefits')} className="mt-5 grid grid-cols-2 items-center gap-4 text-center">
         <a href="#individuals" className={linkStyle+' text-sm leading-7 md:text-base'}>{t('أهمية العضوية الشخصية للأفراد','Membership benefits for individuals')}</a>
         <a href="#organizations" className={linkStyle+' text-sm leading-7 md:text-base'}>{t('أهمية العضوية لأصحاب المؤسسات والأنشطة ومنظمي الفعاليات','Membership benefits for organization and business owners and event organizers')}</a>

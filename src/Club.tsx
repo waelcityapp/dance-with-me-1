@@ -83,6 +83,17 @@ function useEliteAccess() {
   return {owner, failed, pending:verified === undefined, referral:owner ? verified?.referral : undefined};
 }
 
+function EliteLoading({en,error=false}:{en:boolean;error?:boolean}){
+  return <main dir={en?'ltr':'rtl'} className="grid min-h-[85dvh] place-items-center bg-[#290610] px-5 text-center text-[#fff4e4]">
+    <div role={error?'alert':'status'} className="space-y-4">
+      <div dir="ltr" className="flex items-center justify-center gap-2 font-serif text-3xl font-bold text-[#efca81]"><ShieldCheck aria-hidden/>CityEve Elite</div>
+      {error?<><p>{en?'Unable to load your membership status.':'تعذّر تحميل حالة عضويتك.'}</p>
+        <button className="rounded-xl bg-[#efca81] px-5 py-3 font-bold text-[#290610]" onClick={()=>location.reload()}>{en?'Try again':'إعادة المحاولة'}</button></>:
+        <><div aria-hidden className="mx-auto size-7 rounded-full border-2 border-[#efca81]/30 border-t-[#efca81] motion-safe:animate-spin"/><p>{en?'Loading…':'جارٍ التحميل…'}</p></>}
+    </div>
+  </main>;
+}
+
 function ClubContent({en,owner,failed,pending}:{en:boolean} & ReturnType<typeof useEliteAccess>) {
   if(new URLSearchParams(location.search).get('view')==='verify')return <VerifyPass en={en}/>;
   if (new URLSearchParams(location.search).get('view') === 'bronze-application') return <Apply en={en}/>;
@@ -94,33 +105,47 @@ function ClubContent({en,owner,failed,pending}:{en:boolean} & ReturnType<typeof 
           : (en?'Checking access…':'جارٍ التحقق…')}</div>
     </main>;
   }
-  return <React.Suspense fallback={<main className="min-h-dvh bg-[#290610]" />}>
-    {admin && owner ? <ClubAdmin en={en}/> : <EliteHome en={en} owner={!!owner}/>}
+  return <React.Suspense fallback={<EliteLoading en={en}/>}>
+    {admin && owner ? <ClubAdmin en={en}/> : <EliteHome en={en} owner={!!owner} checkingAccess={pending&&!failed}/>}
   </React.Suspense>;
 }
 
-function EliteHome({en,owner}:{en:boolean;owner:boolean}){
+function EliteHome({en,owner,checkingAccess}:{en:boolean;owner:boolean;checkingAccess:boolean}){
+  const [phase,ready]=useState<'loading'|'ready'|'failed'>('loading');
   const [pass,setPass]=React.useState<{uid:string;card:React.ComponentProps<typeof BronzePass>['card'];number:number;expires:number}|null>(null);
   const [state,set]=React.useState({status:'',canFinish:false});
   React.useEffect(()=>{
-    let sequence=0;
+    let sequence=0,initialized=false;
+    let fetching:typeof eliteAuth.currentUser=null;
     function refresh(){
+      const current=eliteAuth.currentUser;
+      if(!initialized||!current||fetching===current)return;
+      fetching=current;
       const n=++sequence;
-      if(eliteAuth.currentUser)bronzeRequest('status').then(x=>{
-        if(n!==sequence)return;
+      bronzeRequest('status').then(x=>{
+        if(n!==sequence||current!==eliteAuth.currentUser)return;
+        if(!x.status||(x.status==='approved'&&!x.card)){ready('failed');return}
+        ready('ready');
         set({status:x.status,canFinish:!!x.canFinish});
         const uid=eliteAuth.currentUser?.uid;
         if(uid && x.status==='approved' && x.card){
           setPass(old=>old?.uid===uid && old.number===x.number && old.expires===x.expiresAt && old.card.photo===x.card.photo && old.card.identityRevision===x.card.identityRevision?old:{uid,card:x.card,number:x.number,expires:x.expiresAt});
         }else setPass(null);
-      }).catch(()=>{});
+      }).catch(()=>{if(n===sequence)ready(old=>old==='ready'?old:'failed')})
+        .finally(()=>{if(n===sequence)fetching=null});
     }
-    const off=watchElite(eliteAuth,()=>{setPass(null);set({status:'',canFinish:false});refresh()});
+    const off=watchElite(eliteAuth,user=>{
+      initialized=true;sequence++;fetching=null;
+      setPass(null);set({status:'',canFinish:false});
+      ready(user?'loading':'ready');
+      if(user)refresh();
+    });
     const changed=(event:MessageEvent)=>{if(event.data?.type==='ELITE_STATUS_CHANGED')refresh()};
     navigator.serviceWorker?.addEventListener('message',changed);
     window.addEventListener('focus',refresh);
     return ()=>{sequence++;off();window.removeEventListener('focus',refresh);navigator.serviceWorker?.removeEventListener('message',changed)};
   },[]);
+  if(phase!=='ready'||checkingAccess)return <EliteLoading en={en} error={phase==='failed'}/>;
   const labels:Record<string,string[]>={
     pending:['متابعة الطلب · قيد المراجعة','Track application · Pending'],
     submitted:['بانتظار الاعتماد النهائي','Awaiting final approval'],
@@ -129,9 +154,7 @@ function EliteHome({en,owner}:{en:boolean;owner:boolean}){
   };
   const label=state.canFinish?(en?'Complete my details':'استكمال بياناتي'):labels[state.status]?.[en?1:0]||'';
   return <BronzeLabel.Provider value={label}>
-    {state.canFinish && <a className="block bg-green-50 p-4 text-center font-bold text-green-950 underline" href={'/elite?view=bronze-application&lang='+(en?'en':'ar')}>
-      {en?'Preliminary approval · Complete your details and review the charter':'تمت الموافقة المبدئية · استكمل بياناتك وراجع ميثاق العضوية'}
-    </a>}
-    <ClubHome en={en} owner={owner} pass={pass&&<BronzePass compact key={pass.uid} card={pass.card} number={pass.number} expires={pass.expires} en={en} loadPhoto={()=>bronzeRequest('myPhoto',{})}/>}/>
+
+    <ClubHome canFinish={state.canFinish} en={en} owner={owner} application={['pending','submitted','initial','incomplete'].includes(state.status)?state.status:''} pass={pass&&<BronzePass compact key={pass.uid} card={pass.card} number={pass.number} expires={pass.expires} en={en} loadPhoto={()=>bronzeRequest('myPhoto',{})}/>}/>
   </BronzeLabel.Provider>
 }
