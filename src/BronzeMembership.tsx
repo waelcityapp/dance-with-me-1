@@ -157,7 +157,13 @@ export function Apply({en}:{en:boolean}) {
     const next={...draft,[key]:value};
     edit(next); saveDraft(uid,next); mark(old=>({...old,[key]:''}));fail('');
   }
-  const signin='/login?lang='+(en?'en':'ar');
+  const signin='/login?lang='+(en?'en':'ar')+'&returnTo=bronze';
+  const [slowLoad, setSlowLoad] = useState(false);
+  useEffect(()=>{
+    if(guest || row || error) { setSlowLoad(false); return; }
+    const timer = window.setTimeout(()=>setSlowLoad(true), 10000);
+    return ()=>window.clearTimeout(timer);
+  },[guest,row,error]);
   useEffect(()=>{
     let current=true;
     let lastUid:string|undefined;
@@ -202,7 +208,7 @@ export function Apply({en}:{en:boolean}) {
       {!row?.card && <p className="my-4">{en?'One year free from approval. No automatic charges.':'سنة مجانًا من تاريخ موافقة الإدارة، بدون خصم تلقائي.'}</p>}
 
       {row?.delivery&&<p role="status">{deliveryText(row.delivery,en)}</p>}
-      {row?.card ? <BronzePass key={uid} card={row.card} number={row.number!} expires={row.expiresAt!} en={en} loadPhoto={()=>request('myPhoto',{})}/> : guest ? <a className="underline" href={signin}>{en?'Sign in to apply':'سجّل الدخول لتقديم الطلب'}</a>
+      {row?.card ? <BronzePass key={uid} card={row.card} number={row.number!} expires={row.expiresAt!} en={en} loadPhoto={()=>request('myPhoto',{})}/> : guest ? <a className="inline-flex min-h-12 items-center rounded-xl bg-amber-200 px-5 font-bold text-neutral-950" href={signin}>{en?'Sign in to apply':'سجّل الدخول لتقديم الطلب'}</a>
       : row && (row.status==='new'||(row.status==='pending' && editing)) ? <form noValidate className="grid gap-6 rounded-2xl border border-amber-700/30 bg-white p-5 dark:bg-[#37101d] sm:p-8" onSubmit={async e=>{
         e.preventDefault();
         if(busy || !uid || auth.currentUser?.uid!==uid)return;
@@ -261,7 +267,10 @@ export function Apply({en}:{en:boolean}) {
         {row.submitted && <p>{en?'Expect a call within 48 hours.':'توقّع اتصالًا من مسؤول العضويات خلال 48 ساعة.'}</p>}
         <button type="button" className="font-bold underline" onClick={()=>changeMode(true)}>{en?'Review or edit application':'مراجعة وتعديل الطلب'}</button>
         <p>{en?'We’ll complete the remaining details after preliminary approval.':'يتم استكمال باقي البيانات بعد الموافقة المبدئية.'}</p>
-      </section> : row?.canFinish ? <FinishBronze key={uid} row={row} en={en} done={set}/> : row ? <p role="status">{details(row,en)}</p> : !error && '…'}
+      </section> : row?.canFinish ? <FinishBronze key={uid} row={row} en={en} done={set}/> : row ? <p role="status">{details(row,en)}</p> : !error && <div role="status">
+        <p>{en?'Loading membership details…':'جارٍ تحميل بيانات العضوية…'}</p>
+        {slowLoad && <button className="mt-3 underline" onClick={()=>location.reload()}>{en?'Taking too long? Try again':'التحميل اتأخر؟ أعد المحاولة'}</button>}
+      </div>}
       {row?.first&&row.status==='pending'&&row.pushKey&&!optedOut(uid)&&<Device prompt en={en} pushKey={row.pushKey}/>}
       {row?.notices&&row.status!=='new'&&<Inbox en={en} row={row}/>}
       {error && <div role="alert" className="mt-4 text-red-700 dark:text-red-200">{message(error)}{' '}
