@@ -1,4 +1,4 @@
-import {DirectoryItem,DirectorySearch,matchesMember,MemberProfile,VenueReviews,type Profile} from './MemberProfile';
+import {MoreMembers,DirectoryItem,DirectorySearch,matchesMember,MemberProfile,VenueReviews,type Profile} from './MemberProfile';
 import {deviceAction,registered,optedOut} from './eliteDevice';
 import {eliteNotices} from '../shared/eliteNotices.js';
 import { BronzePass, identityLabel } from './BronzePass';
@@ -9,6 +9,41 @@ import { onAuthStateChanged } from 'firebase/auth';
 import { auth } from './lib/firebase';
 
 type Entry = {profile?:Profile;generalDeviceState?:string;deviceState?:string;pilotOwner?:boolean;first?:boolean;notices?:{kind:string;at:number}[];identityRevision?:string;identityState?:string;identityAt?:number;identityReason?:string;identityRequested?:number;reviewedAt?:number;card?:{identityRevision?:string;identityState?:string;identityVerified?:boolean;ar:string;en:string;joined:number;photo:boolean;key:string};delivery?:{mail:string;notification:string};pushKey?:string;ownerEntry?:boolean;canFinish?:boolean;completion?:Completion;updatedAt?:number;revision?:string;submitted?:boolean;hasPhoto?:boolean;incomplete?:boolean;approxAge?:number;gender?:string;governorate?:string;area?:string;interests?:string[];createdAt:number;reason?:string;photoVersion?:string;id:string; name:string; phone:string; status:string; number?:number; expiresAt?:number};
+// Admin-only, in-memory cache. Discard on account changes, exit, refresh or edits.
+let adminUser:typeof auth.currentUser=null;
+let generation=0;
+type AdminPage={rows:Entry[];next:string|null;totals?:{total:number;verified:number};active:boolean;mailReady:boolean;pushKey:string;cleanup:boolean};
+const lists=new Map<string,AdminPage>();
+const photos=new Map<string,Promise<Blob>>();
+export function clearAdminLists(){
+  generation++; lists.clear(); photos.clear(); adminUser=null;
+}
+function session(){
+  if(adminUser!==auth.currentUser){clearAdminLists();adminUser=auth.currentUser}
+  return generation;
+}
+async function directoryPage(stage:string,after:string,reuse:boolean,previous:Entry[],counts?:{total:number;verified:number}):Promise<AdminPage>{
+  const stamp=session();
+  const old=lists.get(stage);
+  if(reuse&&old)return old;
+  const data=await request(stage,undefined,after);
+  const result=after
+    ? {...data,rows:[...previous,...data.rows],totals:counts}:data;
+  if(result.totals && result.rows.length>=result.totals.total)result.next=null;
+  if(stamp===generation)lists.set(stage,result);
+  return result;
+}
+function portraitBlob(id:string,change?:string){
+  session();
+  const key=JSON.stringify([id,change]);
+  const cached=photos.get(key);
+  if(cached)return cached;
+  const pending=request(change?'changePhoto':'photo',{id,request:change});
+  if(photos.size>=80)photos.delete(photos.keys().next().value!);
+  photos.set(key,pending);
+  pending.catch(()=>{if(photos.get(key)===pending)photos.delete(key)});
+  return pending;
+}
 async function request(action:string, body?:object, after='', signal?:AbortSignal) {
   const user = auth.currentUser;
   if (!user) throw Error('401');
@@ -22,6 +57,7 @@ async function request(action:string, body?:object, after='', signal?:AbortSigna
     const data=await res.json().catch(()=>null);
     throw Object.assign(Error(data?.stage || String(res.status)),{fields:data?.errors});
   }
+  if(body&&['correctApplication','review','identityReview','changeReview','mode'].includes(action))clearAdminLists();
   return (action==='changePhoto'||action==='photo'||action==='myPhoto')?res.blob():res.json();
 }
 
@@ -289,7 +325,7 @@ function Portrait({id,en,change,compact}:{compact?:boolean;id:string;en:boolean;
   useEffect(()=>{
     let live=true,local='';
     fail(false);
-    request(change?'changePhoto':'photo',{id,request:change}).then(blob=>{
+    portraitBlob(id,change).then(blob=>{
       if(live){local=URL.createObjectURL(blob);set(local)}
     }).catch(()=>{if(live)fail(true)});
     return ()=>{live=false;if(local)URL.revokeObjectURL(local)};
@@ -484,16 +520,16 @@ export function Review({en,approved,identity=false,finalOnly=false,counts,refres
   const [error,fail]=useState(false);
   const [cleanup,warn]=useState(false);
   const t=(ar:string,eng:string)=>en?eng:ar;
-  async function read(after='',stageName=stage){
+  async function read(after='',stageName=stage,reuse=false){
     wait(true);fail(false);
     try{
-      const data=await request(stageName,undefined,after);
+      const data=await directoryPage(stageName,after,reuse,rows,totals);
       if(!after)summary(data.totals);
       configure({active:data.active,mailReady:data.mailReady,pushKey:data.pushKey});
-      set(old=>after?[...old,...data.rows]:data.rows);page(data.next);warn(data.cleanup);
+      set(data.rows);page(data.next||'');warn(data.cleanup);
     }catch{fail(true)}finally{wait(false)}
   }
-  useEffect(()=>{void read()},[]);
+  useEffect(()=>{void read('',stage,true)},[]);
   const act:Act=async(row,decision,reason,photo)=>{
     wait(true);fail(false);
     try{
@@ -504,9 +540,6 @@ export function Review({en,approved,identity=false,finalOnly=false,counts,refres
       await read();
     }catch{fail(true)}finally{wait(false)}
   };
-  useEffect(()=>{
-    if(!busy&&!error&&next&&(query.trim()||filter!=='all'))void read(next);
-  },[query,filter,next,busy,error]);
   const total=next?totals?.total:rows.length;
   const verified=next?totals?.verified:rows.filter(r=>r.identityState==='verified').length;
   const filtered=approved&&!identity&&filter!=='all'?rows.filter(row=>(row.identityState==='verified')===(filter==='verified')):rows;
@@ -518,6 +551,7 @@ export function Review({en,approved,identity=false,finalOnly=false,counts,refres
       <span>{t('غير موثّقين','Unverified')} {total!=null&&verified!=null?total-verified:'…'}</span></>}
     </div>
     <DirectorySearch en={en} value={query} change={search}/>
+    {next&&(query.trim()||filter!=='all')&&<p role="status">{t('نتائج ضمن الأعضاء المحمّلين','Matches in loaded records')} · {visible.length} / {rows.length}</p>}
     {!approved && !finalOnly && settings && <div className="grid gap-3 rounded-2xl border border-amber-600 bg-amber-50 p-4 text-stone-900">
       <strong>{t('استكمال البرونزية وتنبيهات الموافقة المبدئية','Bronze completion and approval alerts')}</strong>
       <label className="flex items-center gap-3 font-bold">
@@ -535,24 +569,24 @@ export function Review({en,approved,identity=false,finalOnly=false,counts,refres
     </div>}
     <nav className="flex flex-wrap gap-2">
       {identity&&[['identityPending','بانتظار المراجعة','Pending'],['identityHeld','مؤجلة','Deferred'],['identityVerified','موثّقة','Verified'],['identityDeclined','مرفوضة','Declined'],['identityRevoked','مسحوبة','Withdrawn']].map(([id,ar,eng])=>
-        <button key={id} disabled={busy} aria-pressed={stage===id} className="rounded-xl border p-3 aria-pressed:bg-[#471225] aria-pressed:text-white" onClick={()=>{select(id);set([]);page('');report('');void read('',id)}}>{t(ar,eng)}<QueueBadge value={counts[id]} en={en}/></button>)}
+        <button key={id} disabled={busy} aria-pressed={stage===id} className="rounded-xl border p-3 aria-pressed:bg-[#471225] aria-pressed:text-white" onClick={()=>{select(id);set([]);page('');report('');void read('',id,true)}}>{t(ar,eng)}<QueueBadge value={counts[id]} en={en}/></button>)}
       {approved&&!identity&&[['all','الكل','All'],['verified','موثّقون','Verified'],['other','غير موثّقين','Unverified']].map(([id,ar,eng])=>
         <button key={id} aria-pressed={filter===id} className="rounded-xl border p-3 aria-pressed:bg-[#471225] aria-pressed:text-white" onClick={()=>filterBy(id)}>{t(ar,eng)}</button>)}
       {!approved && !finalOnly && [['pending','بانتظار المراجعة','Pending'],['initial','موافقة مبدئية','Preliminary'],['incomplete','بانتظار البيانات','Awaiting details'],['submitted','بانتظار الاعتماد النهائي','Final review'],['rejected','المرفوضة','Declined']].map(([id,ar,eng])=>
-        <button key={id} disabled={busy} aria-pressed={stage===id} className="rounded-xl border p-3 aria-pressed:bg-[#471225] aria-pressed:text-white" onClick={()=>{select(id);set([]);page('');void read('',id)}}>{t(ar,eng)}<QueueBadge value={counts[id]} en={en}/></button>)}
-      <button disabled={busy} className="underline" onClick={()=>{refreshCounts();void read()}}>{t('تحديث','Refresh')}</button>
+        <button key={id} disabled={busy} aria-pressed={stage===id} className="rounded-xl border p-3 aria-pressed:bg-[#471225] aria-pressed:text-white" onClick={()=>{select(id);set([]);page('');void read('',id,true)}}>{t(ar,eng)}<QueueBadge value={counts[id]} en={en}/></button>)}
+      <button disabled={busy} className="underline" onClick={()=>{clearAdminLists();refreshCounts();void read()}}>{t('تحديث','Refresh')}</button>
     </nav>
     {(approved||finalOnly)&&notice&&<p role="status" className="rounded-lg bg-blue-50 p-3 text-blue-950">{notice}</p>}
     {cleanup && <p className="rounded-lg bg-amber-100 p-3">{t('يوجد حذف صور لم يتم تأكيده بعد. ','Some photo deletions are unconfirmed. ')}
       <button disabled={busy} className="underline" onClick={async()=>{wait(true);fail(false);try{warn((await request('cleanup',{})).cleanup)}catch{fail(true)}finally{wait(false)}}}>{t('إعادة محاولة الحذف','Retry cleanup')}</button></p>}
     {error && <p role="alert">{t('تعذر إتمام العملية. حدّث القائمة وتأكد من الحالة قبل إعادة المحاولة.','Could not complete the action. Refresh to check before retrying.')}</p>}
     {busy && <p role="status">…</p>}
-    {!busy&&!error&&!visible.length&&<p>{next?t('لا نتائج ضمن المجموعة المعروضة. اضغط المزيد.','No matches in loaded records. Select More.'):t('لا توجد سجلات حاليًا','No records yet')}</p>}
+    {!busy&&!error&&!visible.length&&<p>{next?t('لا نتائج في البيانات المحمّلة حتى الآن.','No matches in loaded records yet.'):t('لا توجد سجلات حاليًا','No records yet')}</p>}
     <div className="space-y-2">{visible.map(row=><DirectoryItem key={stage+row.id+(row.photoVersion||'')} row={row} en={en} Portrait={Portrait}><RecordView saved={patch=>{
       set(old=>old.map(item=>item.id===row.id&&item.revision===row.revision?{...item,...patch}:item));
       report(Object.keys(patch).length?t('تم حفظ التعديلات دون تغيير حالة الطلب.','Changes saved. Application status unchanged.'):t('لم تتغير البيانات.','No changes.'));
     }} identity={identity} key={row.id+row.identityRevision+row.revision+stage+(row.photoVersion||'')} row={row} en={en} publicMode={settings?.active} act={act} busy={busy}/></DirectoryItem>)}</div>
-    {next && <button disabled={busy} onClick={()=>read(next)}>{t('المزيد','More')}</button>}
+    {next&&<MoreMembers key={stage+next} en={en} busy={busy} auto={!error&&!query.trim()&&filter==='all'} load={()=>void read(next)}/>} 
   </section>
 }
 
