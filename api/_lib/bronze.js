@@ -220,7 +220,7 @@ export async function bronze(req, res, db, actor, owner, service) {
   if (typeof queueState==='string'||['pending','initial','incomplete','submitted','approved','rejected'].includes(action)) {
     let query=members.where(queueState?'identityState':'status','==',queueState||action).orderBy('__name__');
     if(req.query.after)query=query.startAfter(req.query.after);
-    const snap=await query.limit(51).get();
+    const snap=await query.limit(50).get();
     const rows=snap.docs.slice(0,50).map(doc=>{
       const {photo,birth,...row}=doc.data();
       row.incomplete=!complete(doc.data());
@@ -257,14 +257,14 @@ export async function bronze(req, res, db, actor, owner, service) {
     }
     const due=await root.collection('photoCleanup').where('due','<=',Date.now()).limit(1).get();
     let totals;
-    if(!req.query.after && snap.size>50){
+    if(!req.query.after && snap.size===50){
       const [all,verified]=await Promise.all([
         query.count().get(),
         action==='approved'?members.where('status','==','approved').where('identityState','==','verified').count().get():null
       ]);
       totals={total:all.data().count,verified:verified?.data().count??0};
     }
-    return res.json({active:await enabled(),...deliverySettings(),rows,totals,next:snap.size>50?rows[49].id:null,cleanup:!due.empty});
+    return res.json({active:await enabled(),...deliverySettings(),rows,totals,next:snap.size===50 && totals?.total!==50 ? rows[49].id : null,cleanup:!due.empty});
   }
   const {id,decision,reason,expected}=req.body || {};
   if(req.method!=='POST'||typeof id!=='string'||!id||id.includes('/'))return res.status(400).end();
