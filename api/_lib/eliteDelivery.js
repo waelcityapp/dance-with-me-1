@@ -24,13 +24,14 @@ export async function bindDevice(root,uid,data){
   }else await ref.set({uid,binding:data.binding,subscription,en:data.en===true,updatedAt:Date.now()});
   return true;
 }
-export async function deliver(root,service,uid,test=false,kind="",single=null){
+export async function deliver(root,service,uid,test=false,kind="",single=null,previous=null){
   const {mailReady,pushKey}=deliverySettings();
   const identity=kind==='identity',final=kind==='approved',admin=kind==='submitted'||kind==='adminTest';
   const path=admin?'/club?view=admin&stage=submitted&lang=':'/elite?view=bronze-application&lang=';
   const title=identity?'CityEve Elite | تم توثيق هويتك · Identity verified':final?'CityEve Elite | تم تفعيل عضويتك · Membership active':admin?'CityEve Elite | طلب للاعتماد النهائي':test?'CityEve Elite | تجربة التنبيهات':'CityEve Elite | موافقة مبدئية';
   const [body,english]=admin?(test?['تجربة تنبيهات الإدارة','Admin alert test']:['تم استكمال بيانات طلب عضوية برونزية. افتح الطلبات للاعتماد النهائي.','A Bronze application is ready for final review.']):eliteNotices[test?'test':kind];
   async function email(){
+    if(previous?.mail==='accepted')return 'accepted';
     if(!mailReady)return 'setup';
     const user=await service.getUser(uid);
     if(!user.emailVerified||!user.email||user.disabled)return 'unverified';
@@ -63,5 +64,6 @@ export async function deliver(root,service,uid,test=false,kind="",single=null){
     return results.some(x=>x.status==='fulfilled')?'accepted':results.some(x=>[404,410].includes(x.reason?.statusCode))?'expired':results.some(x=>[401,403].includes(x.reason?.statusCode))?'key':'failed';
   }
   const [mail,notification]=await Promise.all([single||admin||(!test&&!['initial','approved','identity'].includes(kind))?'skip':email().catch(()=>'failed'),push().catch(()=>'failed')]);
+  if(!test&&!admin&&notification!=='accepted')console.warn('Elite delivery',kind,notification,mail);
   return {mail,notification};
 }
