@@ -1,3 +1,4 @@
+import {MemberProfile,VenueReviews,type Profile} from './MemberProfile';
 import {deviceAction,registered,optedOut} from './eliteDevice';
 import {eliteNotices} from '../shared/eliteNotices.js';
 import { BronzePass, identityLabel } from './BronzePass';
@@ -7,7 +8,7 @@ import { useState, useEffect } from 'react';
 import { onAuthStateChanged } from 'firebase/auth';
 import { auth } from './lib/firebase';
 
-type Entry = {generalDeviceState?:string;deviceState?:string;pilotOwner?:boolean;first?:boolean;notices?:{kind:string;at:number}[];identityRevision?:string;identityState?:string;identityAt?:number;identityReason?:string;identityRequested?:number;reviewedAt?:number;card?:{identityRevision?:string;identityState?:string;identityVerified?:boolean;ar:string;en:string;joined:number;photo:boolean;key:string};delivery?:{mail:string;notification:string};pushKey?:string;ownerEntry?:boolean;canFinish?:boolean;completion?:Completion;updatedAt?:number;revision?:string;submitted?:boolean;hasPhoto?:boolean;incomplete?:boolean;approxAge?:number;gender?:string;governorate?:string;area?:string;interests?:string[];createdAt:number;reason?:string;photoVersion?:string;id:string; name:string; phone:string; status:string; number?:number; expiresAt?:number};
+type Entry = {profile?:Profile;generalDeviceState?:string;deviceState?:string;pilotOwner?:boolean;first?:boolean;notices?:{kind:string;at:number}[];identityRevision?:string;identityState?:string;identityAt?:number;identityReason?:string;identityRequested?:number;reviewedAt?:number;card?:{identityRevision?:string;identityState?:string;identityVerified?:boolean;ar:string;en:string;joined:number;photo:boolean;key:string};delivery?:{mail:string;notification:string};pushKey?:string;ownerEntry?:boolean;canFinish?:boolean;completion?:Completion;updatedAt?:number;revision?:string;submitted?:boolean;hasPhoto?:boolean;incomplete?:boolean;approxAge?:number;gender?:string;governorate?:string;area?:string;interests?:string[];createdAt:number;reason?:string;photoVersion?:string;id:string; name:string; phone:string; status:string; number?:number; expiresAt?:number};
 async function request(action:string, body?:object, after='') {
   const user = auth.currentUser;
   if (!user) throw Error('401');
@@ -21,7 +22,7 @@ async function request(action:string, body?:object, after='') {
     const data=await res.json().catch(()=>null);
     throw Object.assign(Error(data?.stage || String(res.status)),{fields:data?.errors});
   }
-  return (action==='photo'||action==='myPhoto')?res.blob():res.json();
+  return (action==='changePhoto'||action==='photo'||action==='myPhoto')?res.blob():res.json();
 }
 
 function details(row:Entry,en:boolean) {
@@ -102,13 +103,13 @@ async function shrink(file:File){
     return data;
   }finally{URL.revokeObjectURL(url)}
 }
-function PhotoPicker({en,value,change,busy}:{en:boolean;value:string;change:(s:string)=>void;busy:boolean}){
+function PhotoPicker({en,value,change,busy,preparing}:{preparing?:(flag:boolean)=>void;en:boolean;value:string;change:(s:string)=>void;busy:boolean}){
   const [loading,setLoading]=useState(false);
   const [bad,setBad]=useState(false);
   async function pick(file?:File){
     if(!file)return;
-    change('');setLoading(true);setBad(false);
-    try{change(await shrink(file))}catch{setBad(true)}finally{setLoading(false)}
+    change('');setLoading(true);preparing?.(true);setBad(false);
+    try{change(await shrink(file))}catch{setBad(true)}finally{setLoading(false);preparing?.(false)}
   }
   return <fieldset disabled={busy||loading} className="min-w-0 space-y-2">
     <legend className="font-bold">{en?'Recent portrait':'صورة شخصية حديثة'}</legend>
@@ -139,7 +140,7 @@ export function Apply({en}:{en:boolean}) {
   },[row?.pushKey,row?.status,uid,en]);
   useEffect(()=>{
     if(!row||row.status==='new'||editing)return;
-    const refresh=()=>{if(auth.currentUser?.uid===uid)request('status').then(x=>{set(prev=>prev?.status===x.status&&prev?.notices?.[0]?.at===x.notices?.[0]?.at&&prev?.card?.identityRevision===x.card?.identityRevision?prev:x)}).catch(()=>{})};
+    const refresh=()=>{if(auth.currentUser?.uid===uid)request('status').then(x=>{set(prev=>prev?.status===x.status&&prev?.profile?.revision===x.profile?.revision&&prev?.profile?.ratings?.count===x.profile?.ratings?.count&&prev?.notices?.[0]?.at===x.notices?.[0]?.at&&prev?.card?.identityRevision===x.card?.identityRevision?prev:x)}).catch(()=>{})};
     const changed=(event:MessageEvent)=>{if(event.data?.type==='ELITE_STATUS_CHANGED')refresh()};
     navigator.serviceWorker?.addEventListener('message',changed);
     window.addEventListener('focus',refresh);
@@ -189,6 +190,10 @@ export function Apply({en}:{en:boolean}) {
     </section>
   </main>;
   if(row?.card && new URLSearchParams(location.search).get('identity')==='1')return <IdentityRequest key={uid} row={row} en={en}/>;
+  if(row?.card&&row.profile)return <MemberProfile key={uid} en={en} data={row.profile} request={request} Photo={PhotoPicker} active={row.status==='approved'}
+    saved={profile=>set(old=>old?{...old,profile}:old)}
+    pass={<BronzePass card={row.card} number={row.number!} expires={row.expiresAt!} en={en} loadPhoto={()=>request('myPhoto',{})}/>}
+    inbox={<Inbox row={row} en={en}/>} count={row.notices?.length||0}/>;
   const field='mt-2 block w-full rounded-xl border border-neutral-300 bg-white p-3 text-base text-neutral-950 focus:outline-amber-600 aria-invalid:border-red-500';
   return <main className="min-h-dvh bg-[#f9f5f0] px-4 py-8 text-[#421b0e] dark:bg-[#210912] dark:text-white">
     <div className="mx-auto max-w-3xl">
@@ -267,7 +272,7 @@ export function Apply({en}:{en:boolean}) {
 }
 
 
-function Portrait({id,en}:{id:string;en:boolean}){
+function Portrait({id,en,change}:{id:string;en:boolean;change?:string}){
   const [url,set]=useState('');
   const [large,zoom]=useState(false);
   const [failed,fail]=useState(false);
@@ -275,13 +280,13 @@ function Portrait({id,en}:{id:string;en:boolean}){
   useEffect(()=>{
     let live=true,local='';
     fail(false);
-    request('photo',{id}).then(blob=>{
+    request(change?'changePhoto':'photo',{id,request:change}).then(blob=>{
       if(live){local=URL.createObjectURL(blob);set(local)}
     }).catch(()=>{if(live)fail(true)});
     return ()=>{live=false;if(local)URL.revokeObjectURL(local)};
-  },[id,attempt]);
+  },[id,attempt,change]);
   if(failed)return <button className="underline" onClick={()=>retry(attempt+1)}>{en?'Image failed · Retry':'تعذر عرض الصورة · إعادة المحاولة'}</button>;
-  return url?<button className="block max-w-full" onClick={()=>zoom(!large)} aria-expanded={large}>
+  return url?<button type="button" className="block max-w-full" onClick={()=>zoom(!large)} aria-expanded={large}>
     <img alt={en?'Applicant portrait':'صورة المتقدم'} src={url} className={'rounded-xl object-contain '+(large?'max-h-[75vh] w-full':'size-28')}/>
     <span className="text-xs underline">{large?(en?'Reduce':'تصغير'):(en?'Enlarge':'تكبير')}</span>
   </button>:<span>…</span>
@@ -371,6 +376,7 @@ function RecordView({row,en,act,busy,publicMode,identity}:{identity?:boolean;pub
       {row.identityRequested&&<p>{t('طلب التوثيق','Verification requested')} · {new Date(row.identityRequested).toLocaleString(en?'en-GB':'ar-EG',{timeZone:'Africa/Cairo'})}</p>}
       {row.identityReason&&<p className="break-words">{t('السبب الداخلي','Internal reason')} · {row.identityReason}</p>}
     </div>}
+    {!identity&&row.number&&<VenueReviews en={en} id={row.id} request={request} active={row.status==='approved'}/>}
     {row.reason && <p className="break-words text-red-800">{t('سبب الرفض','Reason')} · {row.reason}</p>}
     <fieldset disabled={busy} className="flex flex-wrap gap-2">
       {actions.map(a=><button key={a} onClick={()=>{choose(a);change('');explain('')}} className={'rounded-lg border p-2 text-sm font-semibold '+(['delete','removePhoto','rejected','idRevoke','idDecline'].includes(a)?'text-red-800':'text-green-900')}>{options[a]}</button>)}
@@ -593,7 +599,7 @@ function Device({pushKey,en,admin=false,prompt=false,owner,refresh}:{owner?:bool
     <p role="status">{busy?'…':note}</p>
   </section>
 }
-export { request as bronzeRequest };
+export { request as bronzeRequest, Portrait };
 
 function IdentityRequest({row,en}:{row:Entry;en:boolean}){
   const [busy,wait]=useState(false);
