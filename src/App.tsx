@@ -1,3 +1,4 @@
+import {EliteReminder} from './EliteReminder';
 import { usePanelReload } from './lib/panelReload';
 import type { AdRenewalDraft } from './types';
 /**
@@ -332,6 +333,7 @@ const AppContent: React.FC = () => {
         }}
       />
 
+      {user?.id&&(!activeTab||activeTab==='explore'||activeTab==='parties'||activeTab==='courses'||activeTab==='trips')&&<EliteReminder key={user.id} uid={user.id} en={lang==='en'}/>}
       {/* Top Hero Canvas with Curved Oval Bottom Edge */}
       {(!activeTab || activeTab === 'explore' || activeTab === 'parties' || activeTab === 'courses' || activeTab === 'trips') && (
         <div className="relative w-full">

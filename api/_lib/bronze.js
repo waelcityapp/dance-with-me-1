@@ -110,9 +110,14 @@ export async function bronze(req, res, db, actor, owner, service) {
     return sendPhoto(res,row.photo);
   }
   if (action === 'status') {
+    const active=owner || await enabled();
+    const reminder=req.query.reminder==='1';
+    if(reminder&&!active)return res.json({active:false});
     const row=(await self.get()).data();
     const status=applicantStatus(row);
-    const active=owner || await enabled();
+    if(reminder)return res.json({active:true,status:status.status,
+      canFinish:row?.tier==='bronze'&&['initial','incomplete'].includes(row.status),
+      pushKey:deliverySettings().pushKey});
     if(active && row?.status==='approved' && row.tier==='bronze' && row.number){
       status.card={identityState:identityState(row),identityRevision:identityRevision(row),identityVerified:identityState(row)==='verified',ar:row.completion?.ar||row.name,en:row.completion?.en||'',joined:row.reviewedAt,photo:!!row.photo?.public_id,key:row.cardKey||''};
     }
@@ -199,6 +204,23 @@ export async function bronze(req, res, db, actor, owner, service) {
       if(birth && !row.approxAge)row.approxAge=age(birth);
       return {id:doc.id,...row,...publicStatus(row),photoVersion:photo?.public_id.split('/').pop()};
     });
+    if(!queueState&&action!=='rejected'){
+      const states=new Map();
+      const ids=rows.map(row=>row.id);
+      for(let i=0;i<ids.length;i+=25){
+        const records=await root.collection('bronzeDevices').where('uid','in',ids.slice(i,i+25))
+          .select('uid','binding','disabled','updatedAt').get().catch(()=>null);
+        for(const doc of records?.docs||[]){
+          const item=doc.data();
+          if(states.get(item.uid)==='on')continue;
+          const recent=item.updatedAt>Date.now()-30*86400000;
+          if(item.binding&&recent&&!item.disabled)states.set(item.uid,'on');
+          else if(!item.disabled)states.set(item.uid,'unknown');
+          else if(!states.has(item.uid))states.set(item.uid,'off');
+        }
+      }
+      for(const row of rows)row.deviceState=states.get(row.id)||'unknown';
+    }
     const due=await root.collection('photoCleanup').where('due','<=',Date.now()).limit(1).get();
     return res.json({active:await enabled(),...deliverySettings(),rows,next:snap.size>50?rows[49].id:null,cleanup:!due.empty});
   }

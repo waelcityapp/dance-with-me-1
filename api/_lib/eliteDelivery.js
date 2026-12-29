@@ -16,7 +16,10 @@ export async function bindDevice(root,uid,data){
   const ref=root.collection(data.admin===true?'bronzeAdminDevices':'bronzeDevices').doc(key);
   if(data.remove){
     await root.firestore.runTransaction(async tx=>{
-      if((await tx.get(ref)).data()?.uid===uid)tx.delete(ref);
+      if((await tx.get(ref)).data()?.uid===uid){
+        if(data.admin===true)tx.delete(ref);
+        else tx.set(ref,{uid,disabled:true,updatedAt:Date.now()});
+      }
     });
   }else await ref.set({uid,binding:data.binding,subscription,en:data.en===true,updatedAt:Date.now()});
   return true;
@@ -41,13 +44,21 @@ export async function deliver(root,service,uid,test=false,kind="",single=null){
   async function push(){
     if(!pushKey)return 'setup';
     const devices=single?{docs:[{data:()=>single}]}:await root.collection(admin?'bronzeAdminDevices':'bronzeDevices').where('uid','==',uid).get();
-    if(devices.empty)return 'device';
-    const results=await Promise.allSettled(devices.docs.slice().sort((a,b)=>(b.data().updatedAt||0)-(a.data().updatedAt||0)).slice(0,5).map(async doc=>{
+    if(!devices.docs.some(doc=>doc.data().binding))return 'device';
+    const results=await Promise.allSettled(devices.docs.filter(doc=>doc.data().binding).sort((a,b)=>(b.data().updatedAt||0)-(a.data().updatedAt||0)).slice(0,5).map(async doc=>{
       const {subscription,en,binding}=doc.data(),lang=en?'en':'ar';
       if(!binding)throw Error('Rebind');
-      return webPush.sendNotification(validatedSubscription(subscription),JSON.stringify({elite:true,eliteAdmin:admin,eliteBinding:binding,lang,url:path+lang,
+      try{return await webPush.sendNotification(validatedSubscription(subscription),JSON.stringify({elite:true,eliteAdmin:admin,eliteBinding:binding,lang,url:path+lang,
         title:'CityEve Elite',body:en?english:body,
-        tag:'cityeve-alert-elite-'+Date.now()}),{timeout:5000,vapidDetails:{subject:'mailto:support@cityeve.online',publicKey:pushKey,privateKey:env.VAPID_PRIVATE_KEY}});
+        tag:'cityeve-alert-elite-'+Date.now()}),{timeout:5000,vapidDetails:{subject:'mailto:support@cityeve.online',publicKey:pushKey,privateKey:env.VAPID_PRIVATE_KEY}})}
+      catch(err){
+        if(!single&&!admin&&[404,410].includes(err.statusCode)){
+          await root.firestore.runTransaction(async tx=>{
+            if((await tx.get(doc.ref)).data()?.binding===binding)tx.set(doc.ref,{uid,disabled:true,updatedAt:Date.now()});
+          }).catch(()=>{});
+        }
+        throw err;
+      }
     }));
     return results.some(x=>x.status==='fulfilled')?'accepted':results.some(x=>[404,410].includes(x.reason?.statusCode))?'expired':results.some(x=>[401,403].includes(x.reason?.statusCode))?'key':'failed';
   }
