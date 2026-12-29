@@ -7,7 +7,7 @@ import { useState, useEffect } from 'react';
 import { onAuthStateChanged } from 'firebase/auth';
 import { auth } from './lib/firebase';
 
-type Entry = {pilotOwner?:boolean;first?:boolean;notices?:{kind:string;at:number}[];identityRevision?:string;identityState?:string;identityAt?:number;identityReason?:string;identityRequested?:number;reviewedAt?:number;card?:{identityRevision?:string;identityState?:string;identityVerified?:boolean;ar:string;en:string;joined:number;photo:boolean;key:string};delivery?:{mail:string;notification:string};pushKey?:string;ownerEntry?:boolean;canFinish?:boolean;completion?:Completion;updatedAt?:number;revision?:string;submitted?:boolean;hasPhoto?:boolean;incomplete?:boolean;approxAge?:number;gender?:string;governorate?:string;area?:string;interests?:string[];createdAt:number;reason?:string;photoVersion?:string;id:string; name:string; phone:string; status:string; number?:number; expiresAt?:number};
+type Entry = {deviceState?:string;pilotOwner?:boolean;first?:boolean;notices?:{kind:string;at:number}[];identityRevision?:string;identityState?:string;identityAt?:number;identityReason?:string;identityRequested?:number;reviewedAt?:number;card?:{identityRevision?:string;identityState?:string;identityVerified?:boolean;ar:string;en:string;joined:number;photo:boolean;key:string};delivery?:{mail:string;notification:string};pushKey?:string;ownerEntry?:boolean;canFinish?:boolean;completion?:Completion;updatedAt?:number;revision?:string;submitted?:boolean;hasPhoto?:boolean;incomplete?:boolean;approxAge?:number;gender?:string;governorate?:string;area?:string;interests?:string[];createdAt:number;reason?:string;photoVersion?:string;id:string; name:string; phone:string; status:string; number?:number; expiresAt?:number};
 async function request(action:string, body?:object, after='') {
   const user = auth.currentUser;
   if (!user) throw Error('401');
@@ -288,6 +288,28 @@ function Portrait({id,en}:{id:string;en:boolean}){
 }
 
 type Act=(entry:Entry,decision:string,reason:string,photo:string)=>Promise<void>;
+function WhatsAppReminder({row,phone,en,live}:{row:Entry;phone:string;en:boolean;live:boolean}){
+  const [english,language]=useState(en);
+  const t=(ar:string,eng:string)=>en?eng:ar;
+  const finish=live&&['initial','incomplete'].includes(row.status);
+  const alerts=live&&!finish&&row.deviceState!=='on';
+  const url=location.origin+'/elite?view=bronze-application&lang='+(english?'en':'ar')+(alerts?'&alerts=1':'');
+  const message=english?
+    'Welcome to CityEve Elite 👑\n\n'+(finish?'Your Bronze application has preliminary approval. Please complete your details.':alerts?'We received your Bronze application. Enable notifications to follow your application and receive updates.':'We received your Bronze application. Follow its status from your account.')+'\n\nSign in with the account you used to apply. 👇\n'+url:
+    'أهلًا بك في CityEve Elite 👑\n\n'+(finish?'تمت الموافقة المبدئية على طلب عضويتك البرونزية. من فضلك استكمل بياناتك.':alerts?'تم استلام طلب عضويتك البرونزية المجانية. فعّل الإشعارات لمتابعة حالة طلبك واستلام نتيجة المراجعة.':'تم استلام طلب عضويتك البرونزية المجانية. تقدر تتابع حالة طلبك من حسابك.')+'\n\nسجّل الدخول بنفس الحساب اللي قدّمت منه الطلب 👇\n'+url;
+  return <div className="mt-3 space-y-2 text-sm">
+    <strong className={row.deviceState==='on'?'text-green-800':row.deviceState==='off'?'text-red-800':'text-stone-600'}>
+      {row.deviceState==='on'?t('🟢 إشعارات العضوية مفعّلة على جهاز مسجّل','🟢 Registered device enabled'):row.deviceState==='off'?t('🔴 إشعارات العضوية متوقفة','🔴 Membership alerts off'):t('⚪ حالة إشعارات العضوية غير معروفة','⚪ Membership alert status unknown')}
+    </strong>
+    {['pending','initial','incomplete','submitted'].includes(row.status)&&<>
+      <p>{!live?t('وضع التجربة · رابط متابعة الطلب فقط','Pilot · Application status link only'):finish?t('رابط استكمال البيانات','Complete details link'):alerts?t('رابط تفعيل الإشعارات','Enable alerts link'):t('رابط متابعة الطلب','Application status link')}</p>
+      <div className="flex flex-wrap items-center gap-2">
+        <select className="rounded-lg border bg-white p-2" aria-label={t('لغة الرسالة','Message language')} value={english?'en':'ar'} onChange={e=>language(e.target.value==='en')}><option value="ar">عربي</option><option value="en">English</option></select>
+        {/^\d{8,15}$/.test(phone)?<a className="rounded-lg bg-green-800 px-3 py-2 font-bold text-white" href={'https://wa.me/'+phone+'?text='+encodeURIComponent(message)} target="_blank" rel="noopener noreferrer">{t('تذكير عبر واتساب','WhatsApp reminder')}</a>:<span>{t('راجع رقم الموبايل','Check phone number')}</span>}
+      </div>
+    </>}
+  </div>
+}
 function RecordView({row,en,act,busy,publicMode,identity}:{identity?:boolean;publicMode?:boolean;row:Entry;en:boolean;act:Act;busy:boolean}){
   const [decision,choose]=useState('');
   const [reason,explain]=useState('');
@@ -318,6 +340,7 @@ function RecordView({row,en,act,busy,publicMode,identity}:{identity?:boolean;pub
         {row.updatedAt && <p>{t('آخر تعديل ','Last edited ')}{new Date(row.updatedAt).toLocaleString(en?'en-GB':'ar-EG',{timeZone:'Africa/Cairo'})}</p>}
         <p>{new Date(row.createdAt).toLocaleString(en?'en-GB':'ar-EG',{timeZone:'Africa/Cairo'})}</p>
         <bdi dir="ltr">{row.phone}</bdi>
+        {row.deviceState&&<WhatsAppReminder row={row} en={en} phone={phone} live={!!(row.ownerEntry||publicMode)}/>}
         <div className="flex flex-wrap gap-4 font-bold underline">
           <a href={'tel:'+row.phone}>{t('اتصال','Call')}</a>
           <a className="text-green-800" href={'https://wa.me/'+phone} target="_blank" rel="noreferrer">{t('واتساب','WhatsApp')}</a>
