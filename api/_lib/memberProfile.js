@@ -1,4 +1,4 @@
-import {createHash,randomUUID} from 'node:crypto';
+import {createHash,randomUUID,randomInt} from 'node:crypto';
 import {validate} from '../../shared/bronzeCharter.js';
 import {bronzeFields} from '../../shared/bronzeFields.js';
 import {withPhoto,validPhoto,sendPhoto,queue,retryPhotos} from './bronzePhotos.js';
@@ -18,7 +18,7 @@ export function profile(row){
 }
 export async function handleProfile({req,res,db,root,members,actor,owner,enabled,identityState,identityKey,notices,notify}){
   const action=req.query.bronze,body=req.body||{};
-  const own=['profileSave','profileRequest'].includes(action);
+  const own=['visits','profileSave','profileRequest'].includes(action);
   if(!own&&!owner)return res.status(403).end();
   if(action==='changes'){
     let q=members.where('changePending','==',true).orderBy('__name__');
@@ -45,28 +45,99 @@ export async function handleProfile({req,res,db,root,members,actor,owner,enabled
     return res.json({rows:snap.docs.slice(0,30).map(d=>d.data()),next:snap.size>30?snap.docs[29].id:null});
   }
   try{
-    if(action==='rateVisit'){
-      const norm=s=>typeof s==='string'?s.normalize('NFKC').trim().replace(/\s+/g,' ').toUpperCase():'';
-      const venue=norm(body.venue),visit=norm(body.visit),scores=body.scores;
-      if(!venue||!visit||venue.length>70||visit.length>90||!Array.isArray(scores)||scores.length!==4||
-        scores.some(v=>!Number.isInteger(v)||v<1||v>5))return res.status(400).end();
-      const record=ref.collection('visitRatings').doc(digest([venue,visit]));
-      const place=ref.collection('ratingVenues').doc(digest(venue));
-      const summary=await db.runTransaction(async tx=>{
-        const row=(await tx.get(ref)).data();
-        required(active(row)&&!(await tx.get(record)).exists);
+    if(action==='visits'||action==='deskVisits'){
+      if(!own&&!owner)return res.status(403).end();
+      if((!owner||uid!==actor.uid)&&!await enabled())return res.status(403).end();
+      const list=ref.collection('checkins'),op=body.op||'list';
+      const now=Date.now(),hour=3600000;
+      if(op==='list'){
+        // Publish closed reviews once, even if only one side responded.
+        const due=await list.where('publishAt','<=',now).limit(10).get();
+        for(const doc of due.docs)await db.runTransaction(async tx=>{
+          const v=(await tx.get(doc.ref)).data();
+          if(!v?.publishAt||v.publishAt>Date.now())return;
+          const venue=v.code,visit=doc.id,scores=v.venueScores;
+          const row=(await tx.get(ref)).data();
+          if(scores){
+            const record=ref.collection('visitRatings').doc(digest([venue,visit]));
+            const place=ref.collection('ratingVenues').doc(digest(venue));
         const old=(await tx.get(place)).data()||{count:0,sums:[0,0,0,0]};
         const sums=scores.map((v,i)=>old.sums[i]+v);
         const totals=row.ratings||{venues:0,count:0,sums:[0,0,0,0]};
         // Replace this venue's contribution, so frequent visits cannot outweigh other venues.
         const combined=sums.map((v,i)=>totals.sums[i]+v/(old.count+1)-old.sums[i]/(old.count||1));
-        tx.create(record,{venue,visit,scores,at:Date.now(),by:actor.uid});
+        tx.create(record,{venue,visit,scores,at:v.venueAt,by:v.reviewer});
         tx.set(place,{count:old.count+1,sums});
         const venues=totals.venues+(old.count?0:1),count=totals.count+1;
         tx.update(ref,{ratings:{venues,count,sums:combined}});
-        return {venues,count,scores:combined.map(n=>n/venues)};
+
+          }
+          if(v.memberScores)tx.set(root.collection('venueReviews').doc(visit),{uid,venue,name:v.name,at:v.memberAt,scores:v.memberScores});
+          tx.update(doc.ref,{publishAt:null});
+        });
+        let q=list.orderBy('at','desc');
+        if(Number.isSafeInteger(body.before))q=q.startAfter(body.before);
+        const snap=await q.limit(21).get();
+        const row=(await ref.get()).data();
+        required(row?.number);
+        return res.json({now:Date.now(),ratings:!own&&row.ratings?.venues?{venues:row.ratings.venues,count:row.ratings.count,scores:row.ratings.sums.map(n=>n/row.ratings.venues)}:profile(row).ratings,more:snap.size>20,rows:snap.docs.slice(0,20).map(d=>{
+          const v=d.data(),pending=!v.confirmed&&!v.closed&&v.until>Date.now();
+          return {id:d.id,name:v.name,at:v.at,until:v.until,closed:v.closed,confirmed:v.confirmed,
+            pin:own&&pending?v.pin:null,code:own?null:v.code,
+            done:!!(own?v.memberScores:v.venueScores),
+            review:!own&&v.end<=Date.now()?v.memberScores||null:null};
+        })});
+      }
+      const start=op==='start'&&!own;
+      required(start||/^[a-f0-9-]{36}$/.test(String(body.visit)));
+      const doc=start?list.doc(randomUUID()):list.doc(body.visit);
+      const result=await db.runTransaction(async tx=>{
+        const row=(await tx.get(ref)).data();
+        required(active(row));
+        const at=Date.now();
+        if(start){
+          required(typeof body.code==='string'&&typeof body.name==='string');
+          const code=body.code.normalize('NFKC').trim().replace(/\s+/g,' ').toUpperCase(),name=body.name.trim();
+          required(code&&code.length<=70&&name&&name.length<=80);
+          const lock=ref.collection('visitLocks').doc(digest(code));
+          const last=(await tx.get(lock)).data();
+          if(last?.until>at||row.nextCheckin>at)return 'duplicate';
+          const venueRef=root.collection('checkinVenues').doc(digest(code));
+          const registered=(await tx.get(venueRef)).data();
+          if(registered&&registered.name!==name)return 'name';
+          if(!registered)tx.create(venueRef,{name,code});
+          const until=at+15*60000;
+          tx.create(doc,{at,until,name,code,pin:String(randomInt(100000,1000000)),attempts:0,by:actor.uid,confirmed:null,closed:null});
+          tx.set(lock,{until});
+          tx.update(ref,{nextCheckin:until,notices:notices(row,'checkin',at)});
+          return 'sent';
+        }
+        const v=(await tx.get(doc)).data();
+        required(v);
+        if(op==='rate'){
+          const scores=body.scores,key=own?'memberScores':'venueScores';
+          required(v.confirmed&&at>=v.confirmed+2*hour&&at<v.end&&!v[key]);
+          required(Array.isArray(scores)&&scores.length===(own?5:4)&&scores.every(x=>Number.isInteger(x)&&x>=1&&x<=5));
+          tx.update(doc,{[key]:scores,publishAt:v.end,...(own?{memberAt:at}:{venueAt:at,reviewer:actor.uid})});
+          return 'saved';
+        }
+        required(!v.closed&&!v.confirmed&&v.until>at);
+        if(own&&op==='deny'){
+          tx.update(doc,{closed:'denied',pin:null});
+          return 'denied';
+        }
+        required(!own&&op==='confirm');
+        if(body.pin!==v.pin){
+          const locked=v.attempts>=4;
+          tx.update(doc,{attempts:v.attempts+1,...(locked?{closed:'locked',pin:null}:{})});
+          return locked?'locked':'wrong';
+        }
+        tx.update(doc,{confirmed:at,end:at+50*hour,pin:null,confirmedBy:actor.uid});
+        tx.set(ref.collection('visitLocks').doc(digest(v.code)),{until:at+6*hour});
+        return 'confirmed';
       });
-      return res.json({ok:true,scores:summary});
+      if(result==='sent')await notify(uid,'checkin').catch(()=>{});
+      return res.json({result});
     }
     if(action==='changeReview'){
       const approve=body.approve,reason=typeof body.reason==='string'?body.reason.trim():'';

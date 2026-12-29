@@ -1,4 +1,5 @@
 export const eliteNotices={
+  checkin:['طلب تأكيد حضور جديد. افتح «عضويتي» وحدّث الزيارات خلال ١٥ دقيقة لعرض الكود أو رفض الطلب.','New check-in request. Open My membership and refresh visits within 15 minutes to see the code or decline.'],
   changeApproved:['تم اعتماد تعديل بيانات عضويتك.','Your membership changes were approved.'],
   changeDeclined:['تعذّر اعتماد تعديل بياناتك. راجع السبب في عضويتي.','Your change request was declined. See My membership for details.'],
   pending:['تم استلام طلب العضوية للمراجعة.','Membership application received.'],
