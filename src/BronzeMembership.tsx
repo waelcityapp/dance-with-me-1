@@ -1,4 +1,4 @@
-import {MemberProfile,VenueReviews,type Profile} from './MemberProfile';
+import {DirectoryItem,DirectorySearch,matchesMember,MemberProfile,VenueReviews,type Profile} from './MemberProfile';
 import {deviceAction,registered,optedOut} from './eliteDevice';
 import {eliteNotices} from '../shared/eliteNotices.js';
 import { BronzePass, identityLabel } from './BronzePass';
@@ -281,7 +281,7 @@ export function Apply({en}:{en:boolean}) {
 }
 
 
-function Portrait({id,en,change}:{id:string;en:boolean;change?:string}){
+function Portrait({id,en,change,compact}:{compact?:boolean;id:string;en:boolean;change?:string}){
   const [url,set]=useState('');
   const [large,zoom]=useState(false);
   const [failed,fail]=useState(false);
@@ -294,6 +294,7 @@ function Portrait({id,en,change}:{id:string;en:boolean;change?:string}){
     }).catch(()=>{if(live)fail(true)});
     return ()=>{live=false;if(local)URL.revokeObjectURL(local)};
   },[id,attempt,change]);
+  if(compact)return url?<img alt="" className="size-11 object-cover" src={url}/>:<span>…</span>;
   if(failed)return <button className="underline" onClick={()=>retry(attempt+1)}>{en?'Image failed · Retry':'تعذر عرض الصورة · إعادة المحاولة'}</button>;
   return url?<button type="button" className="block max-w-full" onClick={()=>zoom(!large)} aria-expanded={large}>
     <img alt={en?'Applicant portrait':'صورة المتقدم'} src={url} className={'rounded-xl object-contain '+(large?'max-h-[75vh] w-full':'size-28')}/>
@@ -473,6 +474,8 @@ export function QueueBadge({value,en}:{value?:number;en:boolean}){
 export function Review({en,approved,identity=false,finalOnly=false,counts,refreshCounts}:{en:boolean;approved:boolean;identity?:boolean;finalOnly?:boolean;counts:Record<string,number>;refreshCounts:()=>void}){
   const [settings,configure]=useState<{active:boolean;mailReady:boolean;pushKey:string}>();
   const [notice,report]=useState('');
+  const [query,search]=useState('');
+  const [totals,summary]=useState<{total:number;verified:number}>();
   const [filter,filterBy]=useState('all');
   const [stage,select]=useState(identity?'identityPending':approved?'approved':finalOnly?'submitted':'pending');
   const [rows,set]=useState<Entry[]>([]);
@@ -485,6 +488,7 @@ export function Review({en,approved,identity=false,finalOnly=false,counts,refres
     wait(true);fail(false);
     try{
       const data=await request(stageName,undefined,after);
+      if(!after)summary(data.totals);
       configure({active:data.active,mailReady:data.mailReady,pushKey:data.pushKey});
       set(old=>after?[...old,...data.rows]:data.rows);page(data.next);warn(data.cleanup);
     }catch{fail(true)}finally{wait(false)}
@@ -500,8 +504,20 @@ export function Review({en,approved,identity=false,finalOnly=false,counts,refres
       await read();
     }catch{fail(true)}finally{wait(false)}
   };
-  const visible=approved&&!identity&&filter!=='all'?rows.filter(row=>(row.identityState==='verified')===(filter==='verified')):rows;
+  useEffect(()=>{
+    if(!busy&&!error&&next&&(query.trim()||filter!=='all'))void read(next);
+  },[query,filter,next,busy,error]);
+  const total=next?totals?.total:rows.length;
+  const verified=next?totals?.verified:rows.filter(r=>r.identityState==='verified').length;
+  const filtered=approved&&!identity&&filter!=='all'?rows.filter(row=>(row.identityState==='verified')===(filter==='verified')):rows;
+  const visible=filtered.filter(row=>matchesMember(row,query));
   return <section className="space-y-4 py-4">
+    <div className="flex flex-wrap items-center gap-3 rounded-xl bg-[#471225] p-3 font-bold text-white">
+      <span>{t('الإجمالي','Total')} {total??'…'}</span>
+      {approved&&!identity&&<><span>{t('موثّقون','Verified')} {verified??'…'}</span>
+      <span>{t('غير موثّقين','Unverified')} {total!=null&&verified!=null?total-verified:'…'}</span></>}
+    </div>
+    <DirectorySearch en={en} value={query} change={search}/>
     {!approved && !finalOnly && settings && <div className="grid gap-3 rounded-2xl border border-amber-600 bg-amber-50 p-4 text-stone-900">
       <strong>{t('استكمال البرونزية وتنبيهات الموافقة المبدئية','Bronze completion and approval alerts')}</strong>
       <label className="flex items-center gap-3 font-bold">
@@ -532,10 +548,10 @@ export function Review({en,approved,identity=false,finalOnly=false,counts,refres
     {error && <p role="alert">{t('تعذر إتمام العملية. حدّث القائمة وتأكد من الحالة قبل إعادة المحاولة.','Could not complete the action. Refresh to check before retrying.')}</p>}
     {busy && <p role="status">…</p>}
     {!busy&&!error&&!visible.length&&<p>{next?t('لا نتائج ضمن المجموعة المعروضة. اضغط المزيد.','No matches in loaded records. Select More.'):t('لا توجد سجلات حاليًا','No records yet')}</p>}
-    {visible.map(row=><RecordView saved={patch=>{
+    <div className="space-y-2">{visible.map(row=><DirectoryItem key={stage+row.id+(row.photoVersion||'')} row={row} en={en} Portrait={Portrait}><RecordView saved={patch=>{
       set(old=>old.map(item=>item.id===row.id&&item.revision===row.revision?{...item,...patch}:item));
       report(Object.keys(patch).length?t('تم حفظ التعديلات دون تغيير حالة الطلب.','Changes saved. Application status unchanged.'):t('لم تتغير البيانات.','No changes.'));
-    }} identity={identity} key={row.id+row.identityRevision+row.revision+stage+(row.photoVersion||'')} row={row} en={en} publicMode={settings?.active} act={act} busy={busy}/>)}
+    }} identity={identity} key={row.id+row.identityRevision+row.revision+stage+(row.photoVersion||'')} row={row} en={en} publicMode={settings?.active} act={act} busy={busy}/></DirectoryItem>)}</div>
     {next && <button disabled={busy} onClick={()=>read(next)}>{t('المزيد','More')}</button>}
   </section>
 }
