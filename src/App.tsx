@@ -241,8 +241,11 @@ const AppContent: React.FC = () => {
   const [adRenewalDraft, setAdRenewalDraft] = useState<AdRenewalDraft | null>(null);
   const [createAdInitialType, setCreateAdInitialType] = useState<'vip' | 'standard' | 'free' | null>(null);
   const authPageMode = window.location.pathname === '/register' ? 'register' : window.location.pathname === '/login' ? 'login' : null;
-  const returnEvent = new URLSearchParams(window.location.search).get('returnEvent');
-  const authDestination = returnEvent ? '/?event=' + encodeURIComponent(returnEvent) : '/';
+  const authParams = new URLSearchParams(window.location.search);
+  const returnEvent = authParams.get('returnEvent');
+  const authDestination = authParams.get('returnTo') === 'bronze'
+    ? '/elite?view=bronze-application&lang=' + (authParams.get('lang') === 'en' ? 'en' : 'ar')
+    : returnEvent ? '/?event=' + encodeURIComponent(returnEvent) : '/';
   const openLoginPage = () => window.location.assign('/login' + (authPageMode ? window.location.search : ''));
 
   useEffect(() => {
