@@ -1,3 +1,5 @@
+import {lazy,Suspense} from 'react';
+import {ScanLine} from 'lucide-react';
 import {ChangeQueue} from './MemberProfile';
 import { QueueBadge, Review,bronzeRequest,Portrait } from './BronzeMembership';
 import ClubStats from './ClubStats';
@@ -5,6 +7,7 @@ import ShareElite from './ShareElite';
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { LayoutDashboard, Users, Store, ShieldCheck, MessagesSquare, Star, Wallet, Megaphone, Search, ArrowUpRight, RotateCcw, ChevronDown } from 'lucide-react';
 
+const MemberLookup=lazy(()=>import('./MemberLookup'));
 const icons = [LayoutDashboard, Users, Store, MessagesSquare, Star, Wallet, Megaphone];
 type Entry = [number,string,string,string,string,string];
 const entries: Entry[] = [
@@ -23,9 +26,9 @@ const entries: Entry[] = [
 ];
 export default function ClubAdmin({en}:{en:boolean}) {
   const t = (ar:string,eng:string) => en ? eng : ar;
-  const labels = en ? ['Overview','Bronze membership requests','Partner venues','Complaints & appeals','Monthly reviews','Subscriptions','Ads & alerts','Business membership requests','Current memberships (individuals)','Identity verification requests','Membership changes','Awaiting final approval'] :
-    ['نظرة عامة','طلبات العضوية البرونزية','الأماكن الشريكة','الشكاوى والاعتراضات','التقييمات الشهرية','الاشتراكات','الإعلانات والإشعارات','طلبات العضوية التجارية','العضويات الحالية (أفراد)','طلبات توثيق الهوية','طلبات تعديل العضوية','بانتظار الاعتماد النهائي'];
-  const [tab,select] = useState(new URLSearchParams(location.search).get('stage')==='submitted'?11:-1);
+  const labels = en ? ['Overview','Bronze membership requests','Partner venues','Complaints & appeals','Monthly reviews','Subscriptions','Ads & alerts','Business membership requests','Current memberships (individuals)','Identity verification requests','Membership changes','Awaiting final approval','Membership lookup'] :
+    ['نظرة عامة','طلبات العضوية البرونزية','الأماكن الشريكة','الشكاوى والاعتراضات','التقييمات الشهرية','الاشتراكات','الإعلانات والإشعارات','طلبات العضوية التجارية','العضويات الحالية (أفراد)','طلبات توثيق الهوية','طلبات تعديل العضوية','بانتظار الاعتماد النهائي','البحث عن عضوية'];
+  const [tab,select] = useState(new URLSearchParams(location.search).get('stage')==='lookup'?12:new URLSearchParams(location.search).get('stage')==='submitted'?11:-1);
   const [counts,setCounts]=useState<Record<string,number>>({});
   const [stale,markStale]=useState(false);
   const version=useRef(0);
@@ -58,6 +61,9 @@ export default function ClubAdmin({en}:{en:boolean}) {
   return <main lang={lang} dir={en?'ltr':'rtl'} className="min-h-dvh bg-[#f8f5f1] font-sans text-[#341b26] lg:flex">
     <aside className="flex shrink-0 flex-col bg-[linear-gradient(160deg,#551329,#260912)] px-4 py-5 text-[#fff6ed] lg:w-64 lg:px-5 lg:py-9">
       <div className="flex items-center gap-3 px-2"><ShieldCheck size={34} className="text-[#f2ca82]"/><div><b dir="ltr" className="text-xl text-[#f2ca82]">CityEve Elite</b><p className="text-sm">{t('لوحة الإدارة','Administration')}</p></div></div>
+      <button type="button" aria-pressed={tab===12} onClick={()=>go(12)} className="mt-5 flex min-h-12 w-full items-center justify-center gap-2 rounded-xl bg-[#ffdda5] px-3 py-3 text-sm font-bold text-[#471225] aria-pressed:ring-2 aria-pressed:ring-white">
+        <ScanLine className="size-5 shrink-0"/>{t('مسح الباركود أو إدخال رقم العضوية','Scan barcode or enter member number')}
+      </button>
       <nav className="mt-5 flex gap-1 overflow-auto lg:mt-12 lg:flex-col">
         <button aria-pressed={tab===-1} onClick={()=>go(-1)} className="shrink-0 whitespace-nowrap rounded-xl px-3 py-3 text-start text-sm font-bold aria-pressed:bg-[#f6d69c] aria-pressed:text-[#471225]">{t('تحليلات الزوار والتسويق','Visitors & marketing')}</button>
         {[0,1,11,10,9,7,8,2,3,4,5,6].map(i=>{
@@ -85,9 +91,9 @@ export default function ClubAdmin({en}:{en:boolean}) {
       </div> : <>
       <header className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-3xl font-extrabold">{labels[tab]}</h1>
-        {![1,8,9,10,11].includes(tab)&&<button onClick={()=>{update({});go(0)}} className="flex items-center gap-2 rounded-full border border-[#d8c8bf] bg-white px-4 py-2 text-sm"><RotateCcw size={15}/>{t('إعادة التجربة','Reset demo')}</button>}
+        {![1,8,9,10,11,12].includes(tab)&&<button onClick={()=>{update({});go(0)}} className="flex items-center gap-2 rounded-full border border-[#d8c8bf] bg-white px-4 py-2 text-sm"><RotateCcw size={15}/>{t('إعادة التجربة','Reset demo')}</button>}
       </header>
-      {tab===10?<ChangeQueue refreshCounts={refreshCounts} en={en} request={bronzeRequest} Portrait={Portrait}/>:tab===1 || tab===11 || tab===8 || tab===9 ? <Review counts={counts} refreshCounts={refreshCounts} finalOnly={tab===11} identity={tab===9} key={tab} approved={tab===8||tab===9} en={en}/> : <>
+      {tab===12?<Suspense fallback={<p role="status">…</p>}><MemberLookup en={en} request={bronzeRequest} Portrait={Portrait}/></Suspense>:tab===10?<ChangeQueue refreshCounts={refreshCounts} en={en} request={bronzeRequest} Portrait={Portrait}/>:tab===1 || tab===11 || tab===8 || tab===9 ? <Review counts={counts} refreshCounts={refreshCounts} finalOnly={tab===11} identity={tab===9} key={tab} approved={tab===8||tab===9} en={en}/> : <>
       <p className="mt-2 text-sm leading-6 text-[#765e63]">{t('بيانات تجريبية · التغييرات مؤقتة وتختفي عند تحديث الصفحة.','Sample data · Changes reset on page reload.')}</p>
       <div className="my-6 grid grid-cols-2 gap-3 xl:grid-cols-4">
         {[subset.length,count(0),count(1),count(2)].map((value,i)=><button key={i} onClick={()=>setFilter(i)} aria-pressed={filter===i} className="rounded-2xl border border-[#e8ded6] bg-white p-4 text-start shadow-sm aria-pressed:border-[#58132b] aria-pressed:bg-[#58132b] aria-pressed:text-[#ffe1a7] sm:p-5">

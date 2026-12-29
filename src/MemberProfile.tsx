@@ -16,9 +16,10 @@ const button='min-h-12 rounded-xl bg-[#52162b] px-4 py-3 font-bold text-white ri
 const surface='min-w-0 rounded-2xl border border-[#cba687]/40 bg-white shadow-sm dark:bg-[#351421]';
 const date=(at:number,en:boolean)=>new Date(at).toLocaleString(en?'en-GB':'ar-EG',{timeZone:'Africa/Cairo'});
 const lang=(en:boolean)=>(ar:string,eng:string)=>en?eng:ar;
-function Scores({en,r}:{en:boolean;r:Rating|null}){
+export function Scores({en,r,admin=false}:{en:boolean;r:Rating|null;admin?:boolean}){
   const t=lang(en);
-  if(!r||r.venues<3)return <p className="text-sm leading-6">{t('لا توجد تقييمات كافية حتى الآن. يظهر تقييمك بعد مشاركة ٣ أماكن مختلفة على الأقل.','Not enough ratings yet. Your score appears after at least three different venues have rated you.')}</p>;
+  if(!r&&admin)return <p>{t("لا توجد تقييمات مسجلة","No ratings recorded")}</p>;
+  if(!r||(!admin&&r.venues<3))return <p className="text-sm leading-6">{t('لا توجد تقييمات كافية حتى الآن. يظهر تقييمك بعد مشاركة ٣ أماكن مختلفة على الأقل.','Not enough ratings yet. Your score appears after at least three different venues have rated you.')}</p>;
   const avg=r.scores.reduce((a,b)=>a+b,0)/4;
   return <div className="space-y-3">
     <div className="flex flex-wrap items-center justify-between gap-2">
@@ -175,7 +176,7 @@ export function ChangeQueue({en,request,Portrait,refreshCounts}:{refreshCounts:(
 }
 
 type Visit={visit:string;venue:string;at:number;scores:number[]};
-export function VenueReviews({id,en,request,active}:{id:string;en:boolean;request:Request;active:boolean}){
+export function VenueReviews({id,en,request,active,expanded=false,onSaved}:{expanded?:boolean;onSaved?:(r:Rating)=>void;id:string;en:boolean;request:Request;active:boolean}){
   const t=lang(en);
   const [rows,set]=useState<Visit[]>(),[next,page]=useState(''),[busy,wait]=useState(false),[note,say]=useState('');
   async function read(after=''){
@@ -183,7 +184,8 @@ export function VenueReviews({id,en,request,active}:{id:string;en:boolean;reques
     try{const x=await request('ratingList',{id},after);set(old=>after?[...(old||[]),...x.rows]:x.rows);page(x.next)}
     catch{say(t('تعذر تحميل التقييمات','Could not load ratings'))}finally{wait(false)}
   }
-  return <details className="rounded-xl border border-amber-800/30 p-3" onToggle={e=>{if(e.currentTarget.open&&!rows&&!busy)void read()}}>
+  useEffect(()=>{if(expanded)void read()},[expanded,id]);
+  return <details open={expanded||undefined} className="rounded-xl border border-amber-800/30 p-3" onToggle={e=>{if(!expanded&&e.currentTarget.open&&!rows&&!busy)void read()}}>
     <summary className="cursor-pointer font-bold">{t('تقييمات الأماكن · للإدارة','Venue reviews · Admin')}</summary>
     <div className="mt-3 space-y-3">
       {active&&<form className="grid gap-3" onSubmit={async e=>{
@@ -191,8 +193,8 @@ export function VenueReviews({id,en,request,active}:{id:string;en:boolean;reques
         const form=e.currentTarget,d=new FormData(form);
         wait(true);say('');
         try{
-          await request('rateVisit',{id,venue:d.get('venue'),visit:d.get('visit'),scores:criteria.map((_,i)=>Number(d.get('s'+i)))});
-          form.reset();say(t('تم تسجيل التقييم','Rating saved'));await read()
+          const result=await request('rateVisit',{id,venue:d.get('venue'),visit:d.get('visit'),scores:criteria.map((_,i)=>Number(d.get('s'+i)))});
+          onSaved?.(result.scores);form.reset();say(t('تم تسجيل التقييم','Rating saved'));await read()
         }catch(err:any){say(err.message==='409'?t('الزيارة مسجلة بالفعل أو العضوية غير سارية.','Visit already recorded or membership inactive.'):t('تعذر التسجيل. راجع الحقول.','Could not save. Check the fields.'))}finally{wait(false)}
       }}>
         <p className="text-sm">{t('سجّل فقط تقييمًا فعليًا واردًا من المكان. استخدم نفس الكود لكل زيارات المكان.','Enter only a real review received from the venue. Reuse the same venue code for all its visits.')}</p>

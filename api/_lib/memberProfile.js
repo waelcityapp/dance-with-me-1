@@ -52,7 +52,7 @@ export async function handleProfile({req,res,db,root,members,actor,owner,enabled
         scores.some(v=>!Number.isInteger(v)||v<1||v>5))return res.status(400).end();
       const record=ref.collection('visitRatings').doc(digest([venue,visit]));
       const place=ref.collection('ratingVenues').doc(digest(venue));
-      await db.runTransaction(async tx=>{
+      const summary=await db.runTransaction(async tx=>{
         const row=(await tx.get(ref)).data();
         required(active(row)&&!(await tx.get(record)).exists);
         const old=(await tx.get(place)).data()||{count:0,sums:[0,0,0,0]};
@@ -62,9 +62,11 @@ export async function handleProfile({req,res,db,root,members,actor,owner,enabled
         const combined=sums.map((v,i)=>totals.sums[i]+v/(old.count+1)-old.sums[i]/(old.count||1));
         tx.create(record,{venue,visit,scores,at:Date.now(),by:actor.uid});
         tx.set(place,{count:old.count+1,sums});
-        tx.update(ref,{ratings:{venues:totals.venues+(old.count?0:1),count:totals.count+1,sums:combined}});
+        const venues=totals.venues+(old.count?0:1),count=totals.count+1;
+        tx.update(ref,{ratings:{venues,count,sums:combined}});
+        return {venues,count,scores:combined.map(n=>n/venues)};
       });
-      return res.json({ok:true});
+      return res.json({ok:true,scores:summary});
     }
     if(action==='changeReview'){
       const approve=body.approve,reason=typeof body.reason==='string'?body.reason.trim():'';
