@@ -9,11 +9,11 @@ import { onAuthStateChanged } from 'firebase/auth';
 import { auth } from './lib/firebase';
 
 type Entry = {profile?:Profile;generalDeviceState?:string;deviceState?:string;pilotOwner?:boolean;first?:boolean;notices?:{kind:string;at:number}[];identityRevision?:string;identityState?:string;identityAt?:number;identityReason?:string;identityRequested?:number;reviewedAt?:number;card?:{identityRevision?:string;identityState?:string;identityVerified?:boolean;ar:string;en:string;joined:number;photo:boolean;key:string};delivery?:{mail:string;notification:string};pushKey?:string;ownerEntry?:boolean;canFinish?:boolean;completion?:Completion;updatedAt?:number;revision?:string;submitted?:boolean;hasPhoto?:boolean;incomplete?:boolean;approxAge?:number;gender?:string;governorate?:string;area?:string;interests?:string[];createdAt:number;reason?:string;photoVersion?:string;id:string; name:string; phone:string; status:string; number?:number; expiresAt?:number};
-async function request(action:string, body?:object, after='') {
+async function request(action:string, body?:object, after='', signal?:AbortSignal) {
   const user = auth.currentUser;
   if (!user) throw Error('401');
   const res = await fetch('/api/club?bronze='+action+'&after='+encodeURIComponent(after), {
-    method: body ? 'POST' : 'GET', cache:'no-store',
+    method: body ? 'POST' : 'GET', cache:'no-store',signal,
     headers:{Authorization:'Bearer '+await user.getIdToken(), 'Content-Type':'application/json'},
     body: JSON.stringify(body),
   }).catch(()=>{throw Error('network')});

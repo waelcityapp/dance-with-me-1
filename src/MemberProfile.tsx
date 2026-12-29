@@ -3,7 +3,7 @@ import {Star,UserRound,FilePenLine,Bell,ScrollText,Settings,ChevronDown} from 'l
 import {choices,terms} from '../shared/bronzeCharter.js';
 import {parties} from '../shared/bronzeFields.js';
 
-type Request=(action:string,body?:object,after?:string)=>Promise<any>;
+type Request=(action:string,body?:object,after?:string,signal?:AbortSignal)=>Promise<any>;
 type Rating={venues:number;count:number;scores:number[]};
 type Values={ar:string;en:string;country:string;phone:string;job:string;social:string;governorate:string;area:string;interests:string[]};
 export type Profile=Values&{revision:string;pending:boolean;ratings:Rating|null;lastDecision?:{approve:boolean;reason:string}};
@@ -206,6 +206,30 @@ function Visits({id,en,request,active,refresh,refreshRating}:{id?:string;en:bool
   const t=lang(en),desk=!!id,action=desk?'deskVisits':'visits';
   const [rows,set]=useState<any[]>([]),[more,page]=useState(false),[busy,wait]=useState(false),[msg,say]=useState('');
   const [now,tick]=useState(Date.now()),[offset,sync]=useState(0);
+  const [pinError,mark]=useState('');
+  const [visible,visibleNow]=useState(!document.hidden);
+  const pending=!desk&&visible&&rows.find(v=>v.pin&&!v.confirmed&&!v.closed&&v.until>now)?.id;
+  useEffect(()=>{
+    if(!pending)return;
+    const controller=new AbortController();
+    const {signal}=controller;
+    let timer:number;
+    async function watch(){
+      let delay=300;
+      try{
+        const {state,now:server}=await request('visits',{op:'watch',visit:pending},'',signal);
+        if(signal.aborted)return;
+        if(state){
+          sync(server-Date.now());tick(server);
+          set(old=>old.map(v=>v.id===pending?{...v,...state,pin:null}:v));
+          return;
+        }
+      }catch{delay=4000}
+      if(!signal.aborted)timer=window.setTimeout(watch,delay);
+    }
+    void watch();
+    return ()=>{controller.abort();window.clearTimeout(timer)}
+  },[pending,request]);
   const labels=desk?criteria:venueCriteria;
   const time=(ms:number)=>new Date(ms).toLocaleString(en?'en-GB':'ar-EG',{timeZone:'Africa/Cairo'});
   const left=(ms:number)=>[3600,60,1].map((x,i)=>String(Math.floor(Math.max(0,ms-now)/1000/x)%(i?60:100)).padStart(2,'0')).join(':');
@@ -213,7 +237,7 @@ function Visits({id,en,request,active,refresh,refreshRating}:{id?:string;en:bool
     sent:t('تم إنشاء الكود. اطلبه من العضو من صفحة عضويتي.','Code created. Ask the member to open My membership.'),
     duplicate:t('يوجد طلب حديث أو زيارة لنفس المكان خلال ٦ ساعات.','Recent request or check-in at this venue within six hours.'),
     name:t('الكود مرتبط باسم مكان آخر.','Code already belongs to a different venue.'),
-    wrong:t('الكود غير صحيح.','Incorrect code.'),locked:t('انتهت محاولات التأكيد.','Attempt limit reached.'),
+    wrong:t('الكود خاطئ، راجع الأرقام الستة وحاول تاني.','Incorrect code. Check the six digits and try again.'),locked:t('الكود خاطئ. انتهت محاولات التأكيد.','Incorrect code. Attempt limit reached.'),
     confirmed:t('تم تأكيد الحضور.','Attendance confirmed.'),denied:t('تم رفض الطلب.','Request declined.'),
     saved:t('تم حفظ تقييمك.','Your rating was saved.')
   };
@@ -223,6 +247,8 @@ function Visits({id,en,request,active,refresh,refreshRating}:{id?:string;en:bool
     try{
       if(payload.op){
         const r=await request(action,{id,...payload});
+        if(r.result==='wrong'){mark(payload.visit);return}
+        mark('');
         say(messages[r.result]);
         if(['wrong','duplicate','name'].includes(r.result))return;
       }
@@ -236,7 +262,7 @@ function Visits({id,en,request,active,refresh,refreshRating}:{id?:string;en:bool
   }
   useEffect(()=>{void run()},[id]);
   useEffect(()=>{
-    const resume=()=>{if(!document.hidden&&!desk&&!busy)void run()};
+    const resume=()=>{visibleNow(!document.hidden);if(!document.hidden&&!desk&&!busy)void run()};
     document.addEventListener('visibilitychange',resume);
     return ()=>document.removeEventListener('visibilitychange',resume)
   });
@@ -265,11 +291,14 @@ function Visits({id,en,request,active,refresh,refreshRating}:{id?:string;en:bool
         {v.closed?(v.closed==='denied'?t('رفض العضو الحضور','Declined by member'):t('انتهت المحاولات','Attempt limit reached')):!v.confirmed?
           now>=v.until?t('انتهت صلاحية الطلب','Request expired'):
           <><p>{t('صلاحية الكود','Code expires in')} <bdi dir="ltr">{left(v.until)}</bdi></p>
-          {desk?<form className="grid gap-2" onSubmit={e=>{
+          {desk?<form noValidate className="grid gap-2" onSubmit={e=>{
             e.preventDefault();const pin=String(new FormData(e.currentTarget).get('pin')).replace(/[٠-٩]/g,x=>String(x.charCodeAt(0)-1632));
+            if(!/^\d{6}$/.test(pin)){mark(v.id);return}
+            mark('');
             void run({op:'confirm',visit:v.id,pin})
           }}>
-            <label>{t('كود العضو','Member code')}<input className={field} required name="pin" dir="ltr" autoComplete="off" inputMode="numeric" pattern="[0-9٠-٩]{6}" maxLength={6}/></label>
+            <label>{t('كود العضو','Member code')}<input className={field} required name="pin" aria-invalid={pinError===v.id} onInput={()=>mark("")} dir="ltr" autoComplete="off" inputMode="numeric" pattern="[0-9٠-٩]{6}" maxLength={6}/></label>
+            {pinError===v.id&&<p role="alert" className="rounded-lg bg-red-50 p-2 font-bold text-red-800 dark:bg-red-950 dark:text-red-200">{messages.wrong}</p>}
             <button className={button} disabled={busy||!active}>{t('تأكيد الحضور','Confirm attendance')}</button>
           </form>:<><p>{t('أعطِ الكود للمسؤول فقط وأنت في المكان لتأكيد حضورك.','Only share this code with staff in person to confirm attendance.')}</p>
           <strong dir="ltr" className="block text-center text-3xl tracking-widest">{v.pin}</strong>

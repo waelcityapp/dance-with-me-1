@@ -91,6 +91,28 @@ export async function handleProfile({req,res,db,root,members,actor,owner,enabled
       const start=op==='start'&&!own;
       required(start||/^[a-f0-9-]{36}$/.test(String(body.visit)));
       const doc=start?list.doc(randomUUID()):list.doc(body.visit);
+      if(own&&op==='watch'){
+        // Only observe the signed-in member's own check-in. Never send the PIN here.
+        const state=await new Promise((resolve,reject)=>{
+          let unsubscribe=()=>{};
+          const finish=(value,error)=>{
+            clearTimeout(timer);
+            res.off('close',cancel);
+            unsubscribe();
+            if(error)reject(error);else resolve(value);
+          };
+          const cancel=()=>finish(null);
+          const timer=setTimeout(cancel,24000);
+          res.once('close',cancel);
+          unsubscribe=doc.onSnapshot(snap=>{
+            const v=snap.data();
+            if(!v||v.confirmed||v.closed||v.until<=Date.now())
+              finish({confirmed:v?.confirmed||null,closed:v?.closed||null,until:v?.until||0});
+          },error=>finish(null,error));
+        });
+        if(res.destroyed)return;
+        return res.json({state,now:Date.now()});
+      }
       const result=await db.runTransaction(async tx=>{
         const row=(await tx.get(ref)).data();
         required(active(row));
