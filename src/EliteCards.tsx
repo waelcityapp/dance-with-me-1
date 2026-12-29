@@ -9,10 +9,14 @@ const tiers = [
   { name: 'Royal Elite', ar: 'النخبة الملكية', icon: Crown, ink: '#ffdf94', edge: '#c29a5e', metal: '#030303, #19191b 32%, #060606 59%, #010101 80%, #171719' },
 ] as const;
 
+const prices: Record<string, number> = { Bronze: 100, Silver: 250, Gold: 500, Diamond: 1000 };
+
 function Card({ tier, en, member=false }: { member?:boolean; tier: typeof tiers[number]; en: boolean }) {
   const { name, ar, icon: Icon, ink, edge, metal } = tier;
   const royal = name === 'Royal Elite';
-  const label = name === 'Bronze' ? (en ? '1 year free' : 'سنة مجانًا') : royal ? (en ? 'By invitation' : 'بدعوة خاصة') : (en ? 'Monthly' : 'اشتراك شهري');
+  const label = royal
+    ? (en ? 'By invitation' : ar + ' · بدعوة خاصة')
+    : (en ? name + ' · EGP ' + prices[name] + '/mo' : ar + ' ' + prices[name] + 'ج شهريًا');
   return <div dir="ltr" className="relative isolate mx-auto aspect-[1.78] w-full max-w-[410px] overflow-hidden rounded-[1.15rem] border text-left leading-none shadow-xl [container-type:inline-size]"
     style={{ color: ink, borderColor: edge, background: 'repeating-linear-gradient(0deg, transparent 0 2px, #ffffff0d 2px 3px), linear-gradient(123deg,'+metal+')', boxShadow: 'inset 0 1px 2px '+edge+', inset 0 -2px 4px #0004, 0 12px 25px #10000666' }}>
     <div aria-hidden="true" className="absolute inset-[3%] rounded-[.8rem] border border-current opacity-40"/>
@@ -35,19 +39,12 @@ function Card({ tier, en, member=false }: { member?:boolean; tier: typeof tiers[
     <Icon fill={royal ? "#e5af4d" : "none"} aria-hidden="true" strokeWidth={1.35} className="absolute right-[7%] top-[10%] size-[7cqw]"/>
     <div className="absolute inset-x-[7%] inset-y-[13%] flex flex-col justify-between">
       <div className="flex items-center gap-[1.6cqw] font-serif text-[5.6cqw] font-semibold tracking-tight"><ShieldCheck className="size-[5.3cqw]"/>CityEve Elite</div>
-      <div>
-        <div className="font-serif text-[6cqw] tracking-tight">{name}</div>
-        {name === 'Bronze' && !member && (
-          <div dir={en?'ltr':'rtl'} className="mt-[0.6cqw] w-[56%] text-[3.8cqw] font-bold leading-tight">
-            {en?'EGP 100 per month':'100 جنيه شهريًا'}
-          </div>
-        )}
-      </div>
+      <div className="font-serif text-[6cqw] tracking-tight">{name}</div>
       <div dir={en?'ltr':'rtl'} className="w-[56%] text-[3cqw] font-semibold leading-tight"><span>{member?(en?'Mariam Adel':'مريم عادل'):en?'Sample Member':'عضو تجريبي'}</span><br/><span>{member?(en?'Joined: 1 Dec 2026':'تاريخ الانضمام: ١ ديسمبر ٢٠٢٦'):en?'Joined: 01 Jan 2027':'تاريخ الانضمام: ١ يناير ٢٠٢٧'}</span></div>
       <svg aria-label={en?'Illustrative barcode':'باركود توضيحي'} viewBox="0 0 112 22" className="h-[6cqw] w-[34cqw] rounded-sm bg-white" preserveAspectRatio="none"><path fill="#111" d="M6 2h2v18H6z M10 2h1v18h-1z M13 2h3v18h-3z M18 2h1v18h-1z M22 2h2v18h-2z M26 2h4v18h-4z M32 2h1v18h-1z M36 2h3v18h-3z M41 2h2v18h-2z M45 2h1v18h-1z M49 2h4v18h-4z M55 2h2v18h-2z M60 2h1v18h-1z M64 2h3v18h-3z M69 2h1v18h-1z M73 2h4v18h-4z M79 2h2v18h-2z M84 2h1v18h-1z M88 2h3v18h-3z M93 2h1v18h-1z M97 2h2v18h-2z M102 2h3v18h-3z"/></svg>
       <div className="flex items-end justify-between">
         <span className="font-mono text-[4.4cqw] tracking-[.13em]">11 009 995</span>
-        <span dir={en?'ltr':'rtl'} className="rounded-full border border-current bg-black/5 px-[2.7cqw] py-[1.4cqw] text-[3.3cqw] font-bold">{en?label:ar+' · '+label}</span>
+        <span dir={en?'ltr':'rtl'} className="whitespace-nowrap rounded-full border border-current bg-black/5 px-[2.7cqw] py-[1.4cqw] text-[3.3cqw] font-bold">{label}</span>
       </div>
     </div>
   </div>;
@@ -59,7 +56,6 @@ export function GoldSample({ en }: { en: boolean }) {
 
 export default function EliteCards({ en }: { en: boolean }) {
   const t = (ar: string, english: string) => en ? english : ar;
-  const prices: Record<string,number> = {Silver:250, Gold:500, Diamond:1000};
   return <div className="mx-auto max-w-4xl">
     <p className="mb-4 text-sm">{en?'Sample cards · Numbers for illustration only':'بطاقات تجريبية · الأرقام المعروضة للتوضيح فقط'}</p>
     <div className="grid items-start gap-6 md:grid-cols-2">
@@ -71,7 +67,6 @@ export default function EliteCards({ en }: { en: boolean }) {
             <BronzeLabel.Consumer>{label=>label||(en?'Create your free Bronze membership':'أنشئ عضويتك البرونزية المجانية الآن')}</BronzeLabel.Consumer>
           </a>
         </> : <>
-          <p className="mt-3 text-xl font-bold text-[#ffda88]">{en?'EGP '+prices[tier.name]+' per month':prices[tier.name]+' جنيه شهريًا'}</p>
           <p className="mt-2 rounded-xl border border-white/20 bg-white/5 p-2 text-sm text-white">{en?'Subscriptions are currently unavailable. Coming soon.':'الاشتراك غير متاح حاليًا، وسيتم التفعيل قريبًا.'}</p>
         </>}
       </div>)}
