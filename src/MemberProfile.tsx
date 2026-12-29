@@ -10,7 +10,7 @@ export type Profile=Values&{revision:string;pending:boolean;ratings:Rating|null;
 const labels={ar:['الاسم الثنائي بالعربي','Full name in Arabic'],en:['الاسم الثنائي بالإنجليزي','Full name in English'],country:['الجنسية','Nationality'],phone:['رقم الموبايل','Mobile number'],job:['المهنة أو مجال العمل','Occupation'],social:['الحالة الاجتماعية','Marital status'],governorate:['المحافظة','Governorate'],area:['المنطقة','Area']};
 const protectedKeys=['ar','en','phone','country'] as const;
 const directKeys=['job','social','governorate','area'] as const;
-const criteria=[['الالتزام بالحجوزات','Reservation reliability'],['الالتزام بقواعد المكان','Venue rules'],['التعامل والاحترام','Respectful conduct'],['سداد المستحقات','Payment reliability']];
+const criteria=[['الحفاظ على ممتلكات المكان','Care for venue property'],['الالتزام بقواعد المكان','Venue rules'],['التعامل والاحترام','Respectful conduct'],['سداد المستحقات','Payment reliability']];
 const field='block w-full min-w-0 rounded-xl border border-stone-300 bg-white px-3 py-3 text-base text-stone-950';
 const button='min-h-12 rounded-xl bg-[#52162b] px-4 py-3 font-bold text-white ring-1 ring-amber-600/50 disabled:opacity-50 dark:bg-[#7d3249]';
 const surface='min-w-0 rounded-2xl border border-[#cba687]/40 bg-white shadow-sm dark:bg-[#351421]';
@@ -86,6 +86,7 @@ function ChangeForm({data,en,direct,request,saved,Photo}:{data:Profile;en:boolea
 
 export function MemberProfile({en,data,active,pass,inbox,count,request,saved,Photo}:{en:boolean;data:Profile;active:boolean;pass:ReactNode;inbox:ReactNode;count:number;request:Request;saved:(v:Profile)=>void;Photo:PhotoInput}){
   const t=lang(en),locale=en?'en':'ar';
+  const [published,publish]=useState(data.ratings);
   const items=[
     [UserRound,t('بياناتي الشخصية','Personal details'),active?<ChangeForm direct {...{data,en,request,saved,Photo}}/>:null],
     [FilePenLine,t('طلب تعديل بيانات العضوية','Request membership changes'),active?<ChangeForm direct={false} {...{data,en,request,saved,Photo}}/>:null],
@@ -98,11 +99,11 @@ export function MemberProfile({en,data,active,pass,inbox,count,request,saved,Pho
       <a className="inline-flex min-h-10 items-center gap-2 text-sm font-semibold underline underline-offset-4" href={'/elite?lang='+locale+'#individuals'}>{t('العودة إلى دليل الشركاء','Back to partner directory')}</a>
       <h1 className="mb-5 mt-2 text-center text-xl font-bold sm:text-3xl lg:text-start">{t('عضويتي في CityEve Elite','My CityEve Elite membership')}</h1>
       <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,440px)_minmax(0,1fr)] lg:gap-7">
-        <div className="mx-auto w-full min-w-0 max-w-[440px] sm:rounded-3xl sm:border sm:border-amber-800/20 sm:bg-white/50 sm:p-4 sm:dark:bg-[#351421]">{pass}</div>
+        <div className="mx-auto w-full min-w-0 max-w-[440px] sm:rounded-3xl sm:border sm:border-amber-800/20 sm:bg-white/50 sm:p-4 sm:dark:bg-[#351421]">{pass}{active&&<Visits en={en} active={active} request={request} refreshRating={publish}/>}</div>
         <div className="mx-auto w-full min-w-0 max-w-2xl space-y-3">
           <section className={surface+' space-y-3 p-4 sm:p-5'}>
             <h2 className="flex items-center gap-2 font-bold"><Star className="size-5 fill-amber-400 text-amber-600"/>{t('تقييمي لدى الأماكن','My venue ratings')}</h2>
-            <Scores en={en} r={data.ratings}/>
+            <Scores en={en} r={published}/>
           </section>
           {data.pending&&<p className="rounded-xl bg-amber-100 p-3 text-center text-sm text-amber-950">{t('طلب تعديل عضويتك قيد المراجعة','Your changes are awaiting review')}</p>}
           {items.map(([Icon,title,body],i)=>body&&<details key={i} className={surface+' group'}>
@@ -184,34 +185,109 @@ export function VenueReviews({id,en,request,active,expanded=false,onSaved}:{expa
     try{const x=await request('ratingList',{id},after);set(old=>after?[...(old||[]),...x.rows]:x.rows);page(x.next)}
     catch{say(t('تعذر تحميل التقييمات','Could not load ratings'))}finally{wait(false)}
   }
-  useEffect(()=>{if(expanded)void read()},[expanded,id]);
-  return <details open={expanded||undefined} className="rounded-xl border border-amber-800/30 p-3" onToggle={e=>{if(!expanded&&e.currentTarget.open&&!rows&&!busy)void read()}}>
-    <summary className="cursor-pointer font-bold">{t('تقييمات الأماكن · للإدارة','Venue reviews · Admin')}</summary>
+  const [opened,show]=useState(expanded);
+  return <details open={expanded||undefined} className="rounded-xl border border-amber-800/30 p-3" onToggle={e=>{if(e.currentTarget.open)show(true)}}>
+    <summary className="cursor-pointer font-bold">{t('الحضور وتقييمات الأماكن · للإدارة','Check-ins and venue ratings · Admin')}</summary>
     <div className="mt-3 space-y-3">
-      {active&&<form className="grid gap-3" onSubmit={async e=>{
-        e.preventDefault();if(busy)return;
-        const form=e.currentTarget,d=new FormData(form);
-        wait(true);say('');
-        try{
-          const result=await request('rateVisit',{id,venue:d.get('venue'),visit:d.get('visit'),scores:criteria.map((_,i)=>Number(d.get('s'+i)))});
-          onSaved?.(result.scores);form.reset();say(t('تم تسجيل التقييم','Rating saved'));await read()
-        }catch(err:any){say(err.message==='409'?t('الزيارة مسجلة بالفعل أو العضوية غير سارية.','Visit already recorded or membership inactive.'):t('تعذر التسجيل. راجع الحقول.','Could not save. Check the fields.'))}finally{wait(false)}
-      }}>
-        <p className="text-sm">{t('سجّل فقط تقييمًا فعليًا واردًا من المكان. استخدم نفس الكود لكل زيارات المكان.','Enter only a real review received from the venue. Reuse the same venue code for all its visits.')}</p>
-        <label>{t('كود المكان الثابت','Stable venue code')}<input name="venue" required maxLength={70} className={field}/></label>
-        <label>{t('مرجع الزيارة أو الحجز','Visit or booking reference')}<input name="visit" required maxLength={90} className={field}/></label>
-        {criteria.map((n,i)=><label key={i} className="flex items-center justify-between gap-2">{n[en?1:0]}
-          <select required name={'s'+i} defaultValue="" className="min-h-11 rounded-xl border bg-white px-3"><option value="">—</option>{[1,2,3,4,5].map(v=><option key={v} value={v}>{v}</option>)}</select>
-        </label>)}
-        <button disabled={busy} className={button}>{t('تسجيل تقييم المكان','Record venue rating')}</button>
-      </form>}
+      {opened&&<Visits key={id} {...{id,en,request,active}} refresh={()=>void read()} refreshRating={r=>{if(r)onSaved?.(r)}}/>}
       <p role="status">{busy?'…':note}</p>
       {rows?.length===0&&t('لا توجد تقييمات مسجلة','No ratings recorded')}
       {rows?.map((r,i)=><div key={i} className="break-words rounded-xl bg-stone-100 p-3 text-sm">
         <b>{r.venue} · {r.visit}</b><p>{date(r.at,en)}</p>
-        {criteria.map((n,j)=><p key={j}>{n[en?1:0]} · {r.scores[j]}/5</p>)}
+        {criteria.map((n,j)=><p key={j}>{j===0&&!/^[a-f0-9-]{36}$/.test(r.visit)?t("الالتزام بالحجوزات","Reservation reliability"):n[en?1:0]} · {r.scores[j]}/5</p>)}
       </div>)}
       {next&&<button disabled={busy} onClick={()=>read(next)}>{t('المزيد','More')}</button>}
     </div>
   </details>
+}
+
+const venueCriteria=[['الخدمة','Service'],['النظافة','Cleanliness'],['الاحترام','Respect'],['الأمان والخصوصية','Safety and privacy'],['القيمة مقابل السعر','Value for money']];
+function Visits({id,en,request,active,refresh,refreshRating}:{id?:string;en:boolean;request:Request;active:boolean;refresh?:()=>void;refreshRating?:(r:any)=>void}){
+  const t=lang(en),desk=!!id,action=desk?'deskVisits':'visits';
+  const [rows,set]=useState<any[]>([]),[more,page]=useState(false),[busy,wait]=useState(false),[msg,say]=useState('');
+  const [now,tick]=useState(Date.now()),[offset,sync]=useState(0);
+  const labels=desk?criteria:venueCriteria;
+  const time=(ms:number)=>new Date(ms).toLocaleString(en?'en-GB':'ar-EG',{timeZone:'Africa/Cairo'});
+  const left=(ms:number)=>[3600,60,1].map((x,i)=>String(Math.floor(Math.max(0,ms-now)/1000/x)%(i?60:100)).padStart(2,'0')).join(':');
+  const messages:Record<string,string>={
+    sent:t('تم إنشاء الكود. اطلبه من العضو من صفحة عضويتي.','Code created. Ask the member to open My membership.'),
+    duplicate:t('يوجد طلب حديث أو زيارة لنفس المكان خلال ٦ ساعات.','Recent request or check-in at this venue within six hours.'),
+    name:t('الكود مرتبط باسم مكان آخر.','Code already belongs to a different venue.'),
+    wrong:t('الكود غير صحيح.','Incorrect code.'),locked:t('انتهت محاولات التأكيد.','Attempt limit reached.'),
+    confirmed:t('تم تأكيد الحضور.','Attendance confirmed.'),denied:t('تم رفض الطلب.','Request declined.'),
+    saved:t('تم حفظ تقييمك.','Your rating was saved.')
+  };
+  async function run(payload:any={},before?:number){
+    if(busy)return;
+    wait(true);say('');
+    try{
+      if(payload.op){
+        const r=await request(action,{id,...payload});
+        say(messages[r.result]);
+        if(['wrong','duplicate','name'].includes(r.result))return;
+      }
+      const r=await request(action,{id,before});
+      sync(r.now-Date.now());tick(r.now);page(r.more);
+      set(old=>before?[...old,...r.rows]:r.rows);
+      refreshRating?.(r.ratings);
+      if(desk)refresh?.();
+    }catch(e:any){say(e.message==='409'?t('انتهت المهلة أو تغيّرت حالة الطلب. حدّث الزيارات.','Expired or changed. Refresh visits.'):t('تعذر تحديث الزيارات. راجع الاتصال وحدّث القائمة.','Unable to update. Check connection and refresh.'))}
+    finally{wait(false)}
+  }
+  useEffect(()=>{void run()},[id]);
+  useEffect(()=>{
+    const resume=()=>{if(!document.hidden&&!desk&&!busy)void run()};
+    document.addEventListener('visibilitychange',resume);
+    return ()=>document.removeEventListener('visibilitychange',resume)
+  });
+  useEffect(()=>{
+    if(!rows.length)return;
+    const timer=setInterval(()=>tick(Date.now()+offset),1000);
+    return ()=>clearInterval(timer)
+  },[offset,rows]);
+  return <section className="my-3 min-w-0 space-y-3 rounded-2xl border border-amber-700/40 p-3 text-sm dark:bg-[#32101d] dark:text-white">
+    <div className="flex flex-wrap items-center justify-between gap-2"><strong>{desk?t('تسجيل الحضور والزيارات','Check-in and visits'):t('حضوري وتقييم الأماكن','My visits and venue ratings')}</strong>
+    <button type="button" disabled={busy} className="min-h-11 underline" onClick={()=>run()}>{t('تحديث الزيارات','Refresh visits')}</button></div>
+    {desk&&active&&<form className="grid gap-2" onSubmit={e=>{
+      e.preventDefault();const d=new FormData(e.currentTarget);void run({op:'start',code:d.get('code'),name:d.get('name')})
+    }}>
+      <label>{t('كود المكان الثابت','Stable venue code')}<input name="code" required maxLength={70} className={field}/></label>
+      <label>{t('اسم المكان كما سيظهر للعضو','Venue name shown to member')}<input name="name" required maxLength={80} className={field}/></label>
+      <button className={button} disabled={busy}>{t('طلب تأكيد الحضور','Request check-in')}</button>
+    </form>}
+    <p role="status" className="font-bold">{busy?'…':msg}</p>
+    {!busy&&!rows.length&&!msg&&t('لا توجد زيارات.','No visits yet.')}
+    {rows.map(v=>{
+      const open=v.confirmed+7200000,end=open+172800000;
+      return <article className="space-y-2 break-words rounded-xl border border-amber-700/30 p-3" key={v.id}>
+        <b>{v.name} {desk&&' · '+v.code}</b>
+        <p>{v.confirmed?t('حضور مؤكد','Confirmed'):t('طلب حضور','Request')} · {time(v.confirmed||v.at)} {t('بتوقيت القاهرة','Cairo time')}</p>
+        {v.closed?(v.closed==='denied'?t('رفض العضو الحضور','Declined by member'):t('انتهت المحاولات','Attempt limit reached')):!v.confirmed?
+          now>=v.until?t('انتهت صلاحية الطلب','Request expired'):
+          <><p>{t('صلاحية الكود','Code expires in')} <bdi dir="ltr">{left(v.until)}</bdi></p>
+          {desk?<form className="grid gap-2" onSubmit={e=>{
+            e.preventDefault();const pin=String(new FormData(e.currentTarget).get('pin')).replace(/[٠-٩]/g,x=>String(x.charCodeAt(0)-1632));
+            void run({op:'confirm',visit:v.id,pin})
+          }}>
+            <label>{t('كود العضو','Member code')}<input className={field} required name="pin" dir="ltr" autoComplete="off" inputMode="numeric" pattern="[0-9٠-٩]{6}" maxLength={6}/></label>
+            <button className={button} disabled={busy||!active}>{t('تأكيد الحضور','Confirm attendance')}</button>
+          </form>:<><p>{t('أعطِ الكود للمسؤول فقط وأنت في المكان لتأكيد حضورك.','Only share this code with staff in person to confirm attendance.')}</p>
+          <strong dir="ltr" className="block text-center text-3xl tracking-widest">{v.pin}</strong>
+          <button className="min-h-11 underline" disabled={busy} onClick={()=>run({op:'deny',visit:v.id})}>{t('لم أتواجد بالمكان','I was not there')}</button></>}</>:
+          now<open?<p>{t('يفتح التقييم بعد','Rating opens in')} <bdi dir="ltr">{left(open)}</bdi></p>:
+          now>=end?<p>{t('انتهت فترة التقييم','Rating period closed')}</p>:
+          <><p>{t('تظل التقييمات مخفية حتى نهاية المهلة بعد','Reviews stay hidden until the window closes in')} <bdi dir="ltr">{left(end)}</bdi></p>
+          {v.done?t('تم إرسال تقييمك','Rating submitted'):active&&<form className="grid gap-2" onSubmit={e=>{
+            e.preventDefault();const d=new FormData(e.currentTarget);
+            void run({op:'rate',visit:v.id,scores:labels.map((_,i)=>Number(d.get('s'+i)))})
+          }}>
+            {labels.map((n,i)=><label key={i} className="flex items-center justify-between gap-1">{n[en?1:0]}
+            <select required name={'s'+i} defaultValue="" className="min-h-11 rounded-lg bg-white px-2 text-black"><option value="">—</option>{[1,2,3,4,5].map(x=><option key={x} value={x}>{x}/5</option>)}</select></label>)}
+            <button disabled={busy} className={button}>{desk?t('تقييم العضو باسم المكان','Rate member for venue'):t('تقييم المكان','Rate venue')}</button>
+          </form>}</>}
+        {desk&&v.review&&<div><b>{t('تقييم العضو للمكان','Member review of venue')}</b>{venueCriteria.map((n,i)=><p key={i}>{n[en?1:0]} · {v.review[i]}/5</p>)}</div>}
+      </article>
+    })}
+    {more&&<button disabled={busy} onClick={()=>run({},rows[rows.length-1].at)}>{t('زيارات أقدم','Older visits')}</button>}
+  </section>
 }

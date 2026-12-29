@@ -59,7 +59,7 @@ export async function bronze(req, res, db, actor, owner, service) {
   if(!actor)return res.status(403).end();
   const self = members.doc(actor.uid);
   const enabled=async tx=>(await (tx?tx.get(root):root.get())).data()?.publicCompletion===true;
-  if(['profileSave','profileRequest','changes','changeReview','changePhoto','ratingList','rateVisit'].includes(action)){
+  if(['profileSave','profileRequest','changes','changeReview','changePhoto','ratingList','visits','deskVisits'].includes(action)){
     return handleProfile({req,res,db,root,members,actor,owner,enabled,identityState,identityKey,notices,
       notify:(uid,kind)=>deliver(root,service,uid,false,kind)});
   }
