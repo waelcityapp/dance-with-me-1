@@ -1,7 +1,7 @@
 import {lazy,Suspense} from 'react';
 import {ScanLine} from 'lucide-react';
 import {ChangeQueue} from './MemberProfile';
-import { QueueBadge, Review,bronzeRequest,Portrait } from './BronzeMembership';
+import { clearAdminLists, QueueBadge, Review,bronzeRequest,Portrait } from './BronzeMembership';
 import ClubStats from './ClubStats';
 import ShareElite from './ShareElite';
 import { useState, useEffect, useRef, useCallback } from 'react';
@@ -32,6 +32,7 @@ export default function ClubAdmin({en}:{en:boolean}) {
   const [counts,setCounts]=useState<Record<string,number>>({});
   const [stale,markStale]=useState(false);
   const version=useRef(0);
+  useEffect(()=>()=>clearAdminLists(),[]);
   const refreshCounts=useCallback(async()=>{
     const n=++version.current;
     try{
