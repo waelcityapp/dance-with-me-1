@@ -7,7 +7,7 @@ import { useState, useEffect } from 'react';
 import { onAuthStateChanged } from 'firebase/auth';
 import { auth } from './lib/firebase';
 
-type Entry = {deviceState?:string;pilotOwner?:boolean;first?:boolean;notices?:{kind:string;at:number}[];identityRevision?:string;identityState?:string;identityAt?:number;identityReason?:string;identityRequested?:number;reviewedAt?:number;card?:{identityRevision?:string;identityState?:string;identityVerified?:boolean;ar:string;en:string;joined:number;photo:boolean;key:string};delivery?:{mail:string;notification:string};pushKey?:string;ownerEntry?:boolean;canFinish?:boolean;completion?:Completion;updatedAt?:number;revision?:string;submitted?:boolean;hasPhoto?:boolean;incomplete?:boolean;approxAge?:number;gender?:string;governorate?:string;area?:string;interests?:string[];createdAt:number;reason?:string;photoVersion?:string;id:string; name:string; phone:string; status:string; number?:number; expiresAt?:number};
+type Entry = {generalDeviceState?:string;deviceState?:string;pilotOwner?:boolean;first?:boolean;notices?:{kind:string;at:number}[];identityRevision?:string;identityState?:string;identityAt?:number;identityReason?:string;identityRequested?:number;reviewedAt?:number;card?:{identityRevision?:string;identityState?:string;identityVerified?:boolean;ar:string;en:string;joined:number;photo:boolean;key:string};delivery?:{mail:string;notification:string};pushKey?:string;ownerEntry?:boolean;canFinish?:boolean;completion?:Completion;updatedAt?:number;revision?:string;submitted?:boolean;hasPhoto?:boolean;incomplete?:boolean;approxAge?:number;gender?:string;governorate?:string;area?:string;interests?:string[];createdAt:number;reason?:string;photoVersion?:string;id:string; name:string; phone:string; status:string; number?:number; expiresAt?:number};
 async function request(action:string, body?:object, after='') {
   const user = auth.currentUser;
   if (!user) throw Error('401');
@@ -298,9 +298,15 @@ function WhatsAppReminder({row,phone,en,live}:{row:Entry;phone:string;en:boolean
     'Welcome to CityEve Elite 👑\n\n'+(finish?'Your Bronze application has preliminary approval. Please complete your details.':alerts?'We received your Bronze application. Enable notifications to follow your application and receive updates.':'We received your Bronze application. Follow its status from your account.')+'\n\nSign in with the account you used to apply. 👇\n'+url:
     'أهلًا بك في CityEve Elite 👑\n\n'+(finish?'تمت الموافقة المبدئية على طلب عضويتك البرونزية. من فضلك استكمل بياناتك.':alerts?'تم استلام طلب عضويتك البرونزية المجانية. فعّل الإشعارات لمتابعة حالة طلبك واستلام نتيجة المراجعة.':'تم استلام طلب عضويتك البرونزية المجانية. تقدر تتابع حالة طلبك من حسابك.')+'\n\nسجّل الدخول بنفس الحساب اللي قدّمت منه الطلب 👇\n'+url;
   return <div className="mt-3 space-y-2 text-sm">
-    <strong className={row.deviceState==='on'?'text-green-800':row.deviceState==='off'?'text-red-800':'text-stone-600'}>
-      {row.deviceState==='on'?t('🟢 إشعارات العضوية مفعّلة على جهاز مسجّل','🟢 Registered device enabled'):row.deviceState==='off'?t('🔴 إشعارات العضوية متوقفة','🔴 Membership alerts off'):t('⚪ حالة إشعارات العضوية غير معروفة','⚪ Membership alert status unknown')}
-    </strong>
+    <div className="grid max-w-md gap-1 rounded-xl border border-stone-200 bg-stone-50 p-3 text-stone-900">
+      {[[t('إشعارات CityEve العامة','CityEve general notifications'),row.generalDeviceState],[t('إشعارات العضوية','Membership notifications'),row.deviceState]].map(([label,state])=>
+        <div key={label} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
+          <span>{label}</span>
+          <strong className={state==='on'?'text-green-800':state==='off'?'text-red-800':'text-stone-600'}>
+            {state==='on'?t('🟢 مفعّلة','🟢 Enabled'):state==='off'?t('🔴 متوقفة','🔴 Off'):t('⚪ غير معروفة','⚪ Unknown')}
+          </strong>
+        </div>)}
+    </div>
     {['pending','initial','incomplete','submitted'].includes(row.status)&&<>
       <p>{!live?t('وضع التجربة · رابط متابعة الطلب فقط','Pilot · Application status link only'):finish?t('رابط استكمال البيانات','Complete details link'):alerts?t('رابط تفعيل الإشعارات','Enable alerts link'):t('رابط متابعة الطلب','Application status link')}</p>
       <div className="flex flex-wrap items-center gap-2">

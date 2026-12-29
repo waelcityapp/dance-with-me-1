@@ -96,20 +96,37 @@ export async function getVapidPublicKey(): Promise<string | null> {
   }
 }
 
-let registered: { endpoint: string; language: 'ar' | 'en' } | undefined;
+async function publicHeaders(){
+  const actor=auth.currentUser;
+  const token=await actor?.getIdToken().catch(()=>undefined);
+  const headers:Record<string,string>={'Content-Type':'application/json'};
+  if(token&&auth.currentUser===actor)headers.Authorization='Bearer '+token;
+  return headers;
+}
+let registered: { uid?:string; endpoint: string; language: 'ar' | 'en' } | undefined;
 
 function preferredPushLanguage(): 'ar' | 'en' {
   return localStorage.getItem('dwm_lang_v1') === 'en' ? 'en' : 'ar';
 }
 
+let syncing: {endpoint:string;language:string;uid?:string;task:Promise<void>}|undefined;
 async function syncSubscription(subscription: PushSubscriptionJSON, language: 'ar' | 'en') {
-  if (!subscription.endpoint || (registered?.endpoint === subscription.endpoint && registered.language === language)) return;
+  await auth.authStateReady();
+  const uid=auth.currentUser?.uid;
+  if (!subscription.endpoint || (registered?.endpoint === subscription.endpoint && registered.language === language && registered.uid===uid)) return;
+  if(syncing&&syncing.endpoint===subscription.endpoint&&syncing.uid===uid&&syncing.language===language)return syncing.task;
+  const task=saveSubscription(subscription,language,uid);
+  syncing={endpoint:subscription.endpoint,language,uid,task};
+  try{await task}finally{if(syncing?.task===task)syncing=undefined}
+}
+async function saveSubscription(subscription: PushSubscriptionJSON, language: 'ar' | 'en',uid?:string){
+  if(!subscription.endpoint)return;
   const response = await fetch('/api/push-subscribe', {
-    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    method: 'POST', headers: await publicHeaders(),
     body: JSON.stringify({ subscription, language }),
   });
   if (!response.ok) throw new Error('PUSH_SUBSCRIPTION_NOT_SAVED');
-  registered = { endpoint: subscription.endpoint, language };
+  registered = { uid, endpoint: subscription.endpoint, language };
 }
 
 export const pushPreferenceKey = 'dwm_push_v1';
@@ -190,7 +207,7 @@ export async function unsubscribeUserFromPush(): Promise<boolean> {
       const unsubscribed = await subscription.unsubscribe().catch(() => false);
       const response = await fetch('/api/push-unsubscribe', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: await publicHeaders(),
         body: JSON.stringify({ subscription: data }),
       }).catch(() => null);
       if (!unsubscribed && !response?.ok) return false;

@@ -1,3 +1,4 @@
+import {generalDeviceStates} from './handlers/push.js';
 function notices(row,kind,at=Date.now()){
   return [{kind,at},...(row?.notices||[])].slice(0,20);
 }
@@ -204,7 +205,7 @@ export async function bronze(req, res, db, actor, owner, service) {
       if(birth && !row.approxAge)row.approxAge=age(birth);
       return {id:doc.id,...row,...publicStatus(row),photoVersion:photo?.public_id.split('/').pop()};
     });
-    if(!queueState&&action!=='rejected'){
+    if(rows.length){
       const states=new Map();
       const ids=rows.map(row=>row.id);
       for(let i=0;i<ids.length;i+=25){
@@ -215,11 +216,15 @@ export async function bronze(req, res, db, actor, owner, service) {
           if(states.get(item.uid)==='on')continue;
           const recent=item.updatedAt>Date.now()-30*86400000;
           if(item.binding&&recent&&!item.disabled)states.set(item.uid,'on');
-          else if(!item.disabled)states.set(item.uid,'unknown');
+          else if(!recent||!item.disabled)states.set(item.uid,'unknown');
           else if(!states.has(item.uid))states.set(item.uid,'off');
         }
       }
-      for(const row of rows)row.deviceState=states.get(row.id)||'unknown';
+      const general=await generalDeviceStates(db,ids);
+      for(const row of rows){
+        row.deviceState=states.get(row.id)||'unknown';
+        row.generalDeviceState=general.get(row.id)||'unknown';
+      }
     }
     const due=await root.collection('photoCleanup').where('due','<=',Date.now()).limit(1).get();
     return res.json({active:await enabled(),...deliverySettings(),rows,next:snap.size>50?rows[49].id:null,cleanup:!due.empty});
