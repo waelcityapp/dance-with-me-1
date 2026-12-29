@@ -256,7 +256,15 @@ export async function bronze(req, res, db, actor, owner, service) {
       }
     }
     const due=await root.collection('photoCleanup').where('due','<=',Date.now()).limit(1).get();
-    return res.json({active:await enabled(),...deliverySettings(),rows,next:snap.size>50?rows[49].id:null,cleanup:!due.empty});
+    let totals;
+    if(!req.query.after && snap.size>50){
+      const [all,verified]=await Promise.all([
+        query.count().get(),
+        action==='approved'?members.where('status','==','approved').where('identityState','==','verified').count().get():null
+      ]);
+      totals={total:all.data().count,verified:verified?.data().count??0};
+    }
+    return res.json({active:await enabled(),...deliverySettings(),rows,totals,next:snap.size>50?rows[49].id:null,cleanup:!due.empty});
   }
   const {id,decision,reason,expected}=req.body || {};
   if(req.method!=='POST'||typeof id!=='string'||!id||id.includes('/'))return res.status(400).end();
