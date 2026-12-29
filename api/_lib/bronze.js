@@ -262,6 +262,41 @@ export async function bronze(req, res, db, actor, owner, service) {
   if(req.method!=='POST'||typeof id!=='string'||!id||id.includes('/'))return res.status(400).end();
   const ref=members.doc(id);
   if(action==='photo')return sendPhoto(res,(await ref.get()).data()?.photo);
+  if(action==='correctApplication'){
+    const result=await db.runTransaction(async tx=>{
+      const row=(await tx.get(ref)).data();
+      if(!row || row.tier!=='bronze' || row.number || row.status!==expected ||
+         !['pending','initial','incomplete','submitted'].includes(expected) ||
+         revision(row)!==req.body.revision)return {code:409};
+      const data=req.body.fields;
+      const {errors,...base}=bronzeFields(data);
+      const extra=row.completion ? validate(data) : null;
+      if(Object.keys(errors).length || extra?.errors.length)return {code:400};
+      const changes={},before={},after={};
+      for(const [key,value] of Object.entries(base)){
+        if(JSON.stringify(row[key])===JSON.stringify(value))continue;
+        before[key]=row[key]??null;
+        after[key]=value;
+        changes[key]=value;
+      }
+      if(extra){
+        for(const [key,value] of Object.entries(extra.fields)){
+          if((row.completion[key]??'')===value)continue;
+          before['completion_'+key]=row.completion[key]??null;
+          after['completion_'+key]=value;
+          changes.completion={...row.completion,...extra.fields};
+        }
+      }
+      if(!Object.keys(changes).length)return {code:200,patch:{}};
+      const at=Date.now();
+      changes.updatedAt=Math.max(at,(row.updatedAt||row.createdAt||0)+1);
+      const updated={...row,...changes};
+      tx.create(ref.collection('adminCorrections').doc(),{at,by:actor.uid,before,after,status:expected});
+      tx.update(ref,changes);
+      return {code:200,patch:{...changes,revision:revision(updated),incomplete:!complete(updated)}};
+    });
+    return res.status(result.code).json({patch:result.patch??null});
+  }
   if(action==='identityReview'){
     const target=({idApprove:'verified',idHold:'held',idDecline:'declined',idRevoke:'revoked'})[decision];
     const note=typeof reason==='string'?reason.trim():'';
