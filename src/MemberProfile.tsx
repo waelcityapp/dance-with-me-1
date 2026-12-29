@@ -168,6 +168,26 @@ export function matchesMember(row:DirectoryRow,query:string){
   return [row.name,row.completion?.ar,row.completion?.en,row.before?.ar,row.before?.en,row.after?.ar,row.after?.en,row.number].some(v=>normalized(v).includes(term)) ||
     [row.phone,row.before?.phone,row.after?.phone].some(v=>v&&(normalized(v).includes(term)||(/^\d{4,}$/.test(term)&&phone(normalized(v)).includes(phone(term)))));
 }
+export function MoreMembers({en,busy,auto,load}:{en:boolean;busy:boolean;auto:boolean;load:()=>void}){
+  const button=useRef<HTMLButtonElement>(null);
+  const latest=useRef(load);
+  latest.current=load;
+  useEffect(()=>{
+    const target=button.current;
+    if(!target||!auto||busy||!window.IntersectionObserver)return;
+    let active=true;
+    const observer=new IntersectionObserver(entries=>{
+      if(active&&entries.some(e=>e.isIntersecting)&&!document.hidden){
+        active=false;observer.disconnect();latest.current();
+      }
+    },{rootMargin:'0px 0px 100px 0px'});
+    observer.observe(target);
+    return ()=>{active=false;observer.disconnect()};
+  },[auto,busy]);
+  return <button ref={button} type="button" disabled={busy} className="w-full rounded-xl border p-3 font-bold" onClick={load}>
+    {busy?(en?'Loading…':'جارٍ التحميل…'):auto?(en?'Load more':'تحميل المزيد'):(en?'Search the next page':'البحث في الصفحة التالية')}
+  </button>
+}
 export function DirectorySearch({en,value,change}:{en:boolean;value:string;change:(s:string)=>void}){
   const title=en?'Name, membership number or phone':'الاسم أو رقم العضوية أو التليفون';
   return <input type="search" dir="auto" aria-label={title} placeholder={title} value={value} onChange={e=>change(e.target.value)}
@@ -224,7 +244,6 @@ export function ChangeQueue({en,request,Portrait,refreshCounts,count}:{count?:nu
     catch{say(t('تعذر تحميل الطلبات','Could not load requests'))}finally{wait(false)}
   }
   useEffect(()=>{void read()},[]);
-  useEffect(()=>{if(query.trim()&&next&&!busy&&!note)void read(next)},[query,next,busy,note]);
   const matches=rows.filter(row=>matchesMember(row,query));
   return <div className="space-y-4">
     <p className="font-bold">{t('الإجمالي','Total')} {next?(count??'…'):rows.length}</p>
@@ -235,7 +254,7 @@ export function ChangeQueue({en,request,Portrait,refreshCounts,count}:{count?:nu
     {matches.map(row=><DirectoryItem key={row.request} row={row} Portrait={Portrait} en={en}><Compare key={row.request+row.revision} {...{row,en,request,Portrait}} complete={ok=>{
       refreshCounts();set(list=>list.filter(x=>x.id!==row.id));say(ok?t('تم اعتماد التغيير','Change approved'):t('تم رفض التعديل والاحتفاظ بالبيانات الحالية','Declined. Existing details retained.'))
     }}/></DirectoryItem>)}
-    {next&&<button disabled={busy} onClick={()=>read(next)}>{t('المزيد','More')}</button>}
+    {next&&<MoreMembers key={next} en={en} busy={busy} auto={!query.trim()&&!note} load={()=>void read(next)}/>} 
   </div>
 }
 
