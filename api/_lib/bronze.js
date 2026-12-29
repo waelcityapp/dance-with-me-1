@@ -81,6 +81,10 @@ export async function bronze(req, res, db, actor, owner, service) {
     const admin=req.body?.admin===true;
     if(admin&&!owner)return res.status(403).end();
     if(!owner&&!(await self.get()).exists)return res.status(403).end();
+    if(!admin && ['denied','unsupported','later','failed'].includes(req.body?.signal)){
+      await self.update({alertHint:{state:req.body.signal,at:Date.now()}});
+      return res.json({ok:true});
+    }
     if(!await bindDevice(root,actor.uid,req.body))return res.status(400).end();
     if(req.body.test===true&&!req.body.remove){
       const lock=root.collection('eliteTestLimits').doc(actor.uid);
@@ -240,6 +244,7 @@ export async function bronze(req, res, db, actor, owner, service) {
       for(let i=0;i<ids.length;i+=25){
         const records=await root.collection('bronzeDevices').where('uid','in',ids.slice(i,i+25))
           .select('uid','binding','disabled','updatedAt').get().catch(()=>null);
+        if(!records)for(const uid of ids.slice(i,i+25))states.set(uid,'unknown');
         for(const doc of records?.docs||[]){
           const item=doc.data();
           if(states.get(item.uid)==='on')continue;
@@ -251,7 +256,8 @@ export async function bronze(req, res, db, actor, owner, service) {
       }
       const general=await generalDeviceStates(db,ids);
       for(const row of rows){
-        row.deviceState=states.get(row.id)||'unknown';
+        row.deviceState=states.get(row.id)||((row.alertHint?.at||0)>Date.now()-30*86400000?row.alertHint.state:'none');
+        delete row.alertHint;
         row.generalDeviceState=general.get(row.id)||'unknown';
       }
     }
@@ -270,6 +276,33 @@ export async function bronze(req, res, db, actor, owner, service) {
   if(req.method!=='POST'||typeof id!=='string'||!id||id.includes('/'))return res.status(400).end();
   const ref=members.doc(id);
   if(action==='photo')return sendPhoto(res,(await ref.get()).data()?.photo);
+  async function sendApproval(kind,at,previous){
+    const delivery=await deliver(root,service,id,false,kind,null,previous).catch(()=>({notification:'failed',mail:'failed'}));
+    const record={kind,at,...delivery};
+    try{
+      await db.runTransaction(async tx=>{
+        const current=(await tx.get(ref)).data();
+        if(current?.lastDelivery?.at===at&&current.lastDelivery.kind===kind)
+          tx.update(ref,{lastDelivery:record,['approvalDelivery.'+kind]:record});
+      });
+    }catch{console.warn('Elite delivery record unavailable')}
+    return record;
+  }
+  if(action==='retryApproval'){
+    if(id!==actor.uid&&!await enabled())return res.status(403).end();
+    const job=await db.runTransaction(async tx=>{
+      const row=(await tx.get(ref)).data(),at=Date.now();
+      if(!row||row.status!==expected||!['initial','incomplete','approved'].includes(expected)||
+        row.reviewedAt!==req.body.reviewedAt||(row.expiresAt&&row.expiresAt<=at))return null;
+      const kind=expected==='approved'?'approved':'initial';
+      const previous=row.lastDelivery?.kind===kind?row.lastDelivery:null;
+      if(previous&&(at-previous.at<60000||previous.notification==='accepted'))return null;
+      tx.update(ref,{lastDelivery:{kind,at,notification:'sending',mail:previous?.mail||'sending'}});
+      return {kind,at,previous};
+    });
+    if(!job)return res.status(409).end();
+    return res.json(await sendApproval(job.kind,job.at,job.previous));
+  }
   if(action==='correctApplication'){
     const result=await db.runTransaction(async tx=>{
       const row=(await tx.get(ref)).data();
@@ -369,8 +402,9 @@ export async function bronze(req, res, db, actor, owner, service) {
       tx.set(root, { nextNumber: number + 1 }, { merge: true });
       Object.assign(update, { number, expiresAt: expiry.getTime(), price: 0 });
     }
+    if(['initial','approved'].includes(decision))update.lastDelivery={kind:decision,at:reviewedAt,notification:'sending',mail:'sending'};
     tx.update(ref, update);
-    return publicStatus(update);
+    return {...publicStatus(update),approvalAt:update.lastDelivery?.at};
   });
   try {
     let result;
@@ -381,7 +415,9 @@ export async function bronze(req, res, db, actor, owner, service) {
     const cleanup=['delete','replace','rejected','removePhoto'].includes(decision)
       ? await retryPhotos(root,obsolete).catch(()=>true) : false;
     const delivery=decision!=='delete' && (id===actor.uid || await enabled().catch(()=>false))
-      ? await deliver(root,service,id,false,decision) : null;
+      ? result.approvalAt ? await sendApproval(decision,result.approvalAt,null) : await deliver(root,service,id,false,decision)
+      : null;
+    if(result.approvalAt&&!delivery)await ref.update({lastDelivery:{kind:decision,at:result.approvalAt,notification:'skip',mail:'skip'}}).catch(()=>{});
     return res.json({...result,cleanup,delivery});
   } catch(e) {
     if(e.message==='Stale')return res.status(409).end();
