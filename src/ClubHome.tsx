@@ -65,14 +65,14 @@ export default function ClubHome({ en, owner, pass, application, canFinish }: { 
   }
   const normalize = (s:string) => s.toLowerCase().replace(/[إأآ]/g,'ا').replace(/ة/g,'ه').trim();
   const places = examples.filter(row => normalize([...row.slice(0,6), ...row.slice(9)].join(' ')).includes(normalize(query)));
-  const tabs = [t('دليل الشركاء','Partner directory'),member?t('عضويتي','My membership'):t('إنشاء عضوية شخصية','Create personal membership')];
+  const tabs = [t('دليل الشركاء','Partner directory'),member?t('عضويتي','My membership'):t('العضويات ومتابعة الطلبات','Memberships and existing applications')];
   const gold = 'text-[#efca81]';
   const linkStyle = 'inline-block py-2 font-bold text-[#f6d28a] underline decoration-[#efca81]/60 underline-offset-4 hover:text-white focus-visible:outline focus-visible:outline-offset-4';
   return <main dir={en?'ltr':'rtl'} lang={en?'en':'ar'} className="min-h-dvh bg-[#210912] text-[#fff8ec]">
     <header className="border-b border-white/15">
       <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-4 py-5">
         <div dir="ltr" className="flex items-center gap-2 text-lg font-bold text-[#efca81] md:text-2xl"><ShieldCheck/> CityEve Elite</div>
-        <button type="button" onClick={()=>selectTab(1)} className="rounded-xl border border-[#efca81]/50 bg-[#efca81]/10 px-4 py-2 text-center text-lg text-[#ffda88]">{member?t('عضويتي','My membership'):t('التقديم للعضوية البرونزية مفتوح','Bronze applications are open')}</button>
+        <button type="button" onClick={()=>selectTab(1)} className="rounded-xl border border-[#efca81]/50 bg-[#efca81]/10 px-4 py-2 text-center text-lg text-[#ffda88]">{member?t('عضويتي','My membership'):t('انتهى التقديم المجاني للبرونزية','Free Bronze applications have ended')}</button>
         <ShareElite en={en} />
       </div>
     </header>
@@ -171,7 +171,7 @@ export default function ClubHome({ en, owner, pass, application, canFinish }: { 
               <details><summary className="flex cursor-pointer list-none items-center justify-between text-sm">{t('مزيد من التفاصيل','More details')}<ChevronDown size={16}/></summary>
                 <p className="mt-3 text-sm leading-7 text-white/75">{t('مراجعة الإدارة الشهرية تشمل النظافة وجودة الخدمة ووضوح الأسعار. تقييم الأعضاء يعكس تجربتهم بعد الزيارة.','Monthly reviews cover cleanliness, service and price transparency. Members rate their own visit.')}</p>
                 <button type="button" onClick={()=>setMembershipPrompt(partnerId)} className="mt-4 w-full rounded-xl border border-[#efca81]/60 px-4 py-3 text-sm font-bold text-[#ffda88] hover:bg-white/10 focus-visible:outline focus-visible:outline-offset-4">{t('الدخول لصفحة المعلن','Visit partner page')}</button>
-                {membershipPrompt===partnerId && <div role="status" className="mt-3 rounded-xl border border-[#efca81]/30 bg-[#210912] p-4 text-sm leading-7"><p>{t('الدخول لصفحة المعلن يتطلب عضوية شخصية في CityEve Elite.','A personal CityEve Elite membership is required to visit the partner page.')}</p><p className="mt-1 text-white/70">{t('صفحات الشركاء قيد التجهيز.','Partner pages are under development.')}</p><button type="button" onClick={()=>selectTab(1)} className={linkStyle}>{t('إنشاء عضوية شخصية','Create personal membership')}</button></div>}
+                {membershipPrompt===partnerId && <div role="status" className="mt-3 rounded-xl border border-[#efca81]/30 bg-[#210912] p-4 text-sm leading-7"><p>{t('الدخول لصفحة المعلن يتطلب عضوية شخصية في CityEve Elite.','A personal CityEve Elite membership is required to visit the partner page.')}</p><p className="mt-1 text-white/70">{t('صفحات الشركاء قيد التجهيز.','Partner pages are under development.')}</p><button type="button" onClick={()=>selectTab(1)} className={linkStyle}>{t('العضويات ومتابعة الطلبات','Memberships and existing applications')}</button></div>}
               </details>
             </div>
           </article>)}
