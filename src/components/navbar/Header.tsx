@@ -17,7 +17,7 @@ interface HeaderProps {
   onOpenNotifications: () => void;
   onOpenAuth: () => void;
   onOpenInstallModal?: () => void;
-  onOpenAboutUs?: () => void;
+  showAboutUs?: boolean;
 }
 
 export const Header: React.FC<HeaderProps> = ({ 
@@ -26,7 +26,7 @@ export const Header: React.FC<HeaderProps> = ({
   onOpenNotifications, 
   onOpenAuth, 
   onOpenInstallModal,
-  onOpenAboutUs
+  showAboutUs
 }) => {
   const { 
     lang, setLang, 
@@ -176,17 +176,17 @@ export const Header: React.FC<HeaderProps> = ({
         </div>
 
         {/* Center: About Us Button */}
-        {onOpenAboutUs && (
+        {showAboutUs && (
           <div className="hidden md:flex items-center justify-center mx-auto px-1">
-            <motion.button
+            <motion.a
               whileHover={{ scale: 1.05 }}
               whileTap={{ scale: 0.95 }}
-              onClick={onOpenAboutUs}
+              href={lang === 'en' ? '/about?lang=en' : '/about'}
               className="flex items-center justify-center px-3 py-2 sm:px-4 text-[#6b101c] hover:text-[#42030A] underline underline-offset-4 hover:decoration-2 cursor-pointer text-[11px] sm:text-xs font-medium whitespace-nowrap"
               title={lang === 'ar' ? 'عن التطبيق والمنصة' : 'About Platform'}
             >
               {lang === 'ar' ? 'من نحن' : 'About Us'}
-            </motion.button>
+            </motion.a>
           </div>
         )}
 
@@ -292,6 +292,7 @@ export const Header: React.FC<HeaderProps> = ({
                       scrollbarColor: 'rgba(245, 158, 11, 0.4) transparent'
                     }}
                   >
+                    <a className="block md:hidden rounded-xl border border-amber-500/50 p-3 text-center font-bold" href={lang === 'en' ? '/about?lang=en' : '/about'}>{lang === 'ar' ? 'من نحن' : 'About Us'}</a>
                     <a className="block rounded-xl border border-amber-500/50 p-3 text-center font-bold" href={'/elite?view=bronze-application&lang='+lang}>{lang==='ar'?'عضويتي في CityEve Elite':'My CityEve Elite membership'}</a>
                     {user&&<a className="block rounded-xl border border-amber-500/50 p-3 text-center font-bold" href={'/elite?view=bronze-application&alerts=1&lang='+lang}>{lang==='ar'?'إشعارات العضوية':'Membership notifications'}</a>}
                     {/* Section 1: Appearance & Theme */}
