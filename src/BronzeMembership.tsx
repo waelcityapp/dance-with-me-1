@@ -63,6 +63,7 @@ async function request(action:string, body?:object, after='', signal?:AbortSigna
 }
 
 function details(row:Entry,en:boolean) {
+  if(row.status==='new')return en?'Free Bronze applications have ended.':'انتهى التقديم المجاني للعضوية البرونزية.';
   if(row.status==='submitted')return en?'Details and charter saved. Awaiting final approval.':'تم حفظ البيانات والموافقة على الميثاق. طلبك بانتظار الاعتماد النهائي.';
   if(row.status==='initial')return en?'Preliminary approval granted':'تمت الموافقة المبدئية';
   if(row.status==='incomplete')return en?'Awaiting remaining details':'في انتظار استكمال البيانات';
@@ -228,7 +229,7 @@ export function Apply({en}:{en:boolean}) {
     <section className="mx-auto max-w-xl space-y-5 rounded-2xl border border-amber-600/40 bg-white p-6 dark:bg-[#391323]">
       <a className="underline" href={'/elite?view=bronze-application&lang='+(en?'en':'ar')}>{en?'My membership':'عضويتي'}</a>
       <h1 className="text-2xl font-bold">{en?'Membership notifications':'إشعارات العضوية'}</h1>
-      {row.pushKey&&row.status!=='new'?<Device key={uid} en={en} pushKey={row.pushKey} owner={row.pilotOwner} refresh={()=>request("status").then(set).catch(()=>{})}/>:<p>{row.status==='new'?(en?'Available after applying for membership.':'متاحة بعد تقديم طلب العضوية.'):(en?'Device alerts are currently unavailable.':'تنبيهات الجهاز غير متاحة حاليًا.')}</p>}
+      {row.pushKey&&row.status!=='new'?<Device key={uid} en={en} pushKey={row.pushKey} owner={row.pilotOwner} refresh={()=>request("status").then(set).catch(()=>{})}/>:<p>{row.status==='new'?(en?'Free Bronze applications have ended.':'انتهى التقديم المجاني للعضوية البرونزية.'):(en?'Device alerts are currently unavailable.':'تنبيهات الجهاز غير متاحة حاليًا.')}</p>}
       <Inbox row={row} en={en}/>
     </section>
   </main>;
@@ -244,11 +245,11 @@ export function Apply({en}:{en:boolean}) {
     <div className="mx-auto max-w-3xl">
       <a className="underline underline-offset-4" href={'/elite?lang='+(en?'en':'ar')+(row?.card?'#individuals':'#membership')}>{row?.card?(en?'Back to partner directory':'العودة إلى دليل الشركاء'):en?'Back to memberships':'العودة إلى العضويات'}</a>
       <h1 className="mt-8 text-2xl font-bold">{row?.card?(en?'My CityEve Elite membership':'عضويتي في CityEve Elite'):en?'Bronze membership application':'طلب العضوية البرونزية'}</h1>
-      {!row?.card && <p className="my-4">{en?'One year free from approval. No automatic charges.':'سنة مجانًا من تاريخ موافقة الإدارة، بدون خصم تلقائي.'}</p>}
+      {guest && <p className="my-4">{en?'Free Bronze applications have ended.':'انتهى التقديم المجاني للعضوية البرونزية.'}</p>}
 
       {row?.delivery&&<p role="status">{deliveryText(row.delivery,en)}</p>}
-      {row?.card ? <BronzePass key={uid} card={row.card} number={row.number!} expires={row.expiresAt!} en={en} loadPhoto={()=>request('myPhoto',{})}/> : guest ? <a className="inline-flex min-h-12 items-center rounded-xl bg-amber-200 px-5 font-bold text-neutral-950" href={signin}>{en?'Sign in to apply':'سجّل الدخول لتقديم الطلب'}</a>
-      : row && (row.status==='new'||(row.status==='pending' && editing)) ? <form noValidate className="grid gap-6 rounded-2xl border border-amber-700/30 bg-white p-5 dark:bg-[#37101d] sm:p-8" onSubmit={async e=>{
+      {row?.card ? <BronzePass key={uid} card={row.card} number={row.number!} expires={row.expiresAt!} en={en} loadPhoto={()=>request('myPhoto',{})}/> : guest ? <a className="inline-flex min-h-12 items-center rounded-xl bg-amber-200 px-5 font-bold text-neutral-950" href={signin}>{en?'Sign in to track an existing application':'سجّل الدخول لمتابعة طلب سابق'}</a>
+      : row?.status==='pending' && editing ? <form noValidate className="grid gap-6 rounded-2xl border border-amber-700/30 bg-white p-5 dark:bg-[#37101d] sm:p-8" onSubmit={async e=>{
         e.preventDefault();
         if(busy || !uid || auth.currentUser?.uid!==uid)return;
         const form=e.currentTarget;
@@ -262,7 +263,7 @@ export function Apply({en}:{en:boolean}) {
           const result=await request('apply',{...fields,photo,revision:row.revision});
           if(!result.submitted)throw Error('409');
           if(auth.currentUser?.uid!==uid)return;
-          saveDraft(uid); setPhoto(""); edit({...emptyDraft,...result.fields,revision:result.revision}); changeMode(false); set({...result,pushKey:row.pushKey,first:row.status==='new',...(row.pushKey?{notices:[{kind:'pending',at:Date.now()},...(row.notices||[])].slice(0,20)}:{})});
+          saveDraft(uid); setPhoto(""); edit({...emptyDraft,...result.fields,revision:result.revision}); changeMode(false); set({...result,pushKey:row.pushKey,first:false,...(row.pushKey?{notices:[{kind:'pending',at:Date.now()},...(row.notices||[])].slice(0,20)}:{})});
         } catch(e:any){
           if(auth.currentUser?.uid!==uid)return;
           if(e.fields)mark(e.fields);else fail(e.message || 'unknown')
@@ -298,7 +299,7 @@ export function Apply({en}:{en:boolean}) {
             })}
           </div>
         </fieldset>
-        <button disabled={busy} className="rounded-xl bg-amber-200 p-3 font-bold text-neutral-950">{busy?(en?'Uploading and submitting…':'جارٍ رفع الصورة وإرسال الطلب…'):row.status==='pending'?(en?'Save and resubmit':'حفظ التعديلات وإعادة الإرسال'):en?'Submit for review':'إرسال الطلب للمراجعة'}</button>
+        <button disabled={busy} className="rounded-xl bg-amber-200 p-3 font-bold text-neutral-950">{busy?(en?'Uploading and submitting…':'جارٍ رفع الصورة وإرسال الطلب…'):(en?'Save and resubmit':'حفظ التعديلات وإعادة الإرسال')}</button>
       </form> : row?.status==='pending' ? <section role="status" className="rounded-2xl border border-green-600 bg-green-50 p-6 text-center leading-8 text-green-950">
         <div className="text-3xl text-green-700">✓</div>
         <h2 className="text-xl font-bold">{row.submitted?(en?'Bronze application saved and sent for review':'تم حفظ طلب البرونزية وإرساله للمراجعة بنجاح'):(en?'Existing Bronze application awaiting review':'عندك طلب عضوية برونزية سابق بانتظار المراجعة')}</h2>
@@ -355,7 +356,7 @@ function WhatsAppReminder({row,phone,en,live}:{row:Entry;phone:string;en:boolean
   const url=location.origin+'/elite?view=bronze-application&lang='+(english?'en':'ar')+(alerts?'&alerts=1':'');
   const message=english?
     'Welcome to CityEve Elite 👑\n\n'+(approved?'Your Bronze membership has been approved. Open your digital card.':finish?'Your Bronze application has preliminary approval. Please complete your details.':alerts?'We received your Bronze application. Enable notifications to follow your application and receive updates.':'We received your Bronze application. Follow its status from your account.')+'\n\nSign in with the account you used to apply. 👇\n'+url:
-    'أهلًا بك في CityEve Elite 👑\n\n'+(approved?'تمت الموافقة النهائية على عضويتك البرونزية. افتح بطاقتك الرقمية.':finish?'تمت الموافقة المبدئية على طلب عضويتك البرونزية. من فضلك استكمل بياناتك.':alerts?'تم استلام طلب عضويتك البرونزية المجانية. فعّل الإشعارات لمتابعة حالة طلبك واستلام نتيجة المراجعة.':'تم استلام طلب عضويتك البرونزية المجانية. تقدر تتابع حالة طلبك من حسابك.')+'\n\nسجّل الدخول بنفس الحساب اللي قدّمت منه الطلب 👇\n'+url;
+    'أهلًا بك في CityEve Elite 👑\n\n'+(approved?'تمت الموافقة النهائية على عضويتك البرونزية. افتح بطاقتك الرقمية.':finish?'تمت الموافقة المبدئية على طلب عضويتك البرونزية. من فضلك استكمل بياناتك.':alerts?'تم استلام طلب عضويتك البرونزية. فعّل الإشعارات لمتابعة حالة طلبك واستلام نتيجة المراجعة.':'تم استلام طلب عضويتك البرونزية. تقدر تتابع حالة طلبك من حسابك.')+'\n\nسجّل الدخول بنفس الحساب اللي قدّمت منه الطلب 👇\n'+url;
   return <div className="mt-3 space-y-2 text-sm">
     <div className="grid max-w-md gap-1 rounded-xl border border-stone-200 bg-stone-50 p-3 text-stone-900">
       {[[t('إشعارات CityEve العامة','CityEve general notifications'),row.generalDeviceState],[t('إشعارات العضوية','Membership notifications'),row.deviceState]].map(([label,state])=>
