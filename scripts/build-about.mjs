@@ -4,10 +4,10 @@ const site='https://cityeve.online';
 const logo='https://res.cloudinary.com/dynasmcaj/image/upload/fbyjfjq8equle5pl7kwz.png';
 const card='https://res.cloudinary.com/dynasmcaj/image/upload/c_crop,w_976,h_976,g_center,r_270/c_scale,w_510/b_rgb:470b19,c_lpad,w_1200,h_630,g_center,f_jpg,q_94/v1796048160/t2coozvquwt2o2fmx5d3.jpg';
 const categories=[
- ['parties','الحفلات والسهرات','Parties & nightlife','موسيقى حية وسهرات شرقية ولاتينية، من السالسا للباتشاتا.','Live music, Egyptian nights, salsa and bachata.','M9 18V5l12-3v13M9 5v4l12-3M9 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0M21 15a3 3 0 1 1-6 0 3 3 0 0 1 6 0'],
- ['trips','الرحلات والمعسكرات','Trips & camps','رحلات اليوم الواحد والسفاري والتخييم والمهرجانات.','Day trips, desert safaris, camping and festivals.','M12 22s8-8 8-13a8 8 0 1 0-16 0c0 5 8 13 8 13ZM15 9a3 3 0 1 1-6 0 3 3 0 1 1 6 0'],
- ['courses','الكورسات وورش العمل','Courses & workshops','تعلّم الرقص أو الموسيقى واكتشف ورش الفنون واللياقة.','Learn dance or music, or find art and fitness classes.','M2 8l10-5 10 5-10 5ZM6 10v7q6 5 12 0v-7M22 8v8'],
- ['exhibitions','المعارض والمؤتمرات','Exhibitions & conferences','معارض فنية وتجارية ولقاءات مهنية ومؤتمرات.','Art exhibitions, trade shows and professional meetups.','M3 9l9-6 9 6ZM5 12v6m5-6v6m4-6v6m5-6v6M2 21h20'],
+ ['party','الحفلات والسهرات','Parties & nightlife','موسيقى حية وسهرات شرقية ولاتينية، من السالسا للباتشاتا.','Live music, Egyptian nights, salsa and bachata.','M9 18V5l12-3v13M9 5v4l12-3M9 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0M21 15a3 3 0 1 1-6 0 3 3 0 0 1 6 0'],
+ ['trip','الرحلات والمعسكرات','Trips & camps','رحلات اليوم الواحد والسفاري والتخييم والمهرجانات.','Day trips, desert safaris, camping and festivals.','M12 22s8-8 8-13a8 8 0 1 0-16 0c0 5 8 13 8 13ZM15 9a3 3 0 1 1-6 0 3 3 0 1 1 6 0'],
+ ['course','الكورسات وورش العمل','Courses & workshops','تعلّم الرقص أو الموسيقى واكتشف ورش الفنون واللياقة.','Learn dance or music, or find art and fitness classes.','M2 8l10-5 10 5-10 5ZM6 10v7q6 5 12 0v-7M22 8v8'],
+ ['exhibition','المعارض والمؤتمرات','Exhibitions & conferences','معارض فنية وتجارية ولقاءات مهنية ومؤتمرات.','Art exhibitions, trade shows and professional meetups.','M3 9l9-6 9 6ZM5 12v6m5-6v6m4-6v6m5-6v6M2 21h20'],
  ['services','خدمات الفعاليات','Event services','ابحث عن قاعة أو فريق تصوير أو تجهيزات صوت وإضاءة وضيافة.','Find venues, photographers, sound, lighting and catering.','M3 7h5l2-3h4l2 3h5v13H3ZM16 13a4 4 0 1 1-8 0 4 4 0 0 1 8 0'],
  ['jobs','فرص العمل','Event jobs','فرص للفنانين والمدربين وفرق التنظيم والتسويق والتقنيين.','Roles for artists, instructors, organisers, marketers and technicians.','M3 7h18v13H3ZM8 7V4h8v3M3 12q9 5 18 0M12 13v3']
 ];
@@ -64,7 +64,7 @@ try{applyTheme(localStorage.getItem('dwm_theme_v1')||'dark')}catch{applyTheme('s
 <div class="actions"><a class="primary" href="${home}&amp;category=all">${t('اكتشف الفعاليات','Explore events')} ${arrow}</a><a href="${add}">${t('أضف فعاليتك','Add your event')}</a></div></div>
 <div class="art" aria-hidden="true"><div class="ticket"><b>CityEve</b><i>✦</i><span>EGYPT &nbsp; • &nbsp; EVENTS</span></div></div></section>
 <section><h2>${t('بتدور على إيه؟','What are you looking for?')}</h2>
-<div class="grid">${categories.map(([slug,ar,eng,a,b,d])=>`<a href="/categories/${slug}.html${q}">${icon(d)}<strong>${t(ar,eng)} <span>${arrow}</span></strong><p>${t(a,b)}</p></a>`).join('')}</div></section>
+<div class="grid">${categories.map(([slug,ar,eng,a,b,d])=>`<a href="${home}&amp;category=${slug}">${icon(d)}<strong>${t(ar,eng)} <span>${arrow}</span></strong><p>${t(a,b)}</p></a>`).join('')}</div></section>
 <section class="pair"><article><small>${t('للمنظّمين','For organisers')}</small>
 <h2>${t('انشر فعاليتك بنفسك','List your own event')}</h2>
 <p>${t('اختار نوع الإعلان، وضيف الصور والموعد والموقع ووسائل التواصل. لو الإعلان المجاني متاح هتلاقيه ضمن الاختيارات. بعد مراجعة الإدارة وموافقتها، هيظهر إعلانك للجمهور.','Choose a listing type and add photos, dates, location and contact details. Free listings appear among the options when available. Your event goes live after review and approval.')}</p>
