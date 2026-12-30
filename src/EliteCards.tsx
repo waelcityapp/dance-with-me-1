@@ -63,13 +63,10 @@ export default function EliteCards({ en }: { en: boolean }) {
         <div className="motion-safe:transition-transform motion-safe:hover:scale-[1.03]"><Card tier={tier} en={en}/></div>
         {tier.name==='Bronze' ? <>
           <p dir={en?'ltr':'rtl'} className="mt-3 font-bold leading-relaxed text-[#ffda88]">
-            {en?'Bronze membership free for one year':'البرونزية مجانًا لمدة سنة'}
-            <span className="mt-1 block text-sm">
-              {en?'Limited-time offer until Wednesday, December 30, 2026 at 11 PM (Cairo time)':'عرض لفترة محدودة حتى الأربعاء 30 ديسمبر 2026 الساعة 11 مساءً بتوقيت القاهرة'}
-            </span>
+            {en?'Free Bronze applications have ended.':'انتهى التقديم المجاني للعضوية البرونزية.'}
           </p>
           <a href={'/elite?view=bronze-application&lang='+(en?'en':'ar')} className="flex items-center justify-center mt-2 min-h-12 w-full rounded-xl bg-gradient-to-r from-[#efb477] via-[#ffe1a7] to-[#efb477] px-3 py-2 font-bold text-[#421b0e]">
-            <BronzeLabel.Consumer>{label=>label||(en?'Create your free Bronze membership':'أنشئ عضويتك البرونزية المجانية الآن')}</BronzeLabel.Consumer>
+            <BronzeLabel.Consumer>{label=>label||(en?'Track an existing application or view membership':'متابعة طلب سابق أو عرض العضوية')}</BronzeLabel.Consumer>
           </a>
         </> : <>
           <p className="mt-2 rounded-xl border border-white/20 bg-white/5 p-2 text-sm text-white">{en?'Subscriptions are currently unavailable. Coming soon.':'الاشتراك غير متاح حاليًا، وسيتم التفعيل قريبًا.'}</p>
