@@ -1,3 +1,4 @@
+import { auth } from './lib/firebase';
 import {EliteReminder} from './EliteReminder';
 import { usePanelReload } from './lib/panelReload';
 import type { AdRenewalDraft } from './types';
@@ -264,6 +265,20 @@ const AppContent: React.FC = () => {
     }
   };
 
+  // Entry from the static guide. Wait for the existing session before opening the usual flow.
+  useEffect(() => {
+    const url = new URL(window.location.href);
+    if (url.pathname !== '/' || url.searchParams.get('action') !== 'create-ad') return;
+    let cancelled = false;
+    void auth.authStateReady().then(() => {
+      if (cancelled || (auth.currentUser && !user)) return;
+      url.searchParams.delete('action');
+      window.history.replaceState(window.history.state, '', url);
+      handleOpenCreateAd();
+    });
+    return () => { cancelled = true; };
+  }, [user]);
+
   const openRenewal = (draft: AdRenewalDraft) => {
     setEditingEvent(null);
     setCreateAdInitialType(null);
@@ -317,7 +332,7 @@ const AppContent: React.FC = () => {
     if (user) return null;
     return (
       <div className="min-h-screen bg-[#fdfdfd] font-sans text-neutral-900 transition-colors duration-200 dark:bg-neutral-950 dark:text-neutral-100">
-        <Header onOpenNotifications={() => window.location.assign('/')} onOpenAuth={openLoginPage} onOpenInstallModal={() => window.location.assign('/?install=1')} onOpenAboutUs={() => window.location.assign('/')} />
+        <Header onOpenNotifications={() => window.location.assign('/')} onOpenAuth={openLoginPage} onOpenInstallModal={() => window.location.assign('/?install=1')} showAboutUs />
         <AuthPage mode={authPageMode} onClose={() => window.location.assign(authDestination)} />
       </div>
     );
@@ -330,10 +345,7 @@ const AppContent: React.FC = () => {
         onOpenNotifications={() => setIsNotifOpen(true)}
         onOpenAuth={openLoginPage}
         onOpenInstallModal={() => setIsInstallOpen(true)}
-        onOpenAboutUs={() => {
-          setActiveTab('about_us');
-          window.scrollTo({ top: 0, behavior: 'smooth' });
-        }}
+        showAboutUs
       />
 
       {user?.id&&(!activeTab||activeTab==='explore'||activeTab==='parties'||activeTab==='courses'||activeTab==='trips')&&<EliteReminder key={user.id} uid={user.id} en={lang==='en'}/>}

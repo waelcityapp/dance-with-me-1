@@ -16,6 +16,8 @@
     }
   },
   "routes": [
+    { "src": "^/about/?$", "has": [{ "type": "query", "key": "lang", "value": "en" }], "dest": "/about-en.html" },
+    { "src": "^/about/?$", "dest": "/about-ar.html" },
     { "src": "^/elite/?$", "dest": "/elite.html" },
     { "src": "^/club/?$", "dest": "/index.html" },
     {
