@@ -1,5 +1,10 @@
 import {profile,handleProfile} from './memberProfile.js';
 import {generalDeviceStates} from './handlers/push.js';
+const bronzeDeadline = Date.parse('2026-12-30T21:00:00Z');
+function eligibleBronze(row, now) {
+  if (!row) return now < bronzeDeadline;
+  return Number.isSafeInteger(row.createdAt) && row.createdAt > 0 && row.createdAt < bronzeDeadline;
+}
 function notices(row,kind,at=Date.now()){
   return [{kind,at},...(row?.notices||[])].slice(0,20);
 }
@@ -167,6 +172,7 @@ export async function bronze(req, res, db, actor, owner, service) {
   if (action === 'apply' && req.method === 'POST') {
     const {errors,...fields}=bronzeFields(req.body);
     const prior=(await self.get()).data();
+    if(!eligibleBronze(prior,Date.now()))return res.status(410).json({stage:"BRONZE_CLOSED"});
     const same=row=>!row ? !req.body?.revision : row.status==='pending' && revision(row)===req.body?.revision;
     if(!same(prior))return res.status(409).end();
     const replace=!!req.body?.photo;
@@ -176,6 +182,7 @@ export async function bronze(req, res, db, actor, owner, service) {
       const current=(await tx.get(self)).data();
       if(!same(current))throw Error('Stale');
       const now=Date.now();
+      if(!eligibleBronze(current,now))throw Error("BronzeClosed");
       const row={...fields,notices:notices(current,'pending'),photo,status:'pending',createdAt:current?.createdAt??now,tier:'bronze'};
       if(current){
         row.updatedAt=Math.max(now,(current.updatedAt||current.createdAt||0)+1);
@@ -190,6 +197,7 @@ export async function bronze(req, res, db, actor, owner, service) {
       if(replace && prior?.photo?.public_id)await retryPhotos(root,prior.photo.public_id).catch(()=>false);
       return res.json(result);
     } catch (error) {
+      if(error.message==="BronzeClosed")return res.status(410).json({stage:"BRONZE_CLOSED"});
       if(error.message==='Stale')return res.status(409).end();
       const stage=['PHOTO_CONFIG','PHOTO_PREPARE','PHOTO_UPLOAD','PHOTO_CONFIRM','APPLICATION_SAVE'].includes(error?.stage)?error.stage:'APPLICATION_UNKNOWN';
       console.warn('Bronze application failed',stage);
@@ -392,6 +400,7 @@ export async function bronze(req, res, db, actor, owner, service) {
       queue(tx,root,row.photo?.public_id);
     }
     if (decision === 'approved') {
+      if(!eligibleBronze(row,reviewedAt))throw Error('Stale');
       const number = (await tx.get(root)).data()?.nextNumber ?? firstNumber;
       if (!Number.isSafeInteger(number) || number < firstNumber) throw Error('Invalid sequence');
       const expiry = new Date(reviewedAt);
