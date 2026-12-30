@@ -1,7 +1,3 @@
-import { doc, runTransaction } from 'firebase/firestore';
-import { db as deadlineDb } from '../../lib/firebase';
-import { isAdPurgeLocked, linkedAdSubmission } from '../../../shared/eventExpiry.js';
-
 import { changesEdition } from '../../../shared/adEdition.js';
 import { editionWarning } from '../../lib/adEdition';
 import { OfferFields, offerWarning, offerFromEvent } from '../BookingOffer';
@@ -172,39 +168,6 @@ export const AdminEditEventPage: React.FC<AdminEditEventPageProps> = ({ onComple
     }
   };
 
-  const deadlineId = 'ev-ad-sub-20b324db-031d-4087-a780-b29b896dee67';
-  const oldAr = 'آخر موعد للحجز الأربعاء 30 ديسمبر 2026 أو عند اكتمال العدد.';
-  const oldEn = 'Reservation deadline: Wednesday, December 30, 2026, or until fully booked.';
-  const canExtend = editingEvent?.id === deadlineId && String(editingEvent.eventRef) === '3892'
-    && editingEvent.descriptionAr?.includes(oldAr) && editingEvent.descriptionEn?.includes(oldEn);
-  const extendDeadline = async () => {
-    if (!editingEvent || !canExtend || isSubmitting || isUploading) return;
-    setIsSubmitting(true);
-    try {
-      await runTransaction(deadlineDb, async tx => {
-        const ref = doc(deadlineDb, 'events', deadlineId);
-        const ad = (await tx.get(ref)).data();
-        if (!ad || String(ad.eventRef) !== '3892' || !ad.adSubmissionId || ad.renewalRequestId
-          || ad.isArchived || isAdPurgeLocked(ad) || ad.descriptionAr !== editingEvent.descriptionAr
-          || ad.descriptionEn !== editingEvent.descriptionEn) throw new Error('AD_CHANGED');
-        const subRef = doc(deadlineDb, 'ad_submissions', ad.adSubmissionId);
-        const sub = (await tx.get(subRef)).data();
-        if (!sub || sub.status !== 'approved' || sub.rejectionPurgeStarted
-          || !linkedAdSubmission(ad, deadlineId, sub, subRef.id) || sub.eventData?.id !== deadlineId)
-          throw new Error('SUBMISSION_CHANGED');
-        const descriptionAr = ad.descriptionAr.replace(oldAr, 'آخر موعد للحجز الجمعة 1 يناير 2027 الساعة 3 عصرًا بتوقيت القاهرة أو عند اكتمال العدد.');
-        const descriptionEn = ad.descriptionEn.replace(oldEn, 'Reservation deadline: Friday, January 1, 2027 at 3:00 PM Cairo time, or until fully booked.');
-        tx.update(ref, { descriptionAr, descriptionEn });
-        tx.update(subRef, { descriptionAr, descriptionEn, 'eventData.descriptionAr': descriptionAr, 'eventData.descriptionEn': descriptionEn });
-      });
-      onComplete();
-    } catch {
-      alert(lang === 'ar' ? 'تعذر تمديد الحجز. راجع الإعلان.' : 'Deadline update failed. Check the ad.');
-    } finally {
-      setIsSubmitting(false);
-    }
-  };
-
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!editingEvent || isSubmitting || isUploading) return;
@@ -343,11 +306,6 @@ export const AdminEditEventPage: React.FC<AdminEditEventPageProps> = ({ onComple
       <form onSubmit={handleSubmit} aria-busy={isSubmitting}>
         <fieldset disabled={isSubmitting} className="min-w-0 space-y-8">
         
-        {canExtend && <button type="button" disabled={isUploading || isSubmitting} onClick={extendDeadline}
-          className="w-full rounded-xl bg-emerald-700 p-3 text-white">
-          {lang === 'ar' ? 'تعديل موعد الحجز فقط للغتين • 1 يناير 2027 الساعة 3 عصرًا بتوقيت القاهرة مع حفظ الإحصائيات'
-            : 'Update only both booking deadlines • Jan 1, 2027, 3 PM Cairo time • Keep statistics'}
-        </button>}
         {/* Core Info */}
         <div className="bg-white dark:bg-neutral-900/50 border border-neutral-200 dark:border-neutral-800 rounded-2xl p-5 space-y-5 shadow-xs">
           <h2 className="text-lg font-bold text-neutral-900 dark:text-white flex items-center gap-2 mb-4">
