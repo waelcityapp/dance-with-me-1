@@ -69,14 +69,14 @@ export default function ClubHome({ en, owner, pass, application, canFinish }: { 
   }
   const normalize = (s:string) => s.toLowerCase().replace(/[إأآ]/g,'ا').replace(/ة/g,'ه').trim();
   const places = examples.filter(row => normalize([...row.slice(0,6), ...row.slice(9)].join(' ')).includes(normalize(query)));
-  const tabs = [t('دليل الشركاء','Partner directory'),(member||demo)?t('عضويتي','My membership'):t('إنشاء عضوية شخصية','Create personal membership')];
+  const tabs = [t('دليل الشركاء','Partner directory'),(member||demo)?t('عضويتي','My membership'):t('العضويات ومتابعة الطلبات','Memberships and existing applications')];
   const gold = 'text-[#efca81]';
   const linkStyle = 'inline-block py-2 font-bold text-[#f6d28a] underline decoration-[#efca81]/60 underline-offset-4 hover:text-white focus-visible:outline focus-visible:outline-offset-4';
   return <main dir={en?'ltr':'rtl'} lang={en?'en':'ar'} className="min-h-dvh bg-[#210912] text-[#fff8ec]">
     <header className="border-b border-white/15">
       <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-3 px-4 py-5">
         <div dir="ltr" className="flex items-center gap-2 text-lg font-bold text-[#efca81] md:text-2xl"><ShieldCheck/> CityEve Elite</div>
-        <button type="button" onClick={()=>selectTab(1)} className="rounded-xl border border-[#efca81]/50 bg-[#efca81]/10 px-4 py-2 text-center text-lg text-[#ffda88]">{member?t('عضويتي','My membership'):t('التقديم للعضوية البرونزية مفتوح','Bronze applications are open')}</button>
+        <button type="button" onClick={()=>selectTab(1)} className="rounded-xl border border-[#efca81]/50 bg-[#efca81]/10 px-4 py-2 text-center text-lg text-[#ffda88]">{member?t('عضويتي','My membership'):t('انتهى التقديم المجاني للبرونزية','Free Bronze applications have ended')}</button>
         {demo ? <button type="button" onClick={()=>{selectTab(1);window.scrollTo(0,0)}} className="flex items-center gap-2 text-[#ffda99]">
           <span className="relative size-12 overflow-hidden rounded-full border-[3px] border-[#da9564]"><DemoPortrait/></span>{t('ملفي الشخصي','My profile')}
         </button> : <ShareElite en={en} />}
