@@ -1,3 +1,4 @@
+import { bookingStore } from '../bookingClicks.js';
 import { eventSupportsLanguage } from '../../../shared/adLanguage.js';
 import { randomBytes } from 'node:crypto';
 import { adReportRegion, adReportRegionLabels } from '../../../shared/adReportRegions.js';
@@ -95,8 +96,8 @@ async function summarize(report, requestedDays, day) {
   const regions = {};
   const campaignCounts = {};
   const shareCounts = {};
-  for (const daily of snapshot.docs) {
-    const counts = daily.data();
+  const clicks = await (await bookingStore(report.id)).days(start.toISOString().slice(0, 10), day, settings?.campaigns);
+  for (const counts of [...snapshot.docs.map(doc => doc.data()), ...clicks]) {
     for (const source of adReportSources) {
       for (const [region, count] of Object.entries(counts.regions?.[source] ?? {})) {
         if (!Object.hasOwn(adReportRegionLabels, region)) continue;
@@ -226,6 +227,14 @@ export function createAdReportHandler({
     try {
       const now = clock();
       const day = cairoDay(now);
+      if (action === 'booking_clicks') {
+        const actor = await verifyUser(req).catch(() => null);
+        if (!actor?.email_verified || !matchesConfiguredAdReportOwner(actor)) return res.status(403).end();
+        const { details, cursor } = req.body;
+        if (cursor !== undefined && (typeof cursor !== 'string' || !/^u[a-f0-9]{64}$/.test(cursor))) return res.status(400).end();
+        const store = await bookingStore(eventId);
+        return res.status(200).json(await store.report(getDb(), details === true, cursor));
+      }
       if (['summary', 'create_campaign', 'delete_campaign', 'disable_share'].includes(action)) {
         const actor = await verifyUser(req).catch(error => {
           if (error.message === 'UNAUTHENTICATED' || authErrors.has(error.code)) return null;
@@ -259,13 +268,15 @@ export function createAdReportHandler({
       if (campaignId !== undefined && !isCampaignId(campaignId)) return res.status(422).end();
       if (!isSameOriginReport(req.headers)) return reject(403, 'ORIGIN_REJECTED');
       if (isPreviewRequest(req.headers)) return reject(403, 'AUTOMATED_REQUEST');
-      if (!canWrite()) return reject(503, 'REPORT_WRITES_DISABLED');
+      let uid;
+      if (!canWrite() && !(action === 'booking' && process.env.VERCEL_ENV === 'preview')) return reject(503, 'REPORT_WRITES_DISABLED');
       if (req.headers.authorization !== undefined) {
         const actor = await verifyUser(req).catch(error => {
           if (error.message === 'UNAUTHENTICATED' || authErrors.has(error.code)) return null;
           throw error;
         });
         if (!actor) return reject(401, 'INVALID_REPORT_AUTH');
+        uid = actor.uid;
         if (actor.admin === true || matchesConfiguredAdReportOwner(actor)) return reject(403, 'ADMIN_EXCLUDED');
       }
       // Older open tabs can still submit without the new single-request ID.
@@ -277,6 +288,18 @@ export function createAdReportHandler({
       const report = db.collection('ad_reports').doc(eventId);
       const daily = report.collection('days').doc(day);
       const event = db.collection('events').doc(eventId);
+      if (action === 'booking') {
+        const store = await bookingStore(eventId);
+        const tracked = campaignId !== undefined || share !== undefined;
+        const [snapshot, catalog] = await Promise.all([event.get(), tracked ? report.get() : null]);
+        const ad = snapshot.data();
+        if (!ad?.showBookingButton || ad.adPurgeStarted || !isActive(ad, now)) return reject(404, 'EVENT_INACTIVE');
+        if (tracked && !isTrackingLinkActive(catalog.data(), { campaignId, share })) return reject(410, 'TRACKING_LINK_INACTIVE');
+        const id = req.body.guestId;
+        const guest = typeof id === 'string' && reportRequestId.test(id) ? id : undefined;
+        await store.record({ uid, guest, day, source: share ? 'user_share' : source, campaignId, share });
+        return res.status(204).end();
+      }
       if (campaignId !== undefined || share !== undefined) {
         // A concurrent deletion must invalidate the same snapshot that authorizes the write.
         const status = await db.runTransaction(async transaction => {

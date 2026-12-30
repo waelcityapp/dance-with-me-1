@@ -9,6 +9,18 @@ type ActionCounts = Partial<Record<Action, number>>;
 
 let recordInSession: ReturnType<typeof createAdReportSession> | undefined;
 
+let temporaryGuest: string | undefined;
+function bookingGuest() {
+  const key = 'cityeve.bookingGuest';
+  try {
+    const current = localStorage.getItem(key);
+    if (current) return current;
+    const id = crypto.randomUUID();
+    localStorage.setItem(key, id);
+    return id;
+  } catch { return temporaryGuest ??= globalThis.crypto?.randomUUID?.(); }
+}
+
 function getSessionStorage() {
   try { return window.sessionStorage; } catch { return undefined; }
 }
@@ -41,7 +53,7 @@ export function recordAdReportAction(eventId: string, action: Action) {
         ...(token ? { Authorization: `Bearer ${token}` } : {}),
       },
       keepalive: true,
-      body: JSON.stringify({ ...payload, requestId: globalThis.crypto?.randomUUID?.() }),
+      body: JSON.stringify({ ...payload, guestId: !user && payload.action === 'booking' ? bookingGuest() : undefined, requestId: globalThis.crypto?.randomUUID?.() }),
     });
     return response.status;
   });
@@ -96,7 +108,7 @@ export interface AdReport {
   disabledShares?: string[];
 }
 
-async function adminReportRequest<T>(body: object, signal?: AbortSignal, onSuccess?: (status: number) => void): Promise<T> {
+export async function adminReportRequest<T>(body: object, signal?: AbortSignal, onSuccess?: (status: number) => void): Promise<T> {
   await auth.authStateReady();
   signal?.throwIfAborted();
   const user = auth.currentUser;
