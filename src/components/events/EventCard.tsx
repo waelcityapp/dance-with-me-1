@@ -1,3 +1,4 @@
+import { BookingClicks } from './BookingClicks';
 import { savedKey } from '../../lib/adEdition';
 import { EventSocial } from './EventSocial';
 import { OfferPrice } from '../BookingOffer';
@@ -778,14 +779,19 @@ export const EventCard: React.FC<EventCardProps> = ({ event, index, onOpenMap, o
 
             return (
               <div className="w-full flex flex-col items-center gap-1 pt-0.5">
+                <div className="flex items-center gap-1 w-full">
                 <motion.button
                   whileHover={{ scale: 1.01 }}
                   whileTap={{ scale: 0.98 }}
                   onClick={() => { if (!isAdPreview) bookTicket(event.id); }}
-                  className="w-full flex h-11 items-center justify-center rounded-xl px-4 text-sm font-black transition-all bg-amber-500 text-neutral-950 hover:bg-amber-400 active:scale-[0.99] shadow-sm hover:shadow-md cursor-pointer"
+                  className="flex-1 min-w-0 flex h-11 items-center justify-center rounded-xl px-4 text-sm font-black transition-all bg-amber-500 text-neutral-950 hover:bg-amber-400 active:scale-[0.99] shadow-sm hover:shadow-md cursor-pointer"
                 >
                   <span>{byName(event) ? (lang === 'ar' ? 'احجز باسمك' : 'Book by name') : (lang === 'ar' ? 'احجز الآن' : 'Book Now')}</span>
                 </motion.button>
+                  {user?.isAdmin && !isAdPreview && !hideAdminControls &&
+                    user.email?.trim().toLowerCase() === ((import.meta as any).env.VITE_ADMIN_EMAIL?.trim().toLowerCase() || 'waelvts@gmail.com') &&
+                    <BookingClicks key={event.id} eventId={event.id} ar={lang === 'ar'} />}
+                </div>
                 {event.adminBookingPrice != null ? <OfferPrice event={event} lang={lang} note /> : cleanSubtext && (
                   <span className="text-[11px] font-extrabold text-amber-700 dark:text-amber-400 text-center max-w-full leading-tight break-words" title={cleanSubtext}>
                     {cleanSubtext}
