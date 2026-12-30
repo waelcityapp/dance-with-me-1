@@ -44,7 +44,7 @@ export function EliteReminder({uid,en}:{uid:string;en:boolean}){
     <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-3 px-4 py-3">
       <div className="min-w-0 flex-1 basis-64">
         <strong>{state.finish?t('تمت الموافقة المبدئية على طلب عضويتك','Your membership has preliminary approval'):t('تنبيهات عضويتك في CityEve Elite','CityEve Elite membership alerts')}</strong>
-        <p className="text-sm">{state.finish?t('استكمل بياناتك للحصول على العضوية البرونزية المجانية.','Complete your details for free Bronze membership.'):t('فعّل الإشعارات علشان تتابع طلبك وتحديثات عضويتك.','Enable notifications for your application and membership updates.')}</p>
+        <p className="text-sm">{state.finish?t('استكمل بيانات طلب عضويتك البرونزية.','Complete your existing Bronze application.'):t('فعّل الإشعارات علشان تتابع طلبك وتحديثات عضويتك.','Enable notifications for your application and membership updates.')}</p>
         {!state.finish&&<span role="status" className="text-sm">{note}</span>}
       </div>
       {state.finish?<a className={button} href={'/elite?view=bronze-application&lang='+(en?'en':'ar')}>{t('استكمال البيانات','Complete details')}</a>:<>
