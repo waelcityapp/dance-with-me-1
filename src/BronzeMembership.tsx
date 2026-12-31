@@ -685,8 +685,23 @@ function FinishBronze({en,row,done}:{en:boolean;row:Entry;done:(v:Entry)=>void})
       <ol className="mt-3 list-decimal space-y-2 ps-6">{terms.map((item,i)=><li key={i}>{item[en?1:0]}</li>)}</ol>
     </section>
     <fieldset disabled={busy} className="space-y-4">
-      <label className="flex items-start gap-3"><input className="mt-1 size-5 shrink-0 accent-green-700" type="checkbox" checked={correct} onChange={e=>confirm(e.target.checked)} required/>{t('أقر بصحة جميع البيانات المقدمة.','I confirm that all the information I provided is accurate.')}</label>
-      <label className="flex items-start gap-3"><input className="mt-1 size-5 shrink-0 accent-green-700" type="checkbox" checked={accept} onChange={e=>agree(e.target.checked)} required/>{t('قرأت ميثاق العضوية وأوافق على جميع بنوده.','I have read the membership charter and agree to all its terms.')}</label>
+      {([
+        [correct, confirm, t('أقر بصحة جميع البيانات المقدمة.','I confirm that all the information I provided is accurate.')],
+        [accept, agree, t('قرأت ميثاق العضوية وأوافق على جميع بنوده.','I have read the membership charter and agree to all its terms.')]
+      ] as const).map(([checked, change, label], index) => (
+        <label key={index} className={'relative flex min-h-14 items-center gap-3 rounded-xl border p-3 ' +
+          (checked ? 'border-green-600 bg-green-50 text-green-950 dark:bg-green-950 dark:text-green-100' : 'border-stone-400')}>
+          <input type="checkbox" required checked={checked} onChange={e => change(e.currentTarget.checked)}
+            className="peer absolute inset-0 z-10 m-0 h-full w-full cursor-pointer touch-manipulation opacity-0 disabled:cursor-wait"/>
+          <span aria-hidden="true" className={'pointer-events-none grid size-7 shrink-0 place-items-center rounded-md border-2 peer-focus-visible:ring-2 peer-focus-visible:ring-amber-500 peer-focus-visible:ring-offset-2 ' +
+            (checked ? 'border-green-700 bg-green-700 text-white' : 'border-stone-500 bg-white')}>
+            {checked && <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M4 12l5 5L20 6"/>
+            </svg>}
+          </span>
+          <span className="pointer-events-none min-w-0">{label}</span>
+        </label>
+      ))}
     </fieldset>
     {error&&<p role="alert" className="font-bold text-red-700 dark:text-red-200">{error}</p>}
     <button className={gold+' w-full'} disabled={busy||!correct||!accept}>{busy?'…':t('إرسال البيانات للاعتماد النهائي','Submit for final approval')}</button>
