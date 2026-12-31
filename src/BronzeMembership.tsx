@@ -581,6 +581,7 @@ export function Review({en,approved,identity=false,finalOnly=false,counts,refres
       {approved&&!identity&&<><span>{t('موثّقون','Verified')} {verified??'…'}</span>
       <span>{t('غير موثّقين','Unverified')} {total!=null&&verified!=null?total-verified:'…'}</span></>}
     </div>
+    {finalOnly&&<BronzeTest en={en}/>}
     <DirectorySearch en={en} value={query} change={search}/>
     {next&&(query.trim()||filter!=='all')&&<p role="status">{t('نتائج ضمن الأعضاء المحمّلين','Matches in loaded records')} · {visible.length} / {rows.length}</p>}
     {!approved && !finalOnly && settings && <div className="grid gap-3 rounded-2xl border border-amber-600 bg-amber-50 p-4 text-stone-900">
@@ -622,7 +623,40 @@ export function Review({en,approved,identity=false,finalOnly=false,counts,refres
 }
 
 type Completion={ar:string;en:string;country:string;social:string;job:string;version:string;acceptedAt:number};
-function FinishBronze({en,row,done}:{en:boolean;row:Entry;done:(v:Entry)=>void}){
+function BronzeTest({en}:{en:boolean}){
+  const t=(ar:string,english:string)=>en?english:ar;
+  const [row,set]=useState<(Entry & {runId:string})|null>(null);
+  const [state,stage]=useState('idle');
+  async function start(){
+    stage('busy');
+    try{
+      const first=await request('testStart',{});
+      const next=await request('testInitial',{runId:first.runId});
+      if(first.status!=='pending'||next.status!=='initial'||next.runId!==first.runId)throw Error();
+      set(next);stage('form');
+    }catch(e:any){stage(e.message==='completionDisabled'?'disabled':'failed')}
+  }
+  async function verify(){
+    stage('busy');
+    try{
+      const receipt=await request('testInbox');
+      if(!row || receipt.runId!==row.runId || receipt.status!=='submitted')throw Error();
+      stage('received');
+    }catch{stage('unconfirmed')}
+  }
+  return <section className="my-3 space-y-3 rounded-xl border border-amber-600 p-3">
+    <strong>{t('اختبار الإدارة • طلب منفصل عن الأعضاء','Admin test • separate from members')}</strong>
+    {state==='form'&&row?<FinishBronze en={en} row={row} testRun={row.runId} done={verify}/>:
+      <button type="button" className="mx-2 rounded-lg bg-amber-200 p-2 text-stone-950" disabled={state==='busy'} onClick={state==='unconfirmed'?verify:start}>
+        {state==='busy'?'…':state==='unconfirmed'?t('إعادة التحقق','Check again'):t('بدء اختبار الطلب','Start application test')}
+      </button>}
+    {state==='received'&&<p role="status">{t('وصل الطلب التجريبي إلى صندوق اختبار الإدارة بانتظار الاعتماد النهائي','Test submission received in the admin test inbox for final review')} · {row?.runId}</p>}
+    {state==='disabled'&&<p role="alert">{t('استكمال بيانات الأعضاء متوقف. لم تتغير الإعدادات.','Member completion is disabled. Settings unchanged.')}</p>}
+    {['failed','unconfirmed'].includes(state)&&<p role="alert">{t('لم يتم تأكيد وصول الطلب التجريبي','Test receipt not confirmed')}</p>}
+  </section>
+}
+
+function FinishBronze({en,row,done,testRun}:{en:boolean;testRun?:string;row:Entry;done:(v:Entry)=>void}){
   const t=(ar:string,english:string)=>en?english:ar;
   const [open,show]=useState(false);
   const [busy,wait]=useState(false);
@@ -657,7 +691,7 @@ function FinishBronze({en,row,done}:{en:boolean;row:Entry;done:(v:Entry)=>void})
     }
     fail('');wait(true);
     try{
-      const result=await request('finish',{...values,correct,accept,version,revision:row.revision});
+      const result=await request(testRun?'testFinish':'finish',{...(testRun?{runId:testRun}:{}),...values,correct,accept,version,revision:row.revision});
       done({...result,pushKey:row.pushKey,notices:[{kind:'submitted',at:Date.now()},...(row.notices||[])].slice(0,20)});
     }catch(e:any){
       fail(e.message==='409'?t('تغيّرت حالة الطلب أو نقصت بياناته. حدّث الصفحة وراجع الطلب.','Request changed or incomplete. Refresh and check the application.'):t('لم نتمكن من تأكيد الحفظ. راجع حالة الطلب قبل المحاولة مجددًا.','Save not confirmed. Check your status before retrying.'));
@@ -668,11 +702,11 @@ function FinishBronze({en,row,done}:{en:boolean;row:Entry;done:(v:Entry)=>void})
       <p className="mt-3 leading-relaxed">{t('يرجى كتابة اسمك الثنائي بالعربية والإنجليزية بالشكل الذي ترغب في ظهوره على بطاقة عضويتك الشخصية.','Enter your first and last names in Arabic and English exactly as you want them to appear on your membership card.')}</p></header>
     <fieldset disabled={busy} className="grid gap-4 sm:grid-cols-2">
       {fields.map(([key,ar,eng])=><label key={key}>{t(ar,eng)}
-        <input name={key} required={key!=='job'} maxLength={key==='country'?70:100} dir={key==='ar'?'rtl':key==='en'?'ltr':'auto'} className={controls}/>
+        <input name={key} defaultValue={testRun?({ar:'عضو تجريبي',en:'Test Member',country:'Egypt'} as Record<string,string>)[key]:undefined} required={key!=='job'} maxLength={key==='country'?70:100} dir={key==='ar'?'rtl':key==='en'?'ltr':'auto'} className={controls}/>
         {key==='job'&&<small>{t('معرفة مجال عملك تساعدنا في دعوتك للمناسبات والفعاليات التي تخص مجال عملك.','Your field helps us invite you to relevant professional events.')}</small>}
       </label>)}
       <label>{t('الحالة الاجتماعية','Marital status')}
-        <select required className={controls} name="social" defaultValue="">
+        <select required className={controls} name="social" defaultValue={testRun?"single":""}>
           <option value="" disabled>{t('اختر','Select')}</option>
           {Object.entries(choices).map(([k,v])=><option key={k} value={k}>{v[en?1:0]}</option>)}
         </select>
