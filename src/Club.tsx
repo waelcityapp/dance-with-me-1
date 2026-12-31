@@ -56,7 +56,8 @@ function useEliteAccess() {
       if (!user) return setVerified(null);
       const current = () => request === version && auth.currentUser === user;
       try {
-        const token = await user.getIdToken(true);
+        // A forced refresh on every remount can restart Firestore listeners across tabs.
+        const token = await user.getIdToken();
         if (!current()) return;
         const response = await fetch('/api/club', {
           cache: 'no-store', headers: { Authorization: 'Bearer ' + token },
