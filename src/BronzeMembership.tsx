@@ -689,20 +689,22 @@ function FinishBronze({en,row,done}:{en:boolean;row:Entry;done:(v:Entry)=>void})
         [correct, confirm, t('أقر بصحة جميع البيانات المقدمة.','I confirm that all the information I provided is accurate.')],
         [accept, agree, t('قرأت ميثاق العضوية وأوافق على جميع بنوده.','I have read the membership charter and agree to all its terms.')]
       ] as const).map(([checked, change, label], index) => (
-        <label key={index} className={'relative flex min-h-14 items-center gap-3 rounded-xl border p-3 ' +
-          (checked ? 'border-green-600 bg-green-50 text-green-950 dark:bg-green-950 dark:text-green-100' : 'border-stone-400')}>
-          <input type="checkbox" required checked={checked} onChange={e => change(e.currentTarget.checked)}
-            className="peer absolute inset-0 z-10 m-0 h-full w-full cursor-pointer touch-manipulation opacity-0 disabled:cursor-wait"/>
-          <span aria-hidden="true" className={'pointer-events-none grid size-7 shrink-0 place-items-center rounded-md border-2 peer-focus-visible:ring-2 peer-focus-visible:ring-amber-500 peer-focus-visible:ring-offset-2 ' +
-            (checked ? 'border-green-700 bg-green-700 text-white' : 'border-stone-500 bg-white')}>
-            {checked && <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round">
-              <path d="M4 12l5 5L20 6"/>
-            </svg>}
+        <button key={index} type="button" role="checkbox" aria-checked={checked}
+          onClick={() => change(previous => !previous)}
+          className={'flex w-full min-h-14 touch-manipulation items-center gap-3 rounded-xl border p-3 text-start font-bold focus-visible:ring-2 focus-visible:ring-amber-500 ' +
+            (checked ? 'border-green-700 bg-green-700 text-white' : 'border-stone-400 bg-white text-stone-950 dark:bg-stone-900 dark:text-white')}>
+          <span aria-hidden="true" className="grid size-8 shrink-0 place-items-center rounded-lg border-2 border-current text-xl">
+            {checked ? '✓' : ''}
           </span>
-          <span className="pointer-events-none min-w-0">{label}</span>
-        </label>
+          <span className="min-w-0">{label}</span>
+        </button>
       ))}
     </fieldset>
+    <p role="status" className="text-sm font-bold">{!correct && !accept
+      ? t('اضغط على البندين لتفعيل الإرسال.','Select both statements to enable submission.')
+      : !correct ? t('يتبقى الإقرار بصحة البيانات.','Confirm the accuracy of your details.')
+      : !accept ? t('يتبقى الموافقة على الميثاق.','Accept the membership charter.')
+      : t('تم تحديد البندين. اضغط على إرسال البيانات.','Both selected. Submit your details.')}</p>
     {error&&<p role="alert" className="font-bold text-red-700 dark:text-red-200">{error}</p>}
     <button className={gold+' w-full'} disabled={busy||!correct||!accept}>{busy?'…':t('إرسال البيانات للاعتماد النهائي','Submit for final approval')}</button>
   </form>
