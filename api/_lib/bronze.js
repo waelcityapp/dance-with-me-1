@@ -51,7 +51,9 @@ export async function bronze(req, res, db, actor, owner, service) {
   const action = req.query.bronze;
   const production = process.env.VERCEL_ENV === 'production';
   const root = db.collection('eliteMemberships').doc(production ? 'production' : 'preview');
-  const members = root.collection('members');
+  const testing=['testStart','testInitial','testFinish','testInbox'].includes(action);
+  if(testing && (!owner || !actor?.uid))return res.status(403).end();
+  const members = root.collection(testing?'bronzeTests':'members');
   if(action==='verify' && req.method==='POST'){
     const {number,key}=req.body||{};
     if(!/^\d{8,15}$/.test(String(number))||typeof key!=='string'||key.length!==36)return res.status(400).end();
@@ -147,24 +149,54 @@ export async function bronze(req, res, db, actor, owner, service) {
     }
     return res.json(status);
   }
-  if(action==='finish'){
+  if(testing){
+    if(req.method!==(action==='testInbox'?'GET':'POST'))return res.status(405).end();
+    if(action==='testInbox'){
+      const inbox=await members.where('status','==','submitted').orderBy('__name__').get();
+      const row=inbox.docs.find(doc=>doc.id===actor.uid)?.data();
+      const c=row?.completion;
+      if(!row?.test || c?.acceptedBy!==actor.uid || !c.correct || !c.accept || c.version!==version)return res.status(404).end();
+      return res.json({runId:row.runId,status:row.status,acceptedAt:c.acceptedAt});
+    }
+    if(!await enabled())return res.status(409).json({stage:'completionDisabled'});
+    if(action==='testStart'){
+      const runId=randomUUID();
+      await self.set({test:true,runId,tier:'bronze',status:'pending',createdAt:Date.now(),
+        name:'عضو تجريبي',gender:'male',approxAge:30,area:'Test',governorate:'Test',
+        phone:'00000000000',photo:{public_id:'test/'+runId}});
+      return res.json({runId,status:'pending'});
+    }
+    if(action==='testInitial'){
+      const result=await db.runTransaction(async tx=>{
+        const row=(await tx.get(self)).data();
+        if(!row?.test || row.runId!==req.body?.runId || row.status!=='pending' || !complete(row))return null;
+        const patch={status:'initial',updatedAt:Date.now()};
+        tx.update(self,patch);
+        return {...patch,name:row.name,revision:revision({...row,...patch}),runId:row.runId};
+      });
+      return result?res.json(result):res.status(409).end();
+    }
+  }
+  if(action==='finish'||action==='testFinish'){
     if(req.method!=='POST')return res.status(403).end();
     const data=req.body;
     const {fields,errors}=validate(data);
     if(errors.length || data?.correct!==true || data.accept!==true || data.version!==version)
       return res.status(400).end();
     const saved=await db.runTransaction(async tx=>{
-      if(!owner && !await enabled(tx))return false;
+      if((testing||!owner) && !await enabled(tx))return false;
       const row=(await tx.get(self)).data();
+      if(testing && (!row?.test || row.runId!==data.runId))return false;
       if(row?.tier!=='bronze' || !['initial','incomplete'].includes(row.status) ||
          !complete(row) || data.revision!==revision(row) || row.completion)return false;
       const now=Date.now();
       const completion={...fields,correct:true,accept:true,version,acceptedAt:now,acceptedBy:actor.uid};
       tx.update(self,{notices:notices(row,'submitted'),completion,status:'submitted',updatedAt:now});
-      tx.create(self.collection('charterHistory').doc(),{...completion,terms:terms.map(([ar,en])=>({ar,en}))});
+      if(!testing)tx.create(self.collection('charterHistory').doc(),{...completion,terms:terms.map(([ar,en])=>({ar,en}))});
       return true;
     });
     if(!saved)return res.status(409).end();
+    if(testing)return res.json({status:'submitted'});
     const delivery=await service.getUserByEmail(clubOwnerEmail()).then(user=>
       user.emailVerified&&!user.disabled?deliver(root,service,user.uid,false,'submitted'):null).catch(()=>null);
     return res.json({status:'submitted',...(owner?{delivery}:{})});
